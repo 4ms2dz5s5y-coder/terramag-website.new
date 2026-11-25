@@ -317,3 +317,13 @@ test('offsetOf: erster Knoten mit Position, sonst 0', () => {
   assert.equal(offsetOf({}, undefined), 0);
   assert.equal(offsetOf(), 0);
 });
+
+test('rekursiver Anker schlägt fehl statt abzustürzen; doppelte Funde werden zusammengefasst', () => {
+  const p = findUnpinned('a: &a\n  b: *a\n');
+  assert.equal(p.length, 1);
+  assert.match(p[0].reason, /rekursiver Anker/);
+  const s = 's: &s\n  - uses: a/b@v1\njobs:\n  j:\n    steps: *s\n';
+  assert.equal(findUnpinned(s).length, 1);
+  const seq = 'x: &q\n  - *q\n';
+  assert.match(findUnpinned(seq)[0].reason, /rekursiver Anker/);
+});

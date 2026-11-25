@@ -41,6 +41,13 @@ Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verän
 
 Ein Pull Request, der einen dieser Pfade ändert, listet ihn in der Vorlage auf. Der Product Owner liest diese Änderungen Zeile für Zeile. Das Häkchen dafür setzt nur der Product Owner selbst, nie der Agent.
 
+## Abdeckung
+
+- Geänderter Code: mindestens 90 % Zeilen und 80 % Zweige; kritische Skripte 100 % / 95 % (`coverage-policy.json`).
+- Gesamtabdeckung: darf die Untergrenze in `coverage-baseline.json` nicht unterschreiten (Ratsche). Die Untergrenze ist bewusst niedriger als der aktuelle Stand, damit sie die Regel für geänderten Code nicht verschärft. Der Product Owner hebt sie nach Merges gezielt an (`node scripts/coverage-ratchet.mjs --update`).
+- Jede gemessene Datei muss im Bericht vorkommen. Gelöschte Tests fallen dadurch auf.
+- Bekannte Grenze: Code in `*.test.mjs`-Dateien wird nicht gemessen. Produktiver Code gehört nicht in Testdateien.
+
 ## Abdeckungs-Ausnahmen
 
 Das Label `coverage-exception` erlaubt, die Abdeckungs-Basislinie oder -Richtlinie zu senken. **Nur der Product Owner setzt es, nie der Agent.** Das ist eine verfahrensmäßige Kontrolle: technisch kann jedes Konto mit Schreibrecht Labels setzen. Jede Ausnahme wird im Planungs-Repository begründet.

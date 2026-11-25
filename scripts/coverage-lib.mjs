@@ -115,13 +115,47 @@ export function gitChangedLines(base, cwd = process.cwd()) {
   )
     .split('\n')
     .filter(Boolean);
-  changed.missing = names.filter((n) => !changed.has(n) && !isBlankAddition(cwd, n));
+  const mb = git(['merge-base', '--end-of-options', base, 'HEAD'], cwd).trim();
+  changed.missing = findHidden(names, changed, (n) => hasNoContentChange(cwd, mb, n));
   return changed;
 }
 
-// Eine neue, leere Datei hat keine Hunks; das ist kein Versteckversuch.
-function isBlankAddition(cwd, name) {
-  return git(['cat-file', '-s', `HEAD:${name}`], cwd).trim() === '0';
+/** Dateien aus --name-only, die ohne erklärbaren Grund in den Hunks fehlen. */
+export function findHidden(names, changed, noContentChange) {
+  return names.filter((n) => !changed.has(n) && !noContentChange(n));
+}
+
+// Ohne Hunks ist eine Datei unauffällig, wenn sie neu und leer ist oder ihr Inhalt gleich blieb
+// (z. B. nur das Ausführungsrecht geändert).
+export function hasNoContentChange(cwd, mergeBase, name) {
+  const head = git(['rev-parse', `HEAD:${name}`], cwd).trim();
+  if (git(['cat-file', '-s', head], cwd).trim() === '0') return true;
+  try {
+    return git(['rev-parse', '--verify', '--quiet', `${mergeBase}:${name}`], cwd).trim() === head;
+  } catch {
+    return false;
+  }
+}
+
+/** Alle versionierten Dateien in HEAD, die laut Richtlinie gemessen werden müssen. */
+export function trackedInScope(policy, cwd = process.cwd()) {
+  return git(['ls-files', '-z'], cwd)
+    .split('\0')
+    .filter(Boolean)
+    .filter((f) => matchesAny(f, policy.include) && !matchesAny(f, policy.exclude ?? []));
+}
+
+/**
+ * Vollständigkeit des Berichts: jede gemessene Datei muss enthalten sein, und der Bericht darf
+ * nicht leer sein. Sonst ließe sich die Abdeckung durch Löschen von Tests "verbessern".
+ */
+export function reportCompleteness(files, lcovFiles) {
+  const failures = [];
+  if (totals(lcovFiles).lf === 0) failures.push({ code: 'EMPTY_REPORT' });
+  for (const f of files) {
+    if (!lcovFiles.has(f)) failures.push({ code: 'FILE_NOT_IN_REPORT_TREE', file: f });
+  }
+  return failures;
 }
 
 /** Liest eine Datei in einer Revision. null nur, wenn sie dort nicht existiert; andere Fehler werfen. */

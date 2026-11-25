@@ -55,7 +55,20 @@ export function findUnpinned(text, file = '<text>') {
       });
       continue;
     }
+    const stack = new Set(); // nur Vorfahren: erkennt Zyklen, erlaubt Wiederverwendung von Ankern
     const visit = (node, path = []) => {
+      if (isMap(node) || isSeq(node)) {
+        if (stack.has(node)) {
+          problems.push({
+            file,
+            line: lineOf(text, offsetOf(node)),
+            ref: '',
+            reason: 'rekursiver Anker (fail closed)',
+          });
+          return;
+        }
+        stack.add(node);
+      }
       if (isMap(node)) {
         for (const pair of node.items) {
           const keyNode = isAlias(pair.key) ? pair.key.resolve(doc) : pair.key;
@@ -106,10 +119,12 @@ export function findUnpinned(text, file = '<text>') {
           visit(isAlias(item) ? item.resolve(doc) : item, [...path, '[]']),
         );
       }
+      stack.delete(node);
     };
     visit(doc.contents);
   }
-  return problems;
+  const unique = new Map(problems.map((p) => [`${p.file}:${p.line}:${p.ref}:${p.reason}`, p]));
+  return [...unique.values()];
 }
 
 // Symlinks werden nicht verfolgt, sondern als Verstoß gemeldet (fail closed):

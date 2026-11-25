@@ -18,6 +18,10 @@ import {
   validateBaseline,
   validatePolicy,
   policyWeakened,
+  findHidden,
+  hasNoContentChange,
+  trackedInScope,
+  reportCompleteness,
 } from './coverage-lib.mjs';
 import { evaluate, scriptMatchesPolicy, argValue, readCoverageScript } from './diff-coverage.mjs';
 import { compare, baselineTamper } from './coverage-ratchet.mjs';
@@ -224,6 +228,12 @@ test('scriptMatchesPolicy vergleicht include/exclude im npm-Skript', () => {
     ['exclude'],
   );
   assert.deepEqual(scriptMatchesPolicy(undefined, POLICY), ['include', 'exclude']);
+  const spaced = `${SCRIPT} --test-coverage-exclude scripts/crit.mjs`;
+  assert.deepEqual(scriptMatchesPolicy(spaced, POLICY), ['exclude']);
+  const dup =
+    "x --test-coverage-include='scripts/**/*.mjs' --test-coverage-include='scripts/**/*.mjs' --test-coverage-exclude='scripts/**/*.test.mjs'";
+  const two = { ...POLICY, include: ['scripts/**/*.mjs', 'other/**'] };
+  assert.deepEqual(scriptMatchesPolicy(dup, two), ['include']);
   const { exclude, ...noEx } = POLICY;
   assert.ok(exclude);
   assert.deepEqual(scriptMatchesPolicy('x --test-coverage-include=scripts/**/*.mjs', noEx), []);
@@ -376,7 +386,20 @@ test('gitChangedLines meldet Dateien, die nur in --name-only auftauchen', () => 
     git('update-index', '--chmod=+x', 'scripts/mode.mjs');
     git('commit', '-qm', 'nur Modus');
     const c = gitChangedLines('feature', dir);
-    assert.deepEqual(c.missing, ['scripts/mode.mjs']);
+    assert.deepEqual(c.missing, [], 'reine Modus-Änderung ist kein Versteck');
+    const mb = execFileSync('git', ['merge-base', 'feature', 'HEAD'], {
+      cwd: dir,
+      encoding: 'utf8',
+    }).trim();
+    assert.equal(hasNoContentChange(dir, mb, 'scripts/mode.mjs'), true);
+    assert.equal(hasNoContentChange(dir, mb, 'scripts/a.mjs'), true);
+    writeFileSync(join(dir, 'scripts', 'neu.mjs'), 'export const n = 1;\n');
+    git('add', '-A');
+    git('commit', '-qm', 'neu und nicht leer');
+    assert.equal(hasNoContentChange(dir, mb, 'scripts/neu.mjs'), false, 'neu, nicht leer');
+    writeFileSync(join(dir, 'scripts', 'a.mjs'), 'export const a = 2;\n');
+    git('commit', '-qam', 'Inhalt');
+    assert.equal(hasNoContentChange(dir, mb, 'scripts/a.mjs'), false, 'Inhalt geändert');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -424,6 +447,27 @@ test('diff-coverage CLI: Bedienfehler 2, gedeckt 0, ungedeckt 1, Abschwächung, 
     assert.equal(mism.status, 1);
     assert.match(mism.stderr, /POLICY_SCRIPT_MISMATCH/);
 
+    writeFileSync(
+      join(dir, 'weak.json'),
+      JSON.stringify({ ...POLICY, changed: { lines: 0, branches: 0 } }),
+    );
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ scripts: { 'test:coverage': SCRIPT } }),
+    );
+    const other = run(DIFF_CLI, dir, [
+      '--base',
+      'main',
+      '--lcov',
+      'ok.info',
+      '--policy',
+      'weak.json',
+    ]);
+    assert.match(
+      other.stderr,
+      /POLICY_WEAKENED/,
+      'Vergleich immer mit der kanonischen Basis-Datei',
+    );
     writeFileSync(join(dir, 'coverage-policy.json'), '{}');
     assert.equal(run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'ok.info']).status, 2);
   } finally {
@@ -490,6 +534,63 @@ test('coverage-ratchet CLI: ok, Rückgang, Manipulation, ungültige Werte, Updat
     assert.ok(ratchetTolerance);
     writeFileSync(join(dir, 'p.json'), JSON.stringify(noTol));
     assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'l.info', '--policy', 'p.json']).status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('findHidden: nur Dateien ohne Hunks und mit Inhaltsänderung', () => {
+  const ch = changed({ 'scripts/a.mjs': [1] });
+  assert.deepEqual(
+    findHidden(
+      ['scripts/a.mjs', 'scripts/b.mjs', 'scripts/c.mjs'],
+      ch,
+      (n) => n === 'scripts/c.mjs',
+    ),
+    ['scripts/b.mjs'],
+  );
+});
+
+test('reportCompleteness: leerer Bericht und fehlende Dateien schlagen fehl', () => {
+  const lcov = parseLcov(LCOV);
+  assert.deepEqual(reportCompleteness(['scripts/a.mjs'], lcov), []);
+  assert.deepEqual(
+    reportCompleteness(['scripts/fehlt.mjs'], lcov).map((f) => f.code),
+    ['FILE_NOT_IN_REPORT_TREE'],
+  );
+  assert.deepEqual(
+    reportCompleteness([], new Map()).map((f) => f.code),
+    ['EMPTY_REPORT'],
+  );
+});
+
+test('trackedInScope: versionierte Dateien laut Richtlinie', () => {
+  const { dir, git } = gitRepo();
+  try {
+    writeFileSync(join(dir, 'scripts', 'a.test.mjs'), '');
+    writeFileSync(join(dir, 'README.md'), '');
+    git('add', '-A');
+    git('commit', '-qm', 'mehr');
+    assert.deepEqual(trackedInScope(POLICY, dir), ['scripts/a.mjs']);
+    const { exclude, ...noEx } = POLICY;
+    assert.ok(exclude);
+    assert.deepEqual(trackedInScope(noEx, dir), ['scripts/a.mjs', 'scripts/a.test.mjs']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI: gelöschte Tests bzw. fehlende Dateien im Bericht schlagen in beiden Prüfungen fehl', () => {
+  const { dir } = gitRepo();
+  try {
+    writeFileSync(join(dir, 'empty.info'), '');
+    const r = run(RATCHET_CLI, dir, ['--lcov', 'empty.info']);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /EMPTY_REPORT/);
+    assert.match(r.stderr, /FILE_NOT_IN_REPORT_TREE/);
+    const d = run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'empty.info']);
+    assert.equal(d.status, 1);
+    assert.match(d.stderr, /FILE_NOT_IN_REPORT_TREE/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

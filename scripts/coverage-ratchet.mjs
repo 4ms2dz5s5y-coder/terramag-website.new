@@ -12,6 +12,8 @@ import {
   readAtRef,
   validateBaseline,
   validatePolicy,
+  trackedInScope,
+  reportCompleteness,
 } from './coverage-lib.mjs';
 import { argValue } from './diff-coverage.mjs';
 
@@ -44,6 +46,7 @@ export function main(argv, env = process.env, log = console) {
   let baselineFile;
   let policy;
   let current;
+  let lcov;
   let baseline;
   let prev = null;
   let base;
@@ -52,11 +55,12 @@ export function main(argv, env = process.env, log = console) {
     policy = validatePolicy(
       JSON.parse(readFileSync(argValue(argv, 'policy', 'coverage-policy.json'), 'utf8')),
     );
-    current = totals(parseLcov(readFileSync(argValue(argv, 'lcov', 'coverage/lcov.info'), 'utf8')));
+    lcov = parseLcov(readFileSync(argValue(argv, 'lcov', 'coverage/lcov.info'), 'utf8'));
+    current = totals(lcov);
     baseline = validateBaseline(JSON.parse(readFileSync(baselineFile, 'utf8')));
     base = argValue(argv, 'base');
     if (base) {
-      const text = readAtRef(base, baselineFile);
+      const text = readAtRef(base, 'coverage-baseline.json'); // kanonische Datei der Basis
       if (text !== null) prev = validateBaseline(JSON.parse(text));
     }
   } catch (err) {
@@ -84,6 +88,7 @@ export function main(argv, env = process.env, log = console) {
         }
       : baseline;
   const failures = [
+    ...reportCompleteness(trackedInScope(policy), lcov),
     ...compare(current, effective, policy.ratchetTolerance ?? 0.1),
     ...baselineTamper(prev, baseline, labels),
   ];

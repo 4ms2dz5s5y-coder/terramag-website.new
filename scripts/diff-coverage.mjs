@@ -11,6 +11,8 @@ import {
   matchesAny,
   isEntrypoint,
   readAtRef,
+  trackedInScope,
+  reportCompleteness,
   validatePolicy,
   policyWeakened,
   parseLabels,
@@ -96,11 +98,11 @@ export function evaluate(changed, lcovFiles, policy) {
 
 /** Prüft, dass die Abdeckungs-Optionen im npm-Skript zur Richtlinie passen. */
 export function scriptMatchesPolicy(script, policy) {
+  // Erkennt "--flag=wert" und "--flag wert" (gequotet oder nicht) und vergleicht Mengen.
+  const re = (flag) => new RegExp(`--${flag}(?:=|\\s+)(?:'([^']*)'|"([^"]*)"|(\\S+))`, 'g');
   const vals = (flag) =>
-    [
-      ...String(script ?? '').matchAll(new RegExp(`--${flag}=(?:'([^']*)'|"([^"]*)"|(\\S+))`, 'g')),
-    ].map((m) => m[1] ?? m[2] ?? m[3]);
-  const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+    new Set([...String(script ?? '').matchAll(re(flag))].map((m) => m[1] ?? m[2] ?? m[3]));
+  const same = (a, b) => a.size === new Set(b).size && [...a].every((x) => b.includes(x));
   const problems = [];
   if (!same(vals('test-coverage-include'), policy.include)) problems.push('include');
   if (!same(vals('test-coverage-exclude'), policy.exclude ?? [])) problems.push('exclude');
@@ -138,7 +140,8 @@ export function main(argv, env = process.env, log = console) {
       throw new Error('USAGE: node scripts/diff-coverage.mjs --base <ref> [--lcov …] [--policy …]');
     const policyFile = argValue(argv, 'policy', 'coverage-policy.json');
     policy = validatePolicy(JSON.parse(readFileSync(policyFile, 'utf8')));
-    const prevText = readAtRef(base, policyFile);
+    // Immer gegen die kanonische Datei der Basis vergleichen, egal welcher Pfad übergeben wurde.
+    const prevText = readAtRef(base, 'coverage-policy.json');
     if (prevText !== null) prevPolicy = validatePolicy(JSON.parse(prevText));
     lcov = parseLcov(readFileSync(argValue(argv, 'lcov', 'coverage/lcov.info'), 'utf8'));
     changed = gitChangedLines(base);
@@ -147,6 +150,7 @@ export function main(argv, env = process.env, log = console) {
     return 2;
   }
   const result = evaluate(changed, lcov, policy);
+  result.failures.push(...reportCompleteness(trackedInScope(policy), lcov));
   const weakened = policyWeakened(prevPolicy, policy);
   if (weakened.length > 0 && !parseLabels(env.PR_LABELS).includes('coverage-exception')) {
     result.failures.push({ code: 'POLICY_WEAKENED', fields: weakened });

@@ -23,7 +23,7 @@ Paket:
 - [ ] Label `coverage-exception` nicht gesetzt (setzt nur der Product Owner)
 - [ ] Keine allgemeinen Umweltversprechen (z. B. „klimaneutral“); keine fremden Logos oder Marken ohne schriftliche Zustimmung
 
-**Sensible Pfade geändert?** (`.github/**`, `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`, `.gitignore`, `.gitattributes`, `.gitleaks*`, `coverage-policy.json`, `coverage-baseline.json`, `.prettier*`, `.editorconfig`, `eslint.config.*`, `scripts/**`, `tests/**`, `*.config.*`, `public/_headers`, `public/_redirects`, `astro.config.*`, `functions/**`, `wrangler.*`)
+**Sensible Pfade geändert?** (`.github/**`, `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`, `.gitignore`, `**/.gitattributes`, `.gitleaks*`, `coverage-policy.json`, `coverage-baseline.json`, `.prettier*`, `.editorconfig`, `eslint.config.*`, `scripts/**`, `tests/**`, `*.config.*`, `public/_headers`, `public/_redirects`, `astro.config.*`, `functions/**`, `wrangler.*`)
 Ja / Nein. Falls ja, welche Dateien:
 
 ## Nur Product Owner
