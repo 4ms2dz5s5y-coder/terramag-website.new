@@ -272,3 +272,23 @@ export function policyWeakened(prev, next) {
   if ((next.exclude ?? []).some((x) => !(prev.exclude ?? []).includes(x))) out.push('exclude');
   return out;
 }
+
+/**
+ * Mindestabdeckung kritischer Dateien als Ganzes (nicht nur geänderte Zeilen), bei jedem Lauf.
+ * Verhindert, dass Tests eines kritischen Skripts in einem späteren PR schleichend entfernt werden.
+ */
+export function criticalFileFloor(lcovFiles, policy) {
+  const failures = [];
+  for (const path of policy.critical.paths) {
+    const f = lcovFiles.get(path);
+    if (!f) continue; // fehlende Dateien meldet reportCompleteness
+    const t = totals(new Map([[path, f]]));
+    if (t.lines < policy.critical.lines) {
+      failures.push({ code: 'CRITICAL_FILE_FLOOR_LINES', file: path, value: t.lines });
+    }
+    if (t.branches < policy.critical.branches) {
+      failures.push({ code: 'CRITICAL_FILE_FLOOR_BRANCHES', file: path, value: t.branches });
+    }
+  }
+  return failures;
+}

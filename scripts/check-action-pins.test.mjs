@@ -327,3 +327,12 @@ test('rekursiver Anker schlägt fehl statt abzustürzen; doppelte Funde werden z
   const seq = 'x: &q\n  - *q\n';
   assert.match(findUnpinned(seq)[0].reason, /rekursiver Anker/);
 });
+
+test('geteilte Anker werden nicht exponentiell oft durchlaufen', () => {
+  let y = 'a0: &a0 {uses: x/y@v1}\n';
+  for (let i = 1; i <= 24; i++) y += `a${i}: &a${i} [*a${i - 1}, *a${i - 1}]\n`;
+  const t0 = Date.now();
+  const p = findUnpinned(y);
+  assert.ok(Date.now() - t0 < 5000, 'muss schnell sein');
+  assert.equal(p.length, 1);
+});

@@ -13,6 +13,7 @@ import {
   readAtRef,
   trackedInScope,
   reportCompleteness,
+  criticalFileFloor,
   validatePolicy,
   policyWeakened,
   parseLabels,
@@ -134,6 +135,7 @@ export function main(argv, env = process.env, log = console) {
   let lcov;
   let changed;
   let prevPolicy = null;
+  let tracked;
   try {
     base = argValue(argv, 'base');
     if (!base)
@@ -145,12 +147,13 @@ export function main(argv, env = process.env, log = console) {
     if (prevText !== null) prevPolicy = validatePolicy(JSON.parse(prevText));
     lcov = parseLcov(readFileSync(argValue(argv, 'lcov', 'coverage/lcov.info'), 'utf8'));
     changed = gitChangedLines(base);
+    tracked = trackedInScope(policy);
   } catch (err) {
     log.error(err.message);
     return 2;
   }
   const result = evaluate(changed, lcov, policy);
-  result.failures.push(...reportCompleteness(trackedInScope(policy), lcov));
+  result.failures.push(...reportCompleteness(tracked, lcov), ...criticalFileFloor(lcov, policy));
   const weakened = policyWeakened(prevPolicy, policy);
   if (weakened.length > 0 && !parseLabels(env.PR_LABELS).includes('coverage-exception')) {
     result.failures.push({ code: 'POLICY_WEAKENED', fields: weakened });

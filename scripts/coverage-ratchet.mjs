@@ -14,6 +14,7 @@ import {
   validatePolicy,
   trackedInScope,
   reportCompleteness,
+  criticalFileFloor,
 } from './coverage-lib.mjs';
 import { argValue } from './diff-coverage.mjs';
 
@@ -47,6 +48,7 @@ export function main(argv, env = process.env, log = console) {
   let policy;
   let current;
   let lcov;
+  let tracked;
   let baseline;
   let prev = null;
   let base;
@@ -58,6 +60,7 @@ export function main(argv, env = process.env, log = console) {
     lcov = parseLcov(readFileSync(argValue(argv, 'lcov', 'coverage/lcov.info'), 'utf8'));
     current = totals(lcov);
     baseline = validateBaseline(JSON.parse(readFileSync(baselineFile, 'utf8')));
+    tracked = trackedInScope(policy);
     base = argValue(argv, 'base');
     if (base) {
       const text = readAtRef(base, 'coverage-baseline.json'); // kanonische Datei der Basis
@@ -69,9 +72,11 @@ export function main(argv, env = process.env, log = console) {
   }
 
   if (argv.includes('--update')) {
+    // Untergrenze mit Abstand zum aktuellen Stand (5 Punkte Zeilen, 10 Punkte Zweige),
+    // damit sie die Regel für geänderten Code nicht verschärft. Sie steigt nur, sinkt nie.
     const next = {
-      lines: Math.max(baseline.lines, Math.floor(current.lines * 10) / 10),
-      branches: Math.max(baseline.branches, Math.floor(current.branches * 10) / 10),
+      lines: Math.max(baseline.lines, Math.floor(current.lines) - 5),
+      branches: Math.max(baseline.branches, Math.floor(current.branches) - 10),
     };
     writeFileSync(baselineFile, JSON.stringify(next, null, 2) + '\n');
     log.log(`Basislinie: Zeilen ${next.lines} %, Zweige ${next.branches} %`);
@@ -88,12 +93,14 @@ export function main(argv, env = process.env, log = console) {
         }
       : baseline;
   const failures = [
-    ...reportCompleteness(trackedInScope(policy), lcov),
+    ...reportCompleteness(tracked, lcov),
+    ...criticalFileFloor(lcov, policy),
     ...compare(current, effective, policy.ratchetTolerance ?? 0.1),
     ...baselineTamper(prev, baseline, labels),
   ];
+  const shown = (v, n) => (n === 0 ? 'n/a' : `${v} %`);
   log.log(
-    `Gesamt: Zeilen ${current.lines} % (Basis ${effective.lines}), Zweige ${current.branches} % (Basis ${effective.branches})`,
+    `Gesamt: Zeilen ${shown(current.lines, current.lf)} (Basis ${effective.lines}), Zweige ${shown(current.branches, current.bf)} (Basis ${effective.branches})`,
   );
   for (const x of failures) log.error(`${x.code}: ${JSON.stringify(x)}`);
   return failures.length === 0 ? 0 : 1;

@@ -44,8 +44,8 @@ Ein Pull Request, der einen dieser Pfade ändert, listet ihn in der Vorlage auf.
 ## Abdeckung
 
 - Geänderter Code: mindestens 90 % Zeilen und 80 % Zweige; kritische Skripte 100 % / 95 % (`coverage-policy.json`).
-- Gesamtabdeckung: darf die Untergrenze in `coverage-baseline.json` nicht unterschreiten (Ratsche). Die Untergrenze ist bewusst niedriger als der aktuelle Stand, damit sie die Regel für geänderten Code nicht verschärft. Der Product Owner hebt sie nach Merges gezielt an (`node scripts/coverage-ratchet.mjs --update`).
-- Jede gemessene Datei muss im Bericht vorkommen. Gelöschte Tests fallen dadurch auf.
+- Gesamtabdeckung: darf die Untergrenze in `coverage-baseline.json` nicht unterschreiten (Ratsche). Die Untergrenze ist bewusst niedriger als der aktuelle Stand, damit sie die Regel für geänderten Code nicht verschärft. Der Product Owner hebt sie nach Merges gezielt an (`node scripts/coverage-ratchet.mjs --update`); das Skript hält dabei automatisch 5 Punkte (Zeilen) bzw. 10 Punkte (Zweige) Abstand zum aktuellen Stand.
+- Jede gemessene Datei muss im Bericht vorkommen. Kritische Skripte müssen bei jedem Lauf **als Ganzes** 100 % / 95 % erreichen. Werden Tests gelöscht, fällt das dadurch auf.
 - Bekannte Grenze: Code in `*.test.mjs`-Dateien wird nicht gemessen. Produktiver Code gehört nicht in Testdateien.
 
 ## Abdeckungs-Ausnahmen

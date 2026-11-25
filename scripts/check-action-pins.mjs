@@ -56,8 +56,17 @@ export function findUnpinned(text, file = '<text>') {
       continue;
     }
     const stack = new Set(); // nur Vorfahren: erkennt Zyklen, erlaubt Wiederverwendung von Ankern
+    const done = new Map(); // Knoten → besuchte Kontexte; verhindert exponentielles Abwandern geteilter Anker
     const visit = (node, path = []) => {
       if (isMap(node) || isSeq(node)) {
+        const ctx =
+          path.length === 1 && String(path[0]).toLowerCase() === 'runs' ? 'runs' : 'other';
+        if (!stack.has(node)) {
+          const seenCtx = done.get(node) ?? new Set();
+          if (seenCtx.has(ctx)) return;
+          seenCtx.add(ctx);
+          done.set(node, seenCtx);
+        }
         if (stack.has(node)) {
           problems.push({
             file,

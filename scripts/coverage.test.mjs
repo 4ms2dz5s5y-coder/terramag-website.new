@@ -22,6 +22,7 @@ import {
   hasNoContentChange,
   trackedInScope,
   reportCompleteness,
+  criticalFileFloor,
 } from './coverage-lib.mjs';
 import { evaluate, scriptMatchesPolicy, argValue, readCoverageScript } from './diff-coverage.mjs';
 import { compare, baselineTamper } from './coverage-ratchet.mjs';
@@ -526,7 +527,7 @@ test('coverage-ratchet CLI: ok, Rückgang, Manipulation, ungültige Werte, Updat
 
     assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'l.info', '--update']).status, 0);
     const b = JSON.parse(readFileSync(join(dir, 'coverage-baseline.json'), 'utf8'));
-    assert.deepEqual(b, { lines: 100, branches: 100 });
+    assert.deepEqual(b, { lines: 95, branches: 90 }, 'Abstand 5/10 zum aktuellen Stand');
     assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'low.info', '--update']).status, 0);
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'coverage-baseline.json'), 'utf8')), b);
 
@@ -591,6 +592,30 @@ test('CLI: gelöschte Tests bzw. fehlende Dateien im Bericht schlagen in beiden 
     const d = run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'empty.info']);
     assert.equal(d.status, 1);
     assert.match(d.stderr, /FILE_NOT_IN_REPORT_TREE/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('criticalFileFloor: kritische Datei als Ganzes unter Schwelle → Fehler, fehlend → übersprungen', () => {
+  const lcov = parseLcov(LCOV);
+  assert.deepEqual(
+    criticalFileFloor(lcov, POLICY).map((f) => f.code),
+    ['CRITICAL_FILE_FLOOR_BRANCHES'],
+  );
+  const low = parseLcov('SF:scripts/crit.mjs\nDA:1,0\nDA:2,1\nend_of_record\n');
+  assert.deepEqual(
+    criticalFileFloor(low, POLICY).map((f) => f.code),
+    ['CRITICAL_FILE_FLOOR_LINES'],
+  );
+  assert.deepEqual(criticalFileFloor(new Map(), POLICY), []);
+});
+
+test('Ratsche zeigt n/a bei leerem Bericht', () => {
+  const { dir } = gitRepo();
+  try {
+    writeFileSync(join(dir, 'empty.info'), '');
+    assert.match(run(RATCHET_CLI, dir, ['--lcov', 'empty.info']).stdout, /Zeilen n\/a/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
