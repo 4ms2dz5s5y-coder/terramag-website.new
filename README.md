@@ -6,13 +6,13 @@ Quellcode der Website von **TerraMag**. TerraMag ist ein Start-up in der Ideenph
 
 ## Geplanter Aufbau
 
-| Bereich | Wahl |
-|---------|------|
-| Static-Site-Generator | Astro (statische Ausgabe) |
-| Hosting | Cloudflare Pages (kostenloser Tarif) |
-| `production` | nur dieser Branch wird veröffentlicht |
-| `main` | Entwicklungsstand; Änderungen nur über Pull Requests |
-| Sprache der Seite | Deutsch |
+| Bereich               | Wahl                                                 |
+| --------------------- | ---------------------------------------------------- |
+| Static-Site-Generator | Astro (statische Ausgabe)                            |
+| Hosting               | Cloudflare Pages (kostenloser Tarif)                 |
+| `production`          | nur dieser Branch wird veröffentlicht                |
+| `main`                | Entwicklungsstand; Änderungen nur über Pull Requests |
+| Sprache der Seite     | Deutsch                                              |
 
 ## Grundregeln
 

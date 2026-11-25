@@ -1,6 +1,7 @@
 ## Arbeitspaket
 
 <!-- z. B. P-CI-01, siehe Planungs-Repository plan/packets/ -->
+
 Paket:
 
 ## Änderung
@@ -21,20 +22,21 @@ Paket:
 - [ ] Jede neue Aussage mit Zahl hat eine freigegebene Quelle
 - [ ] Keine allgemeinen Umweltversprechen (z. B. „klimaneutral“); keine fremden Logos oder Marken ohne schriftliche Zustimmung
 
-**Sensible Pfade geändert?** (`.github/**`, `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`, `.gitignore`, `.gitleaks*`, `scripts/**`, `tests/**`, `*.config.*`, `public/_headers`, `public/_redirects`, `astro.config.*`, `functions/**`, `wrangler.*`)
+**Sensible Pfade geändert?** (`.github/**`, `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`, `.gitignore`, `.gitleaks*`, `.prettier*`, `.editorconfig`, `eslint.config.*`, `scripts/**`, `tests/**`, `*.config.*`, `public/_headers`, `public/_redirects`, `astro.config.*`, `functions/**`, `wrangler.*`)
 Ja / Nein. Falls ja, welche Dateien:
 
 ## Nur Product Owner
 
 <!-- Dieses Häkchen setzt nur der Product Owner, nie der Agent. -->
+
 - [ ] Dateiliste des PR selbst geprüft; alle sensiblen Pfade Zeile für Zeile gelesen (oder: laut Dateiliste keine geändert)
 
 ## Unabhängige Prüfung
 
-| Prüfung | Geprüfter Stand (head SHA) | Befund-Kommentar | Offene P0/P1 |
-|---------|----------------------------|------------------|--------------|
-| L1 Korrektheit | | | |
-| L2 Sicherheit und Architektur | | | |
+| Prüfung                       | Geprüfter Stand (head SHA) | Befund-Kommentar | Offene P0/P1 |
+| ----------------------------- | -------------------------- | ---------------- | ------------ |
+| L1 Korrektheit                |                            |                  |              |
+| L2 Sicherheit und Architektur |                            |                  |              |
 
 - [ ] Beide Prüfungen beziehen sich auf den **aktuellen** head SHA (nach jedem neuen Push neu prüfen)
 - [ ] Merge nur, wenn beide Tabellenzeilen exakt den aktuellen head SHA nennen (auch nach „Update branch“ oder Rebase)
@@ -54,4 +56,5 @@ Ja / Nein. Falls ja, welche Dateien:
 - [ ] Geheimnis- und PII-Scan auf dem Release-Stand sauber
 
 Nach dem Merge:
+
 - [ ] Zeitplan der Verfügbarkeitsprüfung (P-OPS-01) mit Produktions-URL aktiviert; 14-Tage-Beobachtung gestartet

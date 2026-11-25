@@ -2,11 +2,11 @@
 
 ## Rollen
 
-| Rolle | Wer |
-|-------|-----|
-| Product Owner (Freigabe, Merge, Veröffentlichung) | GitHub `@4ms2dz5s5y-coder` |
-| Umsetzung | Claude (Agent), arbeitet nur auf eigenen Branches |
-| Unabhängige Prüfung | zwei separate Prüf-Agenten pro Pull Request (siehe unten) |
+| Rolle                                             | Wer                                                       |
+| ------------------------------------------------- | --------------------------------------------------------- |
+| Product Owner (Freigabe, Merge, Veröffentlichung) | GitHub `@4ms2dz5s5y-coder`                                |
+| Umsetzung                                         | Claude (Agent), arbeitet nur auf eigenen Branches         |
+| Unabhängige Prüfung                               | zwei separate Prüf-Agenten pro Pull Request (siehe unten) |
 
 Namen von Personen stehen nicht in diesem Repository. Die Zuordnung der Rollen liegt im privaten Planungs-Repository.
 
@@ -20,6 +20,7 @@ Namen von Personen stehen nicht in diesem Repository. Die Zuordnung der Rollen l
    - **L2 Sicherheit und Architektur:** Sicherheitsheader, Datenschutz, personenbezogene Daten, Drittanbieter, Rechtsrisiken.
 
    Jede Prüfung nennt den **geprüften Commit (head SHA)**. Die Befunde werden als Kommentar mit den Stufen P0 bis P3 angehängt. **P0 und P1 blockieren den Merge.** Bei P2 entscheidet der Product Owner und hält die Entscheidung pro Befund-ID fest. **Wird nach einer Prüfung noch etwas gepusht, laufen beide Prüfungen erneut auf dem neuen Stand.**
+
 5. Die automatischen Prüfungen (CI) müssen grün sein.
 6. **Der Product Owner liest die Änderung und mergt sie selbst.**
 
@@ -33,7 +34,7 @@ Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verän
 
 - `.github/**` (Workflows, Vorlagen, CODEOWNERS)
 - `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`
-- `.gitignore`, `.gitleaks*`
+- `.gitignore`, `.gitleaks*`, `.prettier*`, `.editorconfig`, `eslint.config.*`
 - `scripts/**`, `tests/**`, `*.config.*`
 - `public/_headers`, `public/_redirects`
 - `astro.config.*`, `functions/**`, `wrangler.*`
