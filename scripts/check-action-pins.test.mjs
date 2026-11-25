@@ -90,6 +90,23 @@ test('Docker-Image einer lokalen Docker-Action braucht Digest', () => {
   assert.deepEqual(findUnpinned('runs:\n  using: docker\n  image: Dockerfile\n'), []);
 });
 
+test('P-CI-02: docker:// ohne Rücksicht auf Groß-/Kleinschreibung und Randleerzeichen', () => {
+  assert.equal(findUnpinned(steps('      - uses: Docker://alpine:3.20')).length, 1);
+  assert.equal(findUnpinned(steps('      - uses: " actions/checkout@v4"')).length, 1);
+  assert.equal(findUnpinned('runs:\n  using: docker\n  image: Docker://alpine:latest\n').length, 1);
+  assert.equal(
+    findUnpinned('runs:\n  using: docker\n  image: " docker://alpine:latest"\n').length,
+    1,
+  );
+});
+
+test('P-CI-02: image wird nur unter runs.image geprüft', () => {
+  const input = steps(
+    '      - uses: ./.github/actions/x\n        with:\n          image: docker://foo:latest',
+  );
+  assert.deepEqual(findUnpinned(input), []);
+});
+
 test('wiederverwendbarer Workflow auf Job-Ebene wird geprüft', () => {
   assert.equal(
     findUnpinned('jobs:\n  a:\n    uses: org/repo/.github/workflows/x.yml@v1\n').length,
@@ -193,6 +210,40 @@ test('symlinktes Wurzelverzeichnis wird gemeldet', () => {
     assert.match(checkRepo(root)[0].reason, /Symlink/);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('P-CI-02: Dateiendung .YML/.YAML wird geprüft', () => {
+  const dir = tmp('pins-ext-');
+  try {
+    writeFileSync(join(dir, 'w.YML'), steps('      - uses: actions/checkout@v4'));
+    writeFileSync(join(dir, 'v.Yaml'), steps('      - uses: actions/checkout@v4'));
+    assert.equal(checkDir(dir).length, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('P-CI-02: symlinkter .github-Ordner wird gemeldet', () => {
+  const root = tmp('repo-ghlink-');
+  try {
+    mkdirSync(join(root, 'real', 'workflows'), { recursive: true });
+    symlinkSync(join(root, 'real'), join(root, '.github'));
+    const p = checkRepo(root);
+    assert.equal(p.length, 1);
+    assert.match(p[0].reason, /Symlink/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('P-CI-02: Lesefehler am .github-Ordner werden weitergereicht', () => {
+  const dir = tmp('repo-ghfile-');
+  try {
+    writeFileSync(join(dir, 'datei'), '');
+    assert.throws(() => checkRepo(join(dir, 'datei')), { code: 'ENOTDIR' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

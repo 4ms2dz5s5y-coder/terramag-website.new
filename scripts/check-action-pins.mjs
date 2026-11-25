@@ -2,6 +2,8 @@
 // Geprüft werden Workflows (.github/workflows/*.y?ml) und lokale Actions (.github/actions/**/action.y?ml).
 // Die Dateien werden mit einem YAML-Parser gelesen, damit jede Schreibweise erkannt wird
 // (Block-, Flow- und gequoteter Stil, Wert in der Folgezeile). Unklare Fälle schlagen fehl (fail closed).
+// Nicht geprüft (bewusste Grenze): Images unter jobs.*.container und services.*.image sowie FROM-Zeilen
+// in Dockerfiles lokaler Docker-Actions.
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +19,10 @@ function lineOf(text, offset) {
 /** Prüft einen einzelnen uses-Wert. Gibt null zurück, wenn er erlaubt ist, sonst einen Grund. */
 export function classify(ref) {
   if (typeof ref !== 'string' || ref.trim() === '') return 'uses ohne gültigen Text-Wert';
+  if (ref !== ref.trim()) return 'Leerzeichen am Rand (fail closed)';
+  if (/^docker:\/\//i.test(ref)) {
+    return DOCKER_PINNED.test(ref) ? null : 'Docker-Image ohne sha256-Digest';
+  }
   if (ref.startsWith('./')) {
     // Lokale Actions nur unter .github/actions/ (dort werden sie mitgeprüft).
     const local =
@@ -26,8 +32,6 @@ export function classify(ref) {
       ? null
       : 'lokale Action außerhalb von .github/actions/ bzw. .github/workflows/';
   }
-  if (ref.startsWith('docker://'))
-    return DOCKER_PINNED.test(ref) ? null : 'Docker-Image ohne sha256-Digest';
   return PINNED.test(ref) ? null : 'nicht per Commit-SHA gepinnt';
 }
 
@@ -45,7 +49,7 @@ export function findUnpinned(text, file = '<text>') {
       });
       continue;
     }
-    const visit = (node) => {
+    const visit = (node, path = []) => {
       if (isMap(node)) {
         for (const pair of node.items) {
           if (!isPair(pair)) continue;
@@ -59,16 +63,17 @@ export function findUnpinned(text, file = '<text>') {
               ref: '',
               reason: 'Schlüssel ist kein einfacher Text (fail closed)',
             });
-            visit(pair.value);
+            visit(pair.value, [...path, '?']);
             continue;
           }
-          if (typeof key === 'string' && key.toLowerCase() === 'image') {
+          const atRunsImage = path.length === 1 && String(path[0]).toLowerCase() === 'runs';
+          if (atRunsImage && typeof key === 'string' && key.toLowerCase() === 'image') {
             // Docker-Image einer lokalen Docker-Action (runs.image): docker:// muss per Digest gepinnt sein.
             const imgNode = isAlias(pair.value) ? pair.value.resolve(doc) : pair.value;
             const img = isScalar(imgNode) ? imgNode.value : undefined;
             if (
               typeof img === 'string' &&
-              img.startsWith('docker://') &&
+              (img !== img.trim() || /^\s*docker:\/\//i.test(img)) &&
               !DOCKER_PINNED.test(img)
             ) {
               const off = pair.value?.range?.[0] ?? 0;
@@ -89,10 +94,10 @@ export function findUnpinned(text, file = '<text>') {
               problems.push({ file, line: lineOf(text, off), ref: String(ref ?? ''), reason });
             }
           }
-          visit(pair.value);
+          visit(pair.value, [...path, key]);
         }
       } else if (isSeq(node)) {
-        node.items.forEach(visit);
+        node.items.forEach((item) => visit(item, [...path, '[]']));
       }
     };
     visit(doc.contents);
@@ -127,7 +132,7 @@ function yamlFiles(dir, recursive, problems) {
       return [];
     }
     if (recursive && st.isDirectory()) return yamlFiles(path, true, problems);
-    return /\.ya?ml$/.test(name) ? [path] : [];
+    return /\.ya?ml$/i.test(name) ? [path] : [];
   });
 }
 
@@ -140,6 +145,14 @@ export function checkDir(dir, { recursive = false } = {}) {
 
 /** Prüft Workflows und lokale Actions eines Repositorys. */
 export function checkRepo(root = '.') {
+  const gh = join(root, '.github');
+  try {
+    if (lstatSync(gh).isSymbolicLink()) {
+      return [{ file: gh, line: 1, ref: '', reason: 'Symlink nicht erlaubt (fail closed)' }];
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
   return [
     ...checkDir(join(root, '.github', 'workflows')),
     ...checkDir(join(root, '.github', 'actions'), { recursive: true }),
