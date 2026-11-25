@@ -51,6 +51,31 @@ test('Umgehungsformen aus der Prüfung werden erkannt', () => {
   assert.equal(findUnpinned('jobs:\n  a:\n    steps: [{uses: actions/checkout@v4}]\n').length, 1);
 });
 
+test('Anker und Aliase werden aufgelöst (Schlüssel und Wert)', () => {
+  const aliasKey = 'x: &k uses\njobs:\n  a:\n    steps:\n      - *k : actions/checkout@v4\n';
+  assert.equal(findUnpinned(aliasKey).length, 1);
+  const aliasValueBad = 'x: &r actions/checkout@v4\njobs:\n  a:\n    steps:\n      - uses: *r\n';
+  assert.equal(findUnpinned(aliasValueBad).length, 1);
+  const aliasValueGood = `x: &r actions/checkout@${SHA}\njobs:\n  a:\n    steps:\n      - uses: *r\n`;
+  assert.deepEqual(findUnpinned(aliasValueGood), []);
+  const merge = 'base: &b\n  uses: actions/checkout@v4\njobs:\n  a:\n    steps:\n      - <<: *b\n';
+  assert.ok(findUnpinned(merge).length >= 1);
+});
+
+test('Groß-/Kleinschreibung des Schlüssels wird ignoriert', () => {
+  assert.equal(findUnpinned(steps('      - Uses: actions/checkout@v4')).length, 1);
+  assert.equal(findUnpinned(steps('      - USES: actions/checkout@v4')).length, 1);
+});
+
+test('nicht-skalare Schlüssel schlagen fehl', () => {
+  assert.match(findUnpinned('? [a, b]\n: x\n')[0].reason, /kein einfacher Text/);
+});
+
+test('lokale Actions nur unter .github/actions/', () => {
+  assert.equal(findUnpinned(steps('      - uses: ./tools/x')).length, 1);
+  assert.equal(findUnpinned(steps('      - uses: ./.github/actions/../../x')).length, 1);
+});
+
 test('wiederverwendbarer Workflow auf Job-Ebene wird geprüft', () => {
   assert.equal(
     findUnpinned('jobs:\n  a:\n    uses: org/repo/.github/workflows/x.yml@v1\n').length,

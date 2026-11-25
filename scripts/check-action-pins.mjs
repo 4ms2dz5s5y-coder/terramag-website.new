@@ -5,7 +5,7 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseAllDocuments, isMap, isSeq, isScalar, isPair } from 'yaml';
+import { parseAllDocuments, isAlias, isMap, isSeq, isScalar, isPair } from 'yaml';
 
 const PINNED = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/;
 const DOCKER_PINNED = /^docker:\/\/.+@sha256:[0-9a-f]{64}$/;
@@ -17,7 +17,12 @@ function lineOf(text, offset) {
 /** Prüft einen einzelnen uses-Wert. Gibt null zurück, wenn er erlaubt ist, sonst einen Grund. */
 export function classify(ref) {
   if (typeof ref !== 'string' || ref.trim() === '') return 'uses ohne gültigen Text-Wert';
-  if (ref.startsWith('./')) return null;
+  if (ref.startsWith('./')) {
+    // Lokale Actions nur unter .github/actions/ (dort werden sie mitgeprüft).
+    return /^\.\/\.github\/actions\/[\w./-]+$/.test(ref) && !ref.includes('..')
+      ? null
+      : 'lokale Action außerhalb von .github/actions/';
+  }
   if (ref.startsWith('docker://'))
     return DOCKER_PINNED.test(ref) ? null : 'Docker-Image ohne sha256-Digest';
   return PINNED.test(ref) ? null : 'nicht per Commit-SHA gepinnt';
@@ -41,9 +46,22 @@ export function findUnpinned(text, file = '<text>') {
       if (isMap(node)) {
         for (const pair of node.items) {
           if (!isPair(pair)) continue;
-          const key = isScalar(pair.key) ? pair.key.value : pair.key;
-          if (key === 'uses') {
-            const ref = isScalar(pair.value) ? pair.value.value : undefined;
+          const keyNode = isAlias(pair.key) ? pair.key.resolve(doc) : pair.key;
+          const key = isScalar(keyNode) ? keyNode.value : undefined;
+          if (keyNode !== null && keyNode !== undefined && !isScalar(keyNode)) {
+            const off = pair.key?.range?.[0] ?? 0;
+            problems.push({
+              file,
+              line: lineOf(text, off),
+              ref: '',
+              reason: 'Schlüssel ist kein einfacher Text (fail closed)',
+            });
+            visit(pair.value);
+            continue;
+          }
+          if (typeof key === 'string' && key.toLowerCase() === 'uses') {
+            const valueNode = isAlias(pair.value) ? pair.value.resolve(doc) : pair.value;
+            const ref = isScalar(valueNode) ? valueNode.value : undefined;
             const reason = classify(ref);
             if (reason) {
               const off = (pair.value ?? pair.key)?.range?.[0] ?? 0;
