@@ -34,12 +34,23 @@ Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verän
 
 - `.github/**` (Workflows, Vorlagen, CODEOWNERS)
 - `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`
-- `.gitignore`, `.gitleaks*`, `.prettier*`, `.editorconfig`, `eslint.config.*`
+- `.gitignore`, `.gitattributes` (auch in Unterordnern), `.gitleaks*`, `coverage-policy.json`, `coverage-baseline.json`, `.prettier*`, `.editorconfig`, `eslint.config.*`
 - `scripts/**`, `tests/**`, `*.config.*`
 - `public/_headers`, `public/_redirects`
 - `astro.config.*`, `functions/**`, `wrangler.*`
 
 Ein Pull Request, der einen dieser Pfade ändert, listet ihn in der Vorlage auf. Der Product Owner liest diese Änderungen Zeile für Zeile. Das Häkchen dafür setzt nur der Product Owner selbst, nie der Agent.
+
+## Abdeckung
+
+- Geänderter Code: mindestens 90 % Zeilen und 80 % Zweige; kritische Skripte 100 % / 95 % (`coverage-policy.json`).
+- Gesamtabdeckung: darf die Untergrenze in `coverage-baseline.json` nicht unterschreiten (Ratsche). Die Untergrenze ist bewusst niedriger als der aktuelle Stand, damit sie die Regel für geänderten Code nicht verschärft. Der Product Owner hebt sie nach Merges gezielt an (`node scripts/coverage-ratchet.mjs --update`); das Skript hält dabei automatisch 5 Punkte (Zeilen) bzw. 10 Punkte (Zweige) Abstand zum aktuellen Stand.
+- Jede gemessene Datei muss im Bericht vorkommen. Kritische Skripte müssen bei jedem Lauf **als Ganzes** 100 % / 95 % erreichen. Werden Tests gelöscht, fällt das dadurch auf.
+- Bekannte Grenze: Code in `*.test.mjs`-Dateien wird nicht gemessen. Produktiver Code gehört nicht in Testdateien.
+
+## Abdeckungs-Ausnahmen
+
+Das Label `coverage-exception` erlaubt, die Abdeckungs-Basislinie oder -Richtlinie zu senken. **Nur der Product Owner setzt es, nie der Agent.** Das ist eine verfahrensmäßige Kontrolle: technisch kann jedes Konto mit Schreibrecht Labels setzen. Jede Ausnahme wird im Planungs-Repository begründet.
 
 ## Inhalte
 

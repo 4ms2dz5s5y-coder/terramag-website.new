@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { classify, findUnpinned, checkDir, checkRepo } from './check-action-pins.mjs';
+import { classify, findUnpinned, checkDir, checkRepo, offsetOf } from './check-action-pins.mjs';
 
 const SHA = '34e114876b0b11c390a56381ad16ebd13914f8d5';
 const SCRIPT = fileURLToPath(new URL('./check-action-pins.mjs', import.meta.url));
@@ -88,6 +88,30 @@ test('Docker-Image einer lokalen Docker-Action braucht Digest', () => {
     [],
   );
   assert.deepEqual(findUnpinned('runs:\n  using: docker\n  image: Dockerfile\n'), []);
+});
+
+test('P-CI-02: docker:// ohne Rücksicht auf Groß-/Kleinschreibung und Randleerzeichen', () => {
+  assert.equal(findUnpinned(steps('      - uses: Docker://alpine:3.20')).length, 1);
+  assert.equal(findUnpinned(steps('      - uses: " actions/checkout@v4"')).length, 1);
+  assert.equal(findUnpinned('runs:\n  using: docker\n  image: Docker://alpine:latest\n').length, 1);
+  assert.equal(
+    findUnpinned('runs:\n  using: docker\n  image: " docker://alpine:latest"\n').length,
+    1,
+  );
+});
+
+test('P-CI-02: Alias als Wert von runs und in Listen wird aufgelöst', () => {
+  const runsAlias = 'x: &a\n  using: docker\n  image: docker://alpine:latest\nruns: *a\n';
+  assert.equal(findUnpinned(runsAlias).filter((p) => /Digest/.test(p.reason)).length, 1);
+  const stepAlias = 's: &s\n  uses: a/b@v1\njobs:\n  j:\n    steps:\n      - *s\n';
+  assert.ok(findUnpinned(stepAlias).length >= 1);
+});
+
+test('P-CI-02: image wird nur unter runs.image geprüft', () => {
+  const input = steps(
+    '      - uses: ./.github/actions/x\n        with:\n          image: docker://foo:latest',
+  );
+  assert.deepEqual(findUnpinned(input), []);
 });
 
 test('wiederverwendbarer Workflow auf Job-Ebene wird geprüft', () => {
@@ -196,6 +220,40 @@ test('symlinktes Wurzelverzeichnis wird gemeldet', () => {
   }
 });
 
+test('P-CI-02: Dateiendung .YML/.YAML wird geprüft', () => {
+  const dir = tmp('pins-ext-');
+  try {
+    writeFileSync(join(dir, 'w.YML'), steps('      - uses: actions/checkout@v4'));
+    writeFileSync(join(dir, 'v.Yaml'), steps('      - uses: actions/checkout@v4'));
+    assert.equal(checkDir(dir).length, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('P-CI-02: symlinkter .github-Ordner wird gemeldet', () => {
+  const root = tmp('repo-ghlink-');
+  try {
+    mkdirSync(join(root, 'real', 'workflows'), { recursive: true });
+    symlinkSync(join(root, 'real'), join(root, '.github'));
+    const p = checkRepo(root);
+    assert.equal(p.length, 1);
+    assert.match(p[0].reason, /Symlink/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('P-CI-02: Lesefehler am .github-Ordner werden weitergereicht', () => {
+  const dir = tmp('repo-ghfile-');
+  try {
+    writeFileSync(join(dir, 'datei'), '');
+    assert.throws(() => checkRepo(join(dir, 'datei')), { code: 'ENOTDIR' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('checkRepo prüft Workflows und lokale Composite-Actions', () => {
   const root = tmp('repo-');
   try {
@@ -252,4 +310,29 @@ test('Kommandozeile: Exit-Code 1 bei Verstoß, 0 wenn sauber, auch über Symlink
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('offsetOf: erster Knoten mit Position, sonst 0', () => {
+  assert.equal(offsetOf(null, { range: [7, 9, 9] }), 7);
+  assert.equal(offsetOf({}, undefined), 0);
+  assert.equal(offsetOf(), 0);
+});
+
+test('rekursiver Anker schlägt fehl statt abzustürzen; doppelte Funde werden zusammengefasst', () => {
+  const p = findUnpinned('a: &a\n  b: *a\n');
+  assert.equal(p.length, 1);
+  assert.match(p[0].reason, /rekursiver Anker/);
+  const s = 's: &s\n  - uses: a/b@v1\njobs:\n  j:\n    steps: *s\n';
+  assert.equal(findUnpinned(s).length, 1);
+  const seq = 'x: &q\n  - *q\n';
+  assert.match(findUnpinned(seq)[0].reason, /rekursiver Anker/);
+});
+
+test('geteilte Anker werden nicht exponentiell oft durchlaufen', () => {
+  let y = 'a0: &a0 {uses: x/y@v1}\n';
+  for (let i = 1; i <= 24; i++) y += `a${i}: &a${i} [*a${i - 1}, *a${i - 1}]\n`;
+  const t0 = Date.now();
+  const p = findUnpinned(y);
+  assert.ok(Date.now() - t0 < 5000, 'muss schnell sein');
+  assert.equal(p.length, 1);
 });
