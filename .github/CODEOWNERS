@@ -1,0 +1,4 @@
+# Informativ. Keine automatische Prüfanforderung, wenn der Product Owner selbst Autor ist.
+# Es gibt keinen zweiten Freigebenden. Die eigentliche Kontrolle für sensible Pfade
+# (siehe CONTRIBUTING.md) ist das zeilenweise Lesen durch den Product Owner.
+* @4ms2dz5s5y-coder

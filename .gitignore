@@ -1,0 +1,26 @@
+# Abhängigkeiten und Builds
+node_modules/
+dist/
+.astro/
+coverage/
+playwright-report/
+test-results/
+
+# Umgebungen und Geheimnisse: niemals committen
+.env
+.env.*
+!.env.example
+# .env.example darf nur Platzhalter enthalten, z. B. TM_IMPRESSUM_JSON='{"provider_name":"[Name]"}'
+.dev.vars
+.dev.vars.*
+.wrangler/
+*.pem
+*.key
+*.p12
+*.pfx
+# .npmrc bleibt erlaubt, darf aber nie ein Auth-Token enthalten (Scan prüft das)
+
+# System
+.DS_Store
+Thumbs.db
+*.log
