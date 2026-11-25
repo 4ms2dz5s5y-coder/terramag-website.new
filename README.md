@@ -16,7 +16,7 @@ Quellcode der Website von **TerraMag**. TerraMag ist ein Start-up in der Ideenph
 
 ## Grundregeln
 
-- **Keine personenbezogenen Daten im Repository.** Das Repository ist öffentlich. Namen, Adressen und private E-Mail-Adressen kommen nie hierher, auch nicht in Testdaten. Impressums- und Teamdaten werden erst beim Veröffentlichen aus geschützten Cloudflare-Einstellungen eingesetzt. Erlaubt ist nur eine allgemeine Kontaktadresse; sie wird nach dem Domainkauf festgelegt.
+- **Keine personenbezogenen Daten im Repository.** Das Repository ist öffentlich. Namen, Adressen und private E-Mail-Adressen kommen nie hierher, auch nicht in Testdaten. Impressums- und Teamdaten werden erst beim Veröffentlichen aus geschützten Cloudflare-Einstellungen eingesetzt. Erlaubt ist nur die allgemeine Kontaktadresse `kontakt@terramag.eu`; sie wird nach dem Domainkauf aktiv.
 - **Keine Geheimnisse.** Kein Token, kein Passwort, keine `.env`- oder `.dev.vars`-Datei.
 - **Keine Cookies, kein Tracking, keine Inhalte von Drittanbietern** (auch keine Google Fonts aus dem Netz).
 - **Keine ungeprüften Aussagen.** Jede Zahl braucht eine Quelle und eine Freigabe. Allgemeine Umweltversprechen wie „klimaneutral“ sind verboten, ebenso fremde Logos oder Marken ohne schriftliche Zustimmung.

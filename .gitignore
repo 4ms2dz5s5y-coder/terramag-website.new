@@ -16,6 +16,9 @@ test-results/
 .wrangler/
 *.pem
 *.key
+*.p12
+*.pfx
+# .npmrc bleibt erlaubt, darf aber nie ein Auth-Token enthalten (Scan prüft das)
 
 # System
 .DS_Store

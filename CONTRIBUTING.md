@@ -23,17 +23,20 @@ Namen von Personen stehen nicht in diesem Repository. Die Zuordnung der Rollen l
 5. Die automatischen Prüfungen (CI) müssen grün sein.
 6. **Der Product Owner liest die Änderung und mergt sie selbst.**
 
-**Übergangsphase:** Solange die automatischen Prüfungen noch nicht stehen (Pakete P-REPO-01 bis P-CI-05), gibt es keine CI. Der Product Owner prüft dann selbst, und die Prüf-Agenten laufen manuell.
+**Übergangsphase:** Bis die automatischen Prüfungen vollständig stehen (Pakete P-REPO-01 bis P-CI-04), fehlen Teile der CI. Der Product Owner prüft dann selbst, und die Prüf-Agenten laufen manuell.
+
+**Hinweis zu Rulesets:** Code-Owner-Freigaben dürfen nicht verpflichtend sein. Der Product Owner ist selbst Autor der Pull Requests und kann sie nicht freigeben.
 
 ## Sensible Pfade
 
 Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verändern:
 
 - `.github/**` (Workflows, Vorlagen, CODEOWNERS)
-- `package.json`, `package-lock.json`
-- `scripts/**`, `tests/**`
+- `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`
+- `.gitignore`, `.gitleaks*`
+- `scripts/**`, `tests/**`, `*.config.*`
 - `public/_headers`, `public/_redirects`
-- `astro.config.*`
+- `astro.config.*`, `functions/**`, `wrangler.*`
 
 Ein Pull Request, der einen dieser Pfade ändert, listet ihn in der Vorlage auf. Der Product Owner liest diese Änderungen Zeile für Zeile. Das Häkchen dafür setzt nur der Product Owner selbst, nie der Agent.
 
@@ -41,6 +44,7 @@ Ein Pull Request, der einen dieser Pfade ändert, listet ihn in der Vorlage auf.
 
 - Texte entstehen zuerst als Entwurf im privaten Planungs-Repository. Hierher kommt nur der freigegebene Text.
 - Testdaten verwenden Platzhalter wie `[Name 1]`.
+- Team- und Impressumsdaten kommen ausschließlich aus den Produktions-Umgebungsvariablen `TM_TEAM_JSON` und `TM_IMPRESSUM_JSON`. In der ersten Version erscheinen nur Namen: keine Fotos, Rollen oder Lebensläufe.
 
 ## Veröffentlichung
 
