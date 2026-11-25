@@ -10,12 +10,14 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "pin-check": "node scripts/check-action-pins.mjs",
-    "test": "node --test --test-reporter=spec"
+    "test": "node --test --test-reporter=spec",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include='scripts/**/*.mjs' --test-coverage-exclude='**/*.test.mjs' --test-coverage-lines=90 --test-coverage-branches=80 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.14.0",
     "globals": "17.14.0",
-    "prettier": "3.10.0"
+    "prettier": "3.10.0",
+    "yaml": "2.9.1"
   }
 }

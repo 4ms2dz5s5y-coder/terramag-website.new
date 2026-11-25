@@ -1,47 +1,106 @@
-// Prüft, dass jede GitHub Action in .github/workflows per vollständigem Commit-SHA gepinnt ist.
-// Erlaubt: "uses: owner/repo@<40 Hex-Zeichen>" (optional mit Kommentar) und lokale Actions "./pfad".
-import { readdirSync, readFileSync } from 'node:fs';
+// Prüft, dass jede GitHub Action per vollständigem Commit-SHA gepinnt ist.
+// Geprüft werden Workflows (.github/workflows/*.y?ml) und lokale Actions (.github/actions/**/action.y?ml).
+// Die Dateien werden mit einem YAML-Parser gelesen, damit jede Schreibweise erkannt wird
+// (Block-, Flow- und gequoteter Stil, Wert in der Folgezeile). Unklare Fälle schlagen fehl (fail closed).
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseAllDocuments, isMap, isSeq, isScalar, isPair } from 'yaml';
 
-const USES = /^\s*-?\s*uses:\s*["']?([^"'\s#]+)["']?/;
 const PINNED = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/;
+const DOCKER_PINNED = /^docker:\/\/.+@sha256:[0-9a-f]{64}$/;
 
-/** Liefert eine Liste von Verstößen für den Text einer Workflow-Datei. */
+function lineOf(text, offset) {
+  return text.slice(0, offset).split('\n').length;
+}
+
+/** Prüft einen einzelnen uses-Wert. Gibt null zurück, wenn er erlaubt ist, sonst einen Grund. */
+export function classify(ref) {
+  if (typeof ref !== 'string' || ref.trim() === '') return 'uses ohne gültigen Text-Wert';
+  if (ref.startsWith('./')) return null;
+  if (ref.startsWith('docker://'))
+    return DOCKER_PINNED.test(ref) ? null : 'Docker-Image ohne sha256-Digest';
+  return PINNED.test(ref) ? null : 'nicht per Commit-SHA gepinnt';
+}
+
+/** Liefert alle Verstöße im Text einer YAML-Datei. Jeder Schlüssel "uses" wird geprüft, egal wo. */
 export function findUnpinned(text, file = '<text>') {
   const problems = [];
-  text.split(/\r?\n/).forEach((line, i) => {
-    const m = line.match(USES);
-    if (!m) return;
-    const ref = m[1];
-    if (ref.startsWith('./')) return;
-    if (ref.startsWith('docker://')) {
-      if (!/@sha256:[0-9a-f]{64}$/.test(ref)) {
-        problems.push({ file, line: i + 1, ref, reason: 'Docker-Image ohne sha256-Digest' });
+  const docs = parseAllDocuments(text);
+  for (const doc of docs) {
+    if (doc.errors.length > 0) {
+      problems.push({
+        file,
+        line: 1,
+        ref: '',
+        reason: `YAML nicht lesbar: ${doc.errors[0].message}`,
+      });
+      continue;
+    }
+    const visit = (node) => {
+      if (isMap(node)) {
+        for (const pair of node.items) {
+          if (!isPair(pair)) continue;
+          const key = isScalar(pair.key) ? pair.key.value : pair.key;
+          if (key === 'uses') {
+            const ref = isScalar(pair.value) ? pair.value.value : undefined;
+            const reason = classify(ref);
+            if (reason) {
+              const off = (pair.value ?? pair.key)?.range?.[0] ?? 0;
+              problems.push({ file, line: lineOf(text, off), ref: String(ref ?? ''), reason });
+            }
+          }
+          visit(pair.value);
+        }
+      } else if (isSeq(node)) {
+        node.items.forEach(visit);
       }
-      return;
-    }
-    if (!PINNED.test(ref)) {
-      problems.push({ file, line: i + 1, ref, reason: 'nicht per Commit-SHA gepinnt' });
-    }
-  });
+    };
+    visit(doc.contents);
+  }
   return problems;
 }
 
-/** Prüft alle .yml/.yaml-Dateien in einem Verzeichnis. */
-export function checkDir(dir) {
-  let files;
+function yamlFiles(dir, recursive) {
+  let entries;
   try {
-    files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
+    entries = readdirSync(dir);
   } catch (err) {
     if (err.code === 'ENOENT') return [];
     throw err;
   }
-  return files.flatMap((f) => findUnpinned(readFileSync(join(dir, f), 'utf8'), join(dir, f)));
+  return entries.flatMap((name) => {
+    const path = join(dir, name);
+    if (recursive && statSync(path).isDirectory()) return yamlFiles(path, true);
+    return /\.ya?ml$/.test(name) ? [path] : [];
+  });
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const problems = checkDir(process.argv[2] ?? '.github/workflows');
+/** Prüft alle YAML-Dateien in einem Workflow-Verzeichnis (optional rekursiv). */
+export function checkDir(dir, { recursive = false } = {}) {
+  return yamlFiles(dir, recursive).flatMap((f) => findUnpinned(readFileSync(f, 'utf8'), f));
+}
+
+/** Prüft Workflows und lokale Actions eines Repositorys. */
+export function checkRepo(root = '.') {
+  return [
+    ...checkDir(join(root, '.github', 'workflows')),
+    ...checkDir(join(root, '.github', 'actions'), { recursive: true }),
+  ];
+}
+
+function isMain() {
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
+  const problems = process.argv[2]
+    ? checkDir(process.argv[2], { recursive: true })
+    : checkRepo('.');
   for (const p of problems) {
     console.error(`${p.file}:${p.line}: ${p.ref} (${p.reason})`);
   }

@@ -34,7 +34,7 @@ Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verän
 
 - `.github/**` (Workflows, Vorlagen, CODEOWNERS)
 - `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`
-- `.gitignore`, `.gitleaks*`
+- `.gitignore`, `.gitleaks*`, `.prettier*`, `.editorconfig`, `eslint.config.*`
 - `scripts/**`, `tests/**`, `*.config.*`
 - `public/_headers`, `public/_redirects`
 - `astro.config.*`, `functions/**`, `wrangler.*`

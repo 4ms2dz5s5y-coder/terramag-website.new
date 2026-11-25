@@ -1,96 +1,170 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findUnpinned, checkDir } from './check-action-pins.mjs';
+import { fileURLToPath } from 'node:url';
+import { classify, findUnpinned, checkDir, checkRepo } from './check-action-pins.mjs';
 
 const SHA = '34e114876b0b11c390a56381ad16ebd13914f8d5';
+const SCRIPT = fileURLToPath(new URL('./check-action-pins.mjs', import.meta.url));
+const steps = (s) => `jobs:\n  a:\n    steps:\n${s}\n`;
+
+function tmp(prefix) {
+  return mkdtempSync(join(tmpdir(), prefix));
+}
 
 test('gepinnte Action ist erlaubt', () => {
-  assert.deepEqual(findUnpinned(`      - uses: actions/checkout@${SHA} # v4.3.1`), []);
+  assert.deepEqual(findUnpinned(steps(`      - uses: actions/checkout@${SHA} # v4.3.1`)), []);
 });
 
-test('Tag statt SHA wird gemeldet', () => {
-  const p = findUnpinned('      - uses: actions/checkout@v4');
+test('Tag statt SHA wird mit Zeile gemeldet', () => {
+  const p = findUnpinned(steps('      - uses: actions/checkout@v4'));
   assert.equal(p.length, 1);
-  assert.equal(p[0].line, 1);
+  assert.equal(p[0].line, 4);
   assert.match(p[0].reason, /Commit-SHA/);
 });
 
-test('Branch-Referenz und fehlende Referenz werden gemeldet', () => {
-  const text = ['- uses: actions/setup-node@main', '- uses: actions/setup-node'].join('\n');
-  assert.equal(findUnpinned(text).length, 2);
+test('Branch, fehlende Referenz, verkürzte und großgeschriebene SHA werden gemeldet', () => {
+  for (const ref of [
+    'actions/setup-node@main',
+    'actions/setup-node',
+    'actions/checkout@34e1148',
+    `actions/checkout@${SHA.toUpperCase()}`,
+  ]) {
+    assert.equal(findUnpinned(steps(`      - uses: ${ref}`)).length, 1, ref);
+  }
 });
 
-test('verkürzte SHA wird gemeldet', () => {
-  assert.equal(findUnpinned('- uses: actions/checkout@34e1148').length, 1);
+test('Umgehungsformen aus der Prüfung werden erkannt', () => {
+  const forms = [
+    '      - { uses: actions/checkout@v4 }',
+    '      - "uses": actions/checkout@v4',
+    "      - 'uses': actions/checkout@v4",
+    '      - uses:\n          actions/checkout@v4',
+    '      - uses: >-\n          actions/checkout@v4',
+  ];
+  for (const f of forms) {
+    assert.equal(findUnpinned(steps(f)).length, 1, f);
+  }
+  assert.equal(findUnpinned('jobs:\n  a:\n    steps: [{uses: actions/checkout@v4}]\n').length, 1);
 });
 
-test('Anführungszeichen werden akzeptiert', () => {
-  assert.deepEqual(findUnpinned(`- uses: "actions/checkout@${SHA}"`), []);
+test('wiederverwendbarer Workflow auf Job-Ebene wird geprüft', () => {
+  assert.equal(
+    findUnpinned('jobs:\n  a:\n    uses: org/repo/.github/workflows/x.yml@v1\n').length,
+    1,
+  );
+  assert.deepEqual(
+    findUnpinned(`jobs:\n  a:\n    uses: org/repo/.github/workflows/x.yml@${SHA}\n`),
+    [],
+  );
 });
 
-test('Unterpfad einer Action mit SHA ist erlaubt', () => {
-  assert.deepEqual(findUnpinned(`- uses: github/codeql-action/init@${SHA}`), []);
+test('Text in run-Blöcken ist kein uses-Schlüssel', () => {
+  assert.deepEqual(
+    findUnpinned(steps('      - run: |\n          echo "uses: actions/checkout@v4"')),
+    [],
+  );
 });
 
-test('lokale Action ist erlaubt', () => {
-  assert.deepEqual(findUnpinned('- uses: ./.github/actions/setup'), []);
+test('lokale Action und Unterpfad mit SHA sind erlaubt', () => {
+  assert.deepEqual(findUnpinned(steps('      - uses: ./.github/actions/setup')), []);
+  assert.deepEqual(findUnpinned(steps(`      - uses: github/codeql-action/init@${SHA}`)), []);
 });
 
 test('Docker-Image braucht sha256-Digest', () => {
-  assert.equal(findUnpinned('- uses: docker://alpine:3.20').length, 1);
-  assert.deepEqual(findUnpinned(`- uses: docker://alpine@sha256:${'a'.repeat(64)}`), []);
+  assert.equal(findUnpinned(steps('      - uses: docker://alpine:3.20')).length, 1);
+  assert.deepEqual(
+    findUnpinned(steps(`      - uses: docker://alpine@sha256:${'a'.repeat(64)}`)),
+    [],
+  );
 });
 
-test('Zeilen ohne uses werden ignoriert', () => {
-  assert.deepEqual(findUnpinned('name: ci\non: push\n  run: echo uses: x@v1'), []);
+test('uses ohne Text-Wert und unlesbares YAML schlagen fehl', () => {
+  assert.match(findUnpinned(steps('      - uses: [a, b]'))[0].reason, /gültigen Text-Wert/);
+  assert.match(findUnpinned(steps('      - uses:'))[0].reason, /gültigen Text-Wert/);
+  assert.match(findUnpinned('jobs: [unclosed\n')[0].reason, /nicht lesbar/);
+  assert.match(classify(42), /gültigen Text-Wert/);
 });
 
-test('checkDir prüft nur YAML-Dateien und meldet Dateiname und Zeile', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pins-'));
+test('mehrere YAML-Dokumente in einer Datei werden alle geprüft', () => {
+  assert.equal(
+    findUnpinned(
+      `${steps(`      - uses: actions/checkout@${SHA}`)}---\n${steps('      - uses: a/b@v1')}`,
+    ).length,
+    1,
+  );
+});
+
+test('checkDir prüft nur YAML-Dateien und auf Wunsch rekursiv', () => {
+  const dir = tmp('pins-');
   try {
-    writeFileSync(join(dir, 'ok.yml'), `steps:\n  - uses: actions/checkout@${SHA}\n`);
-    writeFileSync(join(dir, 'bad.yaml'), 'steps:\n  - uses: actions/checkout@v4\n');
+    writeFileSync(join(dir, 'ok.yml'), steps(`      - uses: actions/checkout@${SHA}`));
+    writeFileSync(join(dir, 'bad.yaml'), steps('      - uses: actions/checkout@v4'));
     writeFileSync(join(dir, 'notes.txt'), '- uses: actions/checkout@v4\n');
-    const p = checkDir(dir);
+    mkdirSync(join(dir, 'sub'));
+    writeFileSync(join(dir, 'sub', 'action.yml'), 'runs:\n  steps:\n    - uses: a/b@v1\n');
+    assert.equal(checkDir(dir).length, 1);
+    assert.equal(checkDir(dir, { recursive: true }).length, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkRepo prüft Workflows und lokale Composite-Actions', () => {
+  const root = tmp('repo-');
+  try {
+    mkdirSync(join(root, '.github', 'workflows'), { recursive: true });
+    mkdirSync(join(root, '.github', 'actions', 'setup'), { recursive: true });
+    writeFileSync(
+      join(root, '.github', 'workflows', 'ci.yml'),
+      steps(`      - uses: actions/checkout@${SHA}`),
+    );
+    writeFileSync(
+      join(root, '.github', 'actions', 'setup', 'action.yml'),
+      'runs:\n  using: composite\n  steps:\n    - uses: actions/setup-node@v4\n',
+    );
+    const p = checkRepo(root);
     assert.equal(p.length, 1);
-    assert.equal(p[0].line, 2);
-    assert.match(p[0].file, /bad\.yaml$/);
+    assert.match(p[0].file, /action\.yml$/);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('fehlendes Verzeichnis ergibt keine Verstöße', () => {
+test('fehlendes Verzeichnis ergibt keine Verstöße, andere Lesefehler werden weitergereicht', () => {
   assert.deepEqual(checkDir(join(tmpdir(), 'gibt-es-nicht-' + Date.now())), []);
-});
-
-test('andere Lesefehler werden weitergereicht', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pins-'));
-  const file = join(dir, 'datei');
-  writeFileSync(file, '');
+  const dir = tmp('pins-');
   try {
-    assert.throws(() => checkDir(file), { code: 'ENOTDIR' });
+    writeFileSync(join(dir, 'datei'), '');
+    assert.throws(() => checkDir(join(dir, 'datei')), { code: 'ENOTDIR' });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('Kommandozeile: Exit-Code 1 bei Verstoß, 0 wenn sauber', async () => {
-  const { spawnSync } = await import('node:child_process');
-  const script = new URL('./check-action-pins.mjs', import.meta.url).pathname;
-  const dir = mkdtempSync(join(tmpdir(), 'pins-cli-'));
+test('Kommandozeile: Exit-Code 1 bei Verstoß, 0 wenn sauber, auch über Symlink', () => {
+  const dir = tmp('pins-cli-');
   try {
-    writeFileSync(join(dir, 'a.yml'), '- uses: actions/checkout@v4\n');
-    const bad = spawnSync(process.execPath, [script, dir], { encoding: 'utf8' });
+    writeFileSync(join(dir, 'a.yml'), steps('      - uses: actions/checkout@v4'));
+    const bad = spawnSync(process.execPath, [SCRIPT, dir], { encoding: 'utf8' });
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /UNPINNED_ACTION/);
-    writeFileSync(join(dir, 'a.yml'), `- uses: actions/checkout@${SHA}\n`);
-    const good = spawnSync(process.execPath, [script, dir], { encoding: 'utf8' });
+
+    const link = join(dir, 'link.mjs');
+    symlinkSync(SCRIPT, link);
+    const viaLink = spawnSync(process.execPath, [link, dir], { encoding: 'utf8' });
+    assert.equal(viaLink.status, 1, 'Symlink-Aufruf muss ebenfalls fehlschlagen');
+
+    writeFileSync(join(dir, 'a.yml'), steps(`      - uses: actions/checkout@${SHA}`));
+    const good = spawnSync(process.execPath, [SCRIPT, dir], { encoding: 'utf8' });
     assert.equal(good.status, 0);
     assert.match(good.stdout, /gepinnt/);
+
+    const repo = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', cwd: dir });
+    assert.equal(repo.status, 0, 'ohne Argument: Repo-Prüfung, hier ohne .github');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

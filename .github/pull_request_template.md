@@ -22,7 +22,7 @@ Paket:
 - [ ] Jede neue Aussage mit Zahl hat eine freigegebene Quelle
 - [ ] Keine allgemeinen Umweltversprechen (z. B. „klimaneutral“); keine fremden Logos oder Marken ohne schriftliche Zustimmung
 
-**Sensible Pfade geändert?** (`.github/**`, `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`, `.gitignore`, `.gitleaks*`, `scripts/**`, `tests/**`, `*.config.*`, `public/_headers`, `public/_redirects`, `astro.config.*`, `functions/**`, `wrangler.*`)
+**Sensible Pfade geändert?** (`.github/**`, `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`, `.gitignore`, `.gitleaks*`, `.prettier*`, `.editorconfig`, `eslint.config.*`, `scripts/**`, `tests/**`, `*.config.*`, `public/_headers`, `public/_redirects`, `astro.config.*`, `functions/**`, `wrangler.*`)
 Ja / Nein. Falls ja, welche Dateien:
 
 ## Nur Product Owner
