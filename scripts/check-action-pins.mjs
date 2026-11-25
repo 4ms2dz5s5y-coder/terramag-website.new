@@ -19,9 +19,12 @@ export function classify(ref) {
   if (typeof ref !== 'string' || ref.trim() === '') return 'uses ohne gültigen Text-Wert';
   if (ref.startsWith('./')) {
     // Lokale Actions nur unter .github/actions/ (dort werden sie mitgeprüft).
-    return /^\.\/\.github\/actions\/[\w./-]+$/.test(ref) && !ref.includes('..')
+    const local =
+      /^\.\/\.github\/actions\/[\w./-]+$/.test(ref) ||
+      /^\.\/\.github\/workflows\/[\w.-]+\.ya?ml$/.test(ref);
+    return local && !ref.includes('..')
       ? null
-      : 'lokale Action außerhalb von .github/actions/';
+      : 'lokale Action außerhalb von .github/actions/ bzw. .github/workflows/';
   }
   if (ref.startsWith('docker://'))
     return DOCKER_PINNED.test(ref) ? null : 'Docker-Image ohne sha256-Digest';
@@ -59,6 +62,24 @@ export function findUnpinned(text, file = '<text>') {
             visit(pair.value);
             continue;
           }
+          if (typeof key === 'string' && key.toLowerCase() === 'image') {
+            // Docker-Image einer lokalen Docker-Action (runs.image): docker:// muss per Digest gepinnt sein.
+            const imgNode = isAlias(pair.value) ? pair.value.resolve(doc) : pair.value;
+            const img = isScalar(imgNode) ? imgNode.value : undefined;
+            if (
+              typeof img === 'string' &&
+              img.startsWith('docker://') &&
+              !DOCKER_PINNED.test(img)
+            ) {
+              const off = pair.value?.range?.[0] ?? 0;
+              problems.push({
+                file,
+                line: lineOf(text, off),
+                ref: img,
+                reason: 'Docker-Image ohne sha256-Digest',
+              });
+            }
+          }
           if (typeof key === 'string' && key.toLowerCase() === 'uses') {
             const valueNode = isAlias(pair.value) ? pair.value.resolve(doc) : pair.value;
             const ref = isScalar(valueNode) ? valueNode.value : undefined;
@@ -79,9 +100,15 @@ export function findUnpinned(text, file = '<text>') {
   return problems;
 }
 
-function yamlFiles(dir, recursive) {
+// Symlinks werden nicht verfolgt, sondern als Verstoß gemeldet (fail closed):
+// der Runner würde ihnen folgen, die Prüfung soll das nicht stillschweigend übergehen.
+function yamlFiles(dir, recursive, problems) {
   let entries;
   try {
+    if (lstatSync(dir).isSymbolicLink()) {
+      problems.push({ file: dir, line: 1, ref: '', reason: 'Symlink nicht erlaubt (fail closed)' });
+      return [];
+    }
     entries = readdirSync(dir);
   } catch (err) {
     if (err.code === 'ENOENT') return [];
@@ -90,15 +117,25 @@ function yamlFiles(dir, recursive) {
   return entries.flatMap((name) => {
     const path = join(dir, name);
     const st = lstatSync(path);
-    if (st.isSymbolicLink()) return []; // Symlinks werden nicht verfolgt (keine Schleifen)
-    if (recursive && st.isDirectory()) return yamlFiles(path, true);
+    if (st.isSymbolicLink()) {
+      problems.push({
+        file: path,
+        line: 1,
+        ref: '',
+        reason: 'Symlink nicht erlaubt (fail closed)',
+      });
+      return [];
+    }
+    if (recursive && st.isDirectory()) return yamlFiles(path, true, problems);
     return /\.ya?ml$/.test(name) ? [path] : [];
   });
 }
 
 /** Prüft alle YAML-Dateien in einem Workflow-Verzeichnis (optional rekursiv). */
 export function checkDir(dir, { recursive = false } = {}) {
-  return yamlFiles(dir, recursive).flatMap((f) => findUnpinned(readFileSync(f, 'utf8'), f));
+  const problems = [];
+  const files = yamlFiles(dir, recursive, problems);
+  return [...problems, ...files.flatMap((f) => findUnpinned(readFileSync(f, 'utf8'), f))];
 }
 
 /** Prüft Workflows und lokale Actions eines Repositorys. */

@@ -76,6 +76,20 @@ test('lokale Actions nur unter .github/actions/', () => {
   assert.equal(findUnpinned(steps('      - uses: ./.github/actions/../../x')).length, 1);
 });
 
+test('lokaler wiederverwendbarer Workflow ist erlaubt', () => {
+  assert.deepEqual(findUnpinned('jobs:\n  a:\n    uses: ./.github/workflows/reusable.yml\n'), []);
+  assert.equal(findUnpinned('jobs:\n  a:\n    uses: ./.github/workflows/../x.yml\n').length, 1);
+});
+
+test('Docker-Image einer lokalen Docker-Action braucht Digest', () => {
+  assert.equal(findUnpinned('runs:\n  using: docker\n  image: docker://alpine:latest\n').length, 1);
+  assert.deepEqual(
+    findUnpinned(`runs:\n  using: docker\n  image: docker://alpine@sha256:${'b'.repeat(64)}\n`),
+    [],
+  );
+  assert.deepEqual(findUnpinned('runs:\n  using: docker\n  image: Dockerfile\n'), []);
+});
+
 test('wiederverwendbarer Workflow auf Job-Ebene wird geprüft', () => {
   assert.equal(
     findUnpinned('jobs:\n  a:\n    uses: org/repo/.github/workflows/x.yml@v1\n').length,
@@ -138,15 +152,47 @@ test('checkDir prüft nur YAML-Dateien und auf Wunsch rekursiv', () => {
   }
 });
 
-test('Symlinks werden nicht verfolgt, auch keine Schleifen', () => {
+test('Symlinks werden gemeldet statt übersprungen (fail closed), auch Schleifen', () => {
   const dir = tmp('pins-link-');
   try {
     mkdirSync(join(dir, 'a'));
     symlinkSync(dir, join(dir, 'a', 'loop'));
-    writeFileSync(join(dir, 'a', 'x.yml'), steps('      - uses: a/b@v1'));
-    assert.equal(checkDir(dir, { recursive: true }).length, 1);
+    writeFileSync(join(dir, 'a', 'x.yml'), steps(`      - uses: a/b@${SHA}`));
+    const p = checkDir(dir, { recursive: true });
+    assert.equal(p.length, 1);
+    assert.match(p[0].reason, /Symlink/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('symlinkte lokale Action wird gemeldet', () => {
+  const root = tmp('repo-link-');
+  try {
+    mkdirSync(join(root, 'tools', 'x'), { recursive: true });
+    writeFileSync(
+      join(root, 'tools', 'x', 'action.yml'),
+      'runs:\n  steps:\n    - uses: evil/a@v1\n',
+    );
+    mkdirSync(join(root, '.github', 'actions'), { recursive: true });
+    symlinkSync(join(root, 'tools', 'x'), join(root, '.github', 'actions', 'x'));
+    const p = checkRepo(root);
+    assert.equal(p.length, 1);
+    assert.match(p[0].reason, /Symlink/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('symlinktes Wurzelverzeichnis wird gemeldet', () => {
+  const root = tmp('repo-rootlink-');
+  try {
+    mkdirSync(join(root, 'real'));
+    mkdirSync(join(root, '.github'));
+    symlinkSync(join(root, 'real'), join(root, '.github', 'workflows'));
+    assert.match(checkRepo(root)[0].reason, /Symlink/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -190,7 +236,8 @@ test('Kommandozeile: Exit-Code 1 bei Verstoß, 0 wenn sauber, auch über Symlink
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /UNPINNED_ACTION/);
 
-    const link = join(dir, 'link.mjs');
+    const linkDir = tmp('pins-cli-link-');
+    const link = join(linkDir, 'link.mjs');
     symlinkSync(SCRIPT, link);
     const viaLink = spawnSync(process.execPath, [link, dir], { encoding: 'utf8' });
     assert.equal(viaLink.status, 1, 'Symlink-Aufruf muss ebenfalls fehlschlagen');
