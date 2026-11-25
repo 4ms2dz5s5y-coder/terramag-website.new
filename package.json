@@ -1,0 +1,21 @@
+{
+  "name": "terramag-website",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "pin-check": "node scripts/check-action-pins.mjs",
+    "test": "node --test --test-reporter=spec"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.14.0",
+    "globals": "17.14.0",
+    "prettier": "3.10.0"
+  }
+}
