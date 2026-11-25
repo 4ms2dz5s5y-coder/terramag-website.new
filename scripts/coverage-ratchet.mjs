@@ -1,9 +1,19 @@
-// Ratsche für die Gesamtabdeckung: darf gegenüber coverage-baseline.json nicht sinken.
-// Die Basislinie darf in einem PR nur steigen. Ein Absenken braucht das Label "coverage-exception"
-// (setzt nur der Product Owner; Entscheidung im Planungs-Repository dokumentiert).
+// Ratsche für die Gesamtabdeckung: darf gegenüber der Basislinie nicht sinken.
+// Verglichen wird gegen max(Basislinie der Basis, Basislinie im PR), damit ein PR seine eigene
+// Prüfung nicht durch Absenken der Datei lockern kann. Ungültige Werte schlagen fehl (fail closed).
+// Ein Absenken braucht das Label "coverage-exception". Unter OD-28 ist das eine verfahrensmäßige
+// Kontrolle: das Label setzt nur der Product Owner; die Dateien sind sensible Pfade.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import { parseLcov, totals, isEntrypoint, parseLabels } from './coverage-lib.mjs';
+import {
+  parseLcov,
+  totals,
+  isEntrypoint,
+  parseLabels,
+  readAtRef,
+  validateBaseline,
+  validatePolicy,
+} from './coverage-lib.mjs';
+import { argValue } from './diff-coverage.mjs';
 
 /** Vergleicht aktuelle Werte mit der Basislinie. */
 export function compare(current, baseline, tolerance) {
@@ -29,49 +39,59 @@ export function baselineTamper(prevBaseline, newBaseline, labels) {
   return [{ code: 'BASELINE_TAMPER', lowered, from: prevBaseline, to: newBaseline }];
 }
 
-function readBaselineAt(ref, file) {
+/** Vollständiger Lauf. Gibt den Exit-Code zurück. */
+export function main(argv, env = process.env, log = console) {
+  let baselineFile;
+  let policy;
+  let current;
+  let baseline;
+  let prev = null;
+  let base;
   try {
-    return JSON.parse(
-      execFileSync('git', ['show', `${ref}:${file}`], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }),
+    baselineFile = argValue(argv, 'baseline', 'coverage-baseline.json');
+    policy = validatePolicy(
+      JSON.parse(readFileSync(argValue(argv, 'policy', 'coverage-policy.json'), 'utf8')),
     );
-  } catch {
-    return null;
+    current = totals(parseLcov(readFileSync(argValue(argv, 'lcov', 'coverage/lcov.info'), 'utf8')));
+    baseline = validateBaseline(JSON.parse(readFileSync(baselineFile, 'utf8')));
+    base = argValue(argv, 'base');
+    if (base) {
+      const text = readAtRef(base, baselineFile);
+      if (text !== null) prev = validateBaseline(JSON.parse(text));
+    }
+  } catch (err) {
+    log.error(err.message);
+    return 2;
   }
-}
 
-function arg(name, fallback) {
-  const i = process.argv.indexOf(`--${name}`);
-  return i > -1 ? process.argv[i + 1] : fallback;
-}
-
-if (isEntrypoint(import.meta.url)) {
-  const baselineFile = arg('baseline', 'coverage-baseline.json');
-  const policy = JSON.parse(readFileSync(arg('policy', 'coverage-policy.json'), 'utf8'));
-  const current = totals(parseLcov(readFileSync(arg('lcov', 'coverage/lcov.info'), 'utf8')));
-  const baseline = JSON.parse(readFileSync(baselineFile, 'utf8'));
-
-  if (process.argv.includes('--update')) {
+  if (argv.includes('--update')) {
     const next = {
       lines: Math.max(baseline.lines, Math.floor(current.lines * 10) / 10),
       branches: Math.max(baseline.branches, Math.floor(current.branches * 10) / 10),
     };
     writeFileSync(baselineFile, JSON.stringify(next, null, 2) + '\n');
-    console.log(`Basislinie: Zeilen ${next.lines} %, Zweige ${next.branches} %`);
-    process.exit(0);
+    log.log(`Basislinie: Zeilen ${next.lines} %, Zweige ${next.branches} %`);
+    return 0;
   }
 
-  const failures = compare(current, baseline, policy.ratchetTolerance ?? 0.1);
-  const base = arg('base');
-  if (base) {
-    const labels = parseLabels(process.env.PR_LABELS);
-    failures.push(...baselineTamper(readBaselineAt(base, baselineFile), baseline, labels));
-  }
-  console.log(
-    `Gesamt: Zeilen ${current.lines} % (Basis ${baseline.lines}), Zweige ${current.branches} % (Basis ${baseline.branches})`,
+  const labels = parseLabels(env.PR_LABELS);
+  const exception = labels.includes('coverage-exception');
+  const effective =
+    prev && !exception
+      ? {
+          lines: Math.max(prev.lines, baseline.lines),
+          branches: Math.max(prev.branches, baseline.branches),
+        }
+      : baseline;
+  const failures = [
+    ...compare(current, effective, policy.ratchetTolerance ?? 0.1),
+    ...baselineTamper(prev, baseline, labels),
+  ];
+  log.log(
+    `Gesamt: Zeilen ${current.lines} % (Basis ${effective.lines}), Zweige ${current.branches} % (Basis ${effective.branches})`,
   );
-  for (const x of failures) console.error(`${x.code}: ${JSON.stringify(x)}`);
-  process.exit(failures.length === 0 ? 0 : 1);
+  for (const x of failures) log.error(`${x.code}: ${JSON.stringify(x)}`);
+  return failures.length === 0 ? 0 : 1;
 }
+
+if (isEntrypoint(import.meta.url)) process.exit(main(process.argv.slice(2)));

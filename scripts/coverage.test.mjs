@@ -14,8 +14,12 @@ import {
   gitChangedLines,
   isEntrypoint,
   parseLabels,
+  readAtRef,
+  validateBaseline,
+  validatePolicy,
+  policyWeakened,
 } from './coverage-lib.mjs';
-import { evaluate } from './diff-coverage.mjs';
+import { evaluate, scriptMatchesPolicy, argValue, readCoverageScript } from './diff-coverage.mjs';
 import { compare, baselineTamper } from './coverage-ratchet.mjs';
 
 const DIFF_CLI = fileURLToPath(new URL('./diff-coverage.mjs', import.meta.url));
@@ -28,6 +32,8 @@ const POLICY = {
   critical: { paths: ['scripts/crit.mjs'], lines: 100, branches: 95 },
   ratchetTolerance: 0.1,
 };
+const SCRIPT =
+  "node --test --test-coverage-include='scripts/**/*.mjs' --test-coverage-exclude='scripts/**/*.test.mjs'";
 
 const LCOV = [
   'TN:',
@@ -46,38 +52,42 @@ const LCOV = [
   'end_of_record',
 ].join('\n');
 
-const changed = (obj) => new Map(Object.entries(obj).map(([f, ls]) => [f, new Set(ls)]));
+const changed = (obj, extra = {}) =>
+  Object.assign(new Map(Object.entries(obj).map(([f, ls]) => [f, new Set(ls)])), extra);
+const hdr = (f) => [`diff --git a/${f} b/${f}`, `--- a/${f}`, `+++ b/${f}`];
 
-test('parseLcov liest Zeilen und Zweige, "-" zählt als 0', () => {
+test('parseLcov liest Zeilen und Zweige, "-" zählt als 0, doppelte Blöcke nach Maximum', () => {
   const f = parseLcov(LCOV);
   assert.equal(f.get('scripts/a.mjs').lines.get(2), 0);
   assert.equal(f.get('scripts/crit.mjs').branches[1].taken, 0);
-  assert.equal(f.size, 2);
+  const d = parseLcov('SF:x.mjs\nDA:1,0\nend_of_record\nSF:x.mjs\nDA:1,3\nend_of_record\n');
+  assert.equal(d.get('x.mjs').lines.get(1), 3);
+  const k = parseLcov('DA:1,1\nSF:y.mjs\nDA:2,x\nBRDA:2,0,0,x\n');
+  assert.equal(k.get('y.mjs').lines.get(2), 0);
+  assert.equal(k.get('y.mjs').branches[0].taken, 0);
 });
 
-test('parseLcov führt doppelte SF-Blöcke zusammen und nimmt den höchsten Treffer', () => {
-  const f = parseLcov('SF:x.mjs\nDA:1,0\nend_of_record\nSF:x.mjs\nDA:1,3\nend_of_record\n');
-  assert.equal(f.get('x.mjs').lines.get(1), 3);
-});
-
-test('parseLcov ignoriert Zeilen außerhalb eines Blocks und kaputte Werte', () => {
-  const f = parseLcov('DA:1,1\nSF:y.mjs\nDA:2,x\nBRDA:2,0,0,x\n');
-  assert.equal(f.get('y.mjs').lines.get(2), 0);
-  assert.equal(f.get('y.mjs').branches[0].taken, 0);
-});
-
-test('parseDiff liest Hunks inkl. Einzelzeilen, gelöschte Dateien und Nullhunks', () => {
+test('parseDiff: Hunks, Einzelzeilen, gelöschte Dateien, kaputte Hunks', () => {
   const d = parseDiff(
     [
-      'diff --git a/scripts/a.mjs b/scripts/a.mjs',
-      '--- a/scripts/a.mjs',
-      '+++ b/scripts/a.mjs',
+      ...hdr('scripts/a.mjs'),
       '@@ -1,0 +2,2 @@',
+      '+x',
+      '+y',
       '@@ -9 +10 @@',
+      '-alt',
+      '+neu',
       '@@ -20,3 +21,0 @@',
+      '-a',
+      '-b',
+      '-c',
+      '@@ kaputt @@',
+      'diff --git a/scripts/weg.mjs b/scripts/weg.mjs',
+      '--- a/scripts/weg.mjs',
       '+++ /dev/null',
       '@@ -1,2 +0,0 @@',
-      '@@ kaputt @@',
+      '-a',
+      '-b',
     ].join('\n'),
   );
   assert.deepEqual(
@@ -85,6 +95,41 @@ test('parseDiff liest Hunks inkl. Einzelzeilen, gelöschte Dateien und Nullhunks
     [2, 3, 10],
   );
   assert.equal(d.size, 1);
+});
+
+test('parseDiff: Inhaltszeilen, die mit "++ " beginnen, werden nicht als Dateikopf gelesen', () => {
+  const d = parseDiff(
+    [
+      ...hdr('scripts/a.mjs'),
+      '@@ -0,0 +1,2 @@',
+      '+++ /dev/null',
+      '+++ andere/datei',
+      '\\ No newline at end of file',
+      '@@ -5,0 +7,2 @@',
+      '+u()',
+      '+u()',
+    ].join('\n'),
+  );
+  assert.deepEqual([...d.keys()], ['scripts/a.mjs']);
+  assert.deepEqual([...d.get('scripts/a.mjs')], [1, 2, 7, 8]);
+});
+
+test('parseDiff meldet Binärdateien und gequotete Pfade', () => {
+  const d = parseDiff(
+    [
+      'diff --git a/scripts/b.mjs b/scripts/b.mjs',
+      'Binary files a/scripts/b.mjs and b/scripts/b.mjs differ',
+      'diff --git a/x b/x',
+      'Binary files a/x and /dev/null differ',
+      'diff --git "a/sch\\303\\266n.mjs" "b/sch\\303\\266n.mjs"',
+      '+++ "b/sch\\303\\266n.mjs"',
+      '@@ -0,0 +1 @@',
+      '+x',
+    ].join('\n'),
+  );
+  assert.deepEqual(d.binary, ['scripts/b.mjs']);
+  assert.equal(d.unparseable.length, 1);
+  assert.equal(d.size, 0);
 });
 
 test('totals rechnet Prozent und behandelt leere Berichte als 100 %', () => {
@@ -102,6 +147,99 @@ test('globToRegExp und matchesAny', () => {
   assert.ok(matchesAny('scripts/a.test.mjs', ['nope', 'scripts/**/*.test.mjs']));
 });
 
+test('isEntrypoint und parseLabels', () => {
+  const diffUrl = new URL('./diff-coverage.mjs', import.meta.url).href;
+  assert.equal(isEntrypoint(diffUrl, DIFF_CLI), true);
+  assert.equal(isEntrypoint(diffUrl, RATCHET_CLI), false);
+  assert.equal(isEntrypoint(import.meta.url, null), false);
+  assert.deepEqual(parseLabels('["a", 1]'), ['a', '1']);
+  assert.deepEqual(parseLabels('{"a":1}'), []);
+  assert.deepEqual(parseLabels('kaputt'), []);
+  assert.deepEqual(parseLabels(undefined), []);
+  assert.deepEqual(parseLabels('null'), []);
+});
+
+test('validateBaseline: nur Zahlen 0..100', () => {
+  assert.deepEqual(validateBaseline({ lines: 1, branches: 2 }), { lines: 1, branches: 2 });
+  const bad = [
+    null,
+    {},
+    { lines: 'x', branches: 1 },
+    { lines: 101, branches: 1 },
+    { lines: NaN, branches: 1 },
+  ];
+  for (const b of bad) assert.throws(() => validateBaseline(b), /INVALID_BASELINE/);
+});
+
+test('validatePolicy: Struktur wird geprüft', () => {
+  assert.equal(validatePolicy(POLICY), POLICY);
+  const { exclude, ratchetTolerance, ...minimal } = POLICY;
+  assert.ok(exclude && ratchetTolerance);
+  assert.equal(validatePolicy(minimal), minimal);
+  const bad = [
+    null,
+    { ...POLICY, include: [] },
+    { ...POLICY, exclude: [1] },
+    { ...POLICY, exclude: 'x' },
+    { ...POLICY, changed: { lines: -1, branches: 0 } },
+    { ...POLICY, changed: undefined },
+    { ...POLICY, critical: { ...POLICY.critical, paths: [] } },
+    { ...POLICY, critical: undefined },
+    { ...POLICY, ratchetTolerance: 5 },
+    { ...POLICY, ratchetTolerance: 'x' },
+  ];
+  for (const p of bad) assert.throws(() => validatePolicy(p), /INVALID_POLICY/);
+});
+
+test('policyWeakened erkennt jede Abschwächung', () => {
+  assert.deepEqual(policyWeakened(null, POLICY), []);
+  assert.deepEqual(policyWeakened(POLICY, { ...POLICY, changed: { lines: 95, branches: 85 } }), []);
+  const weak = {
+    include: ['scripts/x.mjs'],
+    exclude: ['scripts/**/*.test.mjs', 'scripts/**'],
+    changed: { lines: 0, branches: 0 },
+    critical: { paths: ['scripts/other.mjs'], lines: 0, branches: 0 },
+    ratchetTolerance: 1,
+  };
+  assert.deepEqual(policyWeakened(POLICY, weak).sort(), [
+    'changed.branches',
+    'changed.lines',
+    'critical.branches',
+    'critical.lines',
+    'critical.paths',
+    'exclude',
+    'include',
+    'ratchetTolerance',
+  ]);
+  const { ratchetTolerance, exclude, ...noTol } = POLICY;
+  assert.ok(ratchetTolerance && exclude);
+  assert.deepEqual(policyWeakened(noTol, { ...noTol }), []);
+});
+
+test('scriptMatchesPolicy vergleicht include/exclude im npm-Skript', () => {
+  assert.deepEqual(scriptMatchesPolicy(SCRIPT, POLICY), []);
+  assert.deepEqual(
+    scriptMatchesPolicy('node --test --test-coverage-include="scripts/**/*.mjs"', POLICY),
+    ['exclude'],
+  );
+  assert.deepEqual(scriptMatchesPolicy(undefined, POLICY), ['include', 'exclude']);
+  const { exclude, ...noEx } = POLICY;
+  assert.ok(exclude);
+  assert.deepEqual(scriptMatchesPolicy('x --test-coverage-include=scripts/**/*.mjs', noEx), []);
+});
+
+test('argValue: Wert, Fallback, fehlender Wert wirft', () => {
+  assert.equal(argValue(['--base', 'main'], 'base'), 'main');
+  assert.equal(argValue([], 'base', 'x'), 'x');
+  assert.throws(() => argValue(['--base'], 'base'), /USAGE/);
+  assert.throws(() => argValue(['--base', '--lcov'], 'base'), /USAGE/);
+});
+
+test('readCoverageScript: liest Skript, fehlende Datei ergibt undefined', () => {
+  assert.match(readCoverageScript(), /test-coverage-include/);
+  assert.equal(readCoverageScript(join(tmpdir(), 'nicht-da-' + Date.now())), undefined);
+});
+
 test('evaluate: ausreichend abgedeckt → ok', () => {
   const r = evaluate(changed({ 'scripts/a.mjs': [1, 3, 4] }), parseLcov(LCOV), {
     ...POLICY,
@@ -111,45 +249,53 @@ test('evaluate: ausreichend abgedeckt → ok', () => {
   assert.equal(r.report[0].lines, '2/2');
 });
 
-test('evaluate: ungetestete geänderte Zeile und Zweig → Fehler', () => {
+test('evaluate: ungetestete Zeile und Zweig → Fehler', () => {
   const r = evaluate(changed({ 'scripts/a.mjs': [1, 2, 3] }), parseLcov(LCOV), POLICY);
   const codes = r.failures.map((f) => f.code);
   assert.ok(codes.includes('LINES_BELOW_THRESHOLD'));
   assert.ok(codes.includes('BRANCHES_BELOW_THRESHOLD'));
 });
 
-test('evaluate: kritischer Pfad braucht 95 % Zweige', () => {
-  const r = evaluate(changed({ 'scripts/crit.mjs': [2] }), parseLcov(LCOV), {
-    ...POLICY,
-    changed: { lines: 0, branches: 0 },
-  });
-  assert.deepEqual(
-    r.failures.map((f) => f.code),
-    ['CRITICAL_BRANCHES_BELOW_THRESHOLD'],
-  );
-  assert.equal(r.report[0].critical, true);
+test('evaluate: kritischer Pfad je Datei und gesamt', () => {
+  const loose = { ...POLICY, changed: { lines: 0, branches: 0 } };
+  const r = evaluate(changed({ 'scripts/crit.mjs': [2] }), parseLcov(LCOV), loose);
+  assert.deepEqual(r.failures.map((f) => f.code).sort(), [
+    'CRITICAL_BRANCHES_BELOW_THRESHOLD',
+    'CRITICAL_FILE_BRANCHES_BELOW_THRESHOLD',
+  ]);
+  const lcov = parseLcov('SF:scripts/crit.mjs\nDA:1,0\nDA:2,1\nend_of_record\n');
+  const r2 = evaluate(changed({ 'scripts/crit.mjs': [1, 2] }), lcov, loose);
+  assert.ok(r2.failures.some((f) => f.code === 'CRITICAL_FILE_LINES_BELOW_THRESHOLD'));
+  assert.equal(r2.report[0].critical, true);
 });
 
-test('evaluate: geänderte Datei fehlt im Bericht → FILE_NOT_IN_REPORT', () => {
-  const r = evaluate(changed({ 'scripts/neu.mjs': [1] }), parseLcov(LCOV), POLICY);
+test('evaluate: fehlend im Bericht, versteckt, binär, unlesbar → Fehler', () => {
+  const lcov = parseLcov(LCOV);
+  const r = evaluate(changed({ 'scripts/neu.mjs': [1] }), lcov, POLICY);
   assert.equal(r.failures[0].code, 'FILE_NOT_IN_REPORT');
+  const extra = {
+    missing: ['scripts/versteckt.mjs', 'README.md'],
+    binary: ['scripts/b.mjs'],
+    unparseable: ['"b/x"'],
+  };
+  const codes = evaluate(changed({}, extra), lcov, POLICY).failures.map((f) => f.code);
+  assert.deepEqual(codes.sort(), ['BINARY_IN_DIFF', 'DIFF_UNPARSEABLE', 'FILE_HIDDEN_FROM_DIFF']);
 });
 
-test('evaluate: Tests, Dateien außerhalb und leere Änderungen werden übersprungen', () => {
-  const r = evaluate(
-    changed({ 'scripts/a.test.mjs': [1], 'README.md': [1], 'scripts/a.mjs': [] }),
-    parseLcov(LCOV),
-    POLICY,
-  );
+test('evaluate: Tests, Dateien außerhalb, leere Änderungen und Policy ohne exclude', () => {
+  const input = changed({ 'scripts/a.test.mjs': [1], 'README.md': [1], 'scripts/a.mjs': [] });
+  const r = evaluate(input, parseLcov(LCOV), POLICY);
   assert.equal(r.ok, true);
   assert.equal(r.report.length, 0);
+  const { exclude, ...noEx } = POLICY;
+  assert.ok(exclude);
+  assert.equal(evaluate(changed({ 'scripts/a.mjs': [1] }), parseLcov(LCOV), noEx).ok, true);
 });
 
 test('compare: Rückgang über Toleranz → COVERAGE_REGRESSION, innerhalb → ok', () => {
   assert.deepEqual(compare({ lines: 90, branches: 80 }, { lines: 90.05, branches: 80 }, 0.1), []);
-  const f = compare({ lines: 89, branches: 80 }, { lines: 90, branches: 81 }, 0.1);
   assert.deepEqual(
-    f.map((x) => x.metric),
+    compare({ lines: 89, branches: 80 }, { lines: 90, branches: 81 }, 0.1).map((x) => x.metric),
     ['lines', 'branches'],
   );
 });
@@ -181,6 +327,10 @@ function gitRepo() {
   writeFileSync(join(dir, 'scripts', 'a.mjs'), 'export const a = 1;\n');
   writeFileSync(join(dir, 'coverage-policy.json'), JSON.stringify(POLICY));
   writeFileSync(join(dir, 'coverage-baseline.json'), JSON.stringify({ lines: 50, branches: 50 }));
+  writeFileSync(
+    join(dir, 'package.json'),
+    JSON.stringify({ scripts: { 'test:coverage': SCRIPT } }),
+  );
   git('add', '-A');
   git('commit', '-qm', 'base');
   git('checkout', '-qb', 'feature');
@@ -189,130 +339,156 @@ function gitRepo() {
   return { dir, git };
 }
 
-test('gitChangedLines liefert die geänderten Zeilen gegenüber der Basis', () => {
-  const { dir } = gitRepo();
+const run = (cli, dir, args, env = {}) =>
+  spawnSync(process.execPath, [cli, ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+
+test('gitChangedLines: Zeilen, .gitattributes "-diff" wirkungslos, leere Datei ok, Ref-Prüfung', () => {
+  const { dir, git } = gitRepo();
   try {
     assert.deepEqual([...gitChangedLines('main', dir).get('scripts/a.mjs')], [2]);
+    writeFileSync(join(dir, 'scripts', 'zz.mjs'), 'export const z = 1;\n');
+    writeFileSync(join(dir, 'scripts', 'leer.mjs'), '');
+    writeFileSync(join(dir, '.gitattributes'), 'scripts/zz.mjs -diff\n');
+    git('add', '-A');
+    git('commit', '-qm', 'versteckt');
+    const c = gitChangedLines('main', dir);
+    assert.ok(c.has('scripts/zz.mjs'), '--text macht -diff wirkungslos');
+    assert.deepEqual(c.missing, []);
+    assert.throws(() => gitChangedLines('--output=/tmp/x', dir), /INVALID_REF/);
+    assert.throws(() => gitChangedLines('', dir), /INVALID_REF/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('diff-coverage CLI: ohne --base Exit 2, gedeckt 0, ungedeckt 1', () => {
+test('gitChangedLines meldet Dateien, die nur in --name-only auftauchen', () => {
+  const { dir, git } = gitRepo();
+  try {
+    writeFileSync(join(dir, 'scripts', 'mode.mjs'), 'export const m = 1;\n');
+    git('add', '-A');
+    git('commit', '-qm', 'neu');
+    git('checkout', '-qb', 'nur-modus');
+    git('update-index', '--chmod=+x', 'scripts/mode.mjs');
+    git('commit', '-qm', 'nur Modus');
+    const c = gitChangedLines('feature', dir);
+    assert.deepEqual(c.missing, ['scripts/mode.mjs']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('readAtRef: Inhalt, fehlende Datei → null, unbekannte Basis wirft', () => {
   const { dir } = gitRepo();
   try {
-    const run = (args) =>
-      spawnSync(process.execPath, [DIFF_CLI, ...args], { cwd: dir, encoding: 'utf8' });
-    assert.equal(run([]).status, 2);
+    assert.match(readAtRef('main', 'coverage-policy.json', dir), /include/);
+    assert.equal(readAtRef('main', 'gibt-es-nicht.json', dir), null);
+    assert.throws(() => readAtRef('gibt-es-nicht', 'coverage-policy.json', dir));
+    assert.throws(() => readAtRef('-x', 'a', dir), /INVALID_REF/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('diff-coverage CLI: Bedienfehler 2, gedeckt 0, ungedeckt 1, Abschwächung, Skript-Abweichung', () => {
+  const { dir, git } = gitRepo();
+  try {
+    assert.equal(run(DIFF_CLI, dir, []).status, 2);
+    assert.equal(run(DIFF_CLI, dir, ['--base']).status, 2);
     writeFileSync(join(dir, 'ok.info'), 'SF:scripts/a.mjs\nDA:1,1\nDA:2,1\nend_of_record\n');
-    const ok = run(['--base', 'main', '--lcov', 'ok.info']);
+    const ok = run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'ok.info']);
     assert.equal(ok.status, 0, ok.stderr);
     assert.match(ok.stdout, /Geändert: Zeilen 100\.0 %/);
     writeFileSync(join(dir, 'bad.info'), 'SF:scripts/a.mjs\nDA:1,1\nDA:2,0\nend_of_record\n');
-    const bad = run(['--base', 'main', '--lcov', 'bad.info']);
+    const bad = run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'bad.info']);
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /LINES_BELOW_THRESHOLD/);
+
+    const weaker = { ...POLICY, changed: { lines: 0, branches: 0 } };
+    writeFileSync(join(dir, 'coverage-policy.json'), JSON.stringify(weaker));
+    git('commit', '-qam', 'schwächer');
+    const weak = run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'ok.info']);
+    assert.equal(weak.status, 1);
+    assert.match(weak.stderr, /POLICY_WEAKENED/);
+    const exc = { PR_LABELS: '["coverage-exception"]' };
+    const allowed = run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'ok.info'], exc);
+    assert.equal(allowed.status, 0, allowed.stderr);
+
+    const pkg = { scripts: { 'test:coverage': 'node --test' } };
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg));
+    const mism = run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'ok.info'], exc);
+    assert.equal(mism.status, 1);
+    assert.match(mism.stderr, /POLICY_SCRIPT_MISMATCH/);
+
+    writeFileSync(join(dir, 'coverage-policy.json'), '{}');
+    assert.equal(run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'ok.info']).status, 2);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('coverage-ratchet CLI: ok, Rückgang, Manipulation, Update hebt nur an', () => {
+test('diff-coverage CLI: kritische Datei wird markiert', () => {
   const { dir, git } = gitRepo();
   try {
-    const run = (args, env = {}) =>
-      spawnSync(process.execPath, [RATCHET_CLI, ...args], {
-        cwd: dir,
-        encoding: 'utf8',
-        env: { ...process.env, ...env },
-      });
-    writeFileSync(
-      join(dir, 'l.info'),
-      'SF:scripts/a.mjs\nDA:1,1\nDA:2,1\nBRDA:1,0,0,1\nend_of_record\n',
-    );
-    assert.equal(run(['--lcov', 'l.info']).status, 0);
+    const crit = {
+      ...POLICY,
+      critical: { ...POLICY.critical, paths: [...POLICY.critical.paths, 'scripts/a.mjs'] },
+    };
+    writeFileSync(join(dir, 'coverage-policy.json'), JSON.stringify(crit));
+    git('commit', '-qam', 'kritisch');
+    writeFileSync(join(dir, 'ok.info'), 'SF:scripts/a.mjs\nDA:1,1\nDA:2,1\nend_of_record\n');
+    const d = run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'ok.info']);
+    assert.equal(d.status, 0, d.stderr);
+    assert.match(d.stdout, /\[kritisch\] scripts\/a\.mjs/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
+test('coverage-ratchet CLI: ok, Rückgang, Manipulation, ungültige Werte, Update hebt nur an', () => {
+  const { dir, git } = gitRepo();
+  try {
+    const good = 'SF:scripts/a.mjs\nDA:1,1\nDA:2,1\nBRDA:1,0,0,1\nend_of_record\n';
+    writeFileSync(join(dir, 'l.info'), good);
     writeFileSync(
       join(dir, 'low.info'),
       'SF:scripts/a.mjs\nDA:1,1\nDA:2,0\nDA:3,0\nend_of_record\n',
     );
-    const reg = run(['--lcov', 'low.info']);
+    assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'l.info']).status, 0);
+    const reg = run(RATCHET_CLI, dir, ['--lcov', 'low.info']);
     assert.equal(reg.status, 1);
     assert.match(reg.stderr, /COVERAGE_REGRESSION/);
 
     writeFileSync(join(dir, 'coverage-baseline.json'), JSON.stringify({ lines: 10, branches: 10 }));
     git('commit', '-qam', 'senke Basis');
-    const tamper = run(['--lcov', 'l.info', '--base', 'main']);
+    const tamper = run(RATCHET_CLI, dir, ['--lcov', 'low.info', '--base', 'main']);
     assert.equal(tamper.status, 1);
     assert.match(tamper.stderr, /BASELINE_TAMPER/);
-    const labelled = run(['--lcov', 'l.info', '--base', 'main'], {
-      PR_LABELS: '["coverage-exception"]',
-    });
+    assert.match(tamper.stderr, /COVERAGE_REGRESSION/, 'gegen die höhere Basis der Basis geprüft');
+    const exc = { PR_LABELS: '["coverage-exception"]' };
+    const labelled = run(RATCHET_CLI, dir, ['--lcov', 'low.info', '--base', 'main'], exc);
     assert.equal(labelled.status, 0, labelled.stderr);
-    const badLabels = run(['--lcov', 'l.info', '--base', 'main'], { PR_LABELS: 'kaputt' });
-    assert.equal(badLabels.status, 1);
-    const unknownBase = run(['--lcov', 'l.info', '--base', 'gibt-es-nicht']);
-    assert.equal(unknownBase.status, 0, 'ohne alte Basislinie keine Manipulationsprüfung');
+    assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'l.info', '--base', 'gibt-es-nicht']).status, 2);
+    assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'l.info', '--base']).status, 2);
+    assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'l.info', '--base', 'feature']).status, 0);
 
-    assert.equal(run(['--lcov', 'l.info', '--update']).status, 0);
+    writeFileSync(join(dir, 'coverage-baseline.json'), '{}');
+    assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'l.info']).status, 2);
+    writeFileSync(join(dir, 'coverage-baseline.json'), JSON.stringify({ lines: 10, branches: 10 }));
+
+    assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'l.info', '--update']).status, 0);
     const b = JSON.parse(readFileSync(join(dir, 'coverage-baseline.json'), 'utf8'));
     assert.deepEqual(b, { lines: 100, branches: 100 });
-    assert.equal(run(['--lcov', 'low.info', '--update']).status, 0);
+    assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'low.info', '--update']).status, 0);
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'coverage-baseline.json'), 'utf8')), b);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
-test('isEntrypoint: true für das eigene Modul, false bei fremdem oder fehlendem Pfad', () => {
-  assert.equal(isEntrypoint(new URL('./diff-coverage.mjs', import.meta.url).href, DIFF_CLI), true);
-  assert.equal(
-    isEntrypoint(new URL('./diff-coverage.mjs', import.meta.url).href, RATCHET_CLI),
-    false,
-  );
-  assert.equal(isEntrypoint(import.meta.url, join(tmpdir(), 'gibt-es-nicht-' + Date.now())), false);
-  assert.equal(isEntrypoint(import.meta.url, null), false);
-});
-
-test('parseLabels: JSON-Liste, sonst leer', () => {
-  assert.deepEqual(parseLabels('["a", 1]'), ['a', '1']);
-  assert.deepEqual(parseLabels('{"a":1}'), []);
-  assert.deepEqual(parseLabels('kaputt'), []);
-  assert.deepEqual(parseLabels(undefined), []);
-});
-
-test('Randfälle: kaputter Hunk bei bekannter Datei, Policy ohne exclude und ohne Toleranz', () => {
-  const d = parseDiff('+++ b/scripts/a.mjs\n@@ kaputt @@\n@@ -1 +5 @@\n');
-  assert.deepEqual([...d.get('scripts/a.mjs')], [5]);
-  const { exclude, ...noExclude } = POLICY;
-  assert.ok(exclude);
-  const r = evaluate(changed({ 'scripts/a.mjs': [1] }), parseLcov(LCOV), noExclude);
-  assert.equal(r.ok, true);
-});
-
-test('CLI: kritische Datei wird markiert; Ratsche ohne Toleranz nutzt 0,1', () => {
-  const { dir } = gitRepo();
-  try {
-    const { ratchetTolerance, ...noTol } = {
-      ...POLICY,
-      critical: { ...POLICY.critical, paths: ['scripts/a.mjs'] },
-    };
-    assert.equal(ratchetTolerance, 0.1);
+    const { ratchetTolerance, ...noTol } = POLICY;
+    assert.ok(ratchetTolerance);
     writeFileSync(join(dir, 'p.json'), JSON.stringify(noTol));
-    writeFileSync(join(dir, 'ok.info'), 'SF:scripts/a.mjs\nDA:1,1\nDA:2,1\nend_of_record\n');
-    const d = spawnSync(
-      process.execPath,
-      [DIFF_CLI, '--base', 'main', '--lcov', 'ok.info', '--policy', 'p.json'],
-      { cwd: dir, encoding: 'utf8' },
-    );
-    assert.equal(d.status, 0, d.stderr);
-    assert.match(d.stdout, /\[kritisch\] scripts\/a\.mjs/);
-    const r = spawnSync(
-      process.execPath,
-      [RATCHET_CLI, '--lcov', 'ok.info', '--policy', 'p.json'],
-      { cwd: dir, encoding: 'utf8' },
-    );
-    assert.equal(r.status, 0, r.stderr);
+    assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'l.info', '--policy', 'p.json']).status, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

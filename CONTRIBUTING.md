@@ -34,12 +34,16 @@ Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verän
 
 - `.github/**` (Workflows, Vorlagen, CODEOWNERS)
 - `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`
-- `.gitignore`, `.gitleaks*`, `.prettier*`, `.editorconfig`, `eslint.config.*`
+- `.gitignore`, `.gitattributes` (auch in Unterordnern), `.gitleaks*`, `coverage-policy.json`, `coverage-baseline.json`, `.prettier*`, `.editorconfig`, `eslint.config.*`
 - `scripts/**`, `tests/**`, `*.config.*`
 - `public/_headers`, `public/_redirects`
 - `astro.config.*`, `functions/**`, `wrangler.*`
 
 Ein Pull Request, der einen dieser Pfade ändert, listet ihn in der Vorlage auf. Der Product Owner liest diese Änderungen Zeile für Zeile. Das Häkchen dafür setzt nur der Product Owner selbst, nie der Agent.
+
+## Abdeckungs-Ausnahmen
+
+Das Label `coverage-exception` erlaubt, die Abdeckungs-Basislinie oder -Richtlinie zu senken. **Nur der Product Owner setzt es, nie der Agent.** Das ist eine verfahrensmäßige Kontrolle: technisch kann jedes Konto mit Schreibrecht Labels setzen. Jede Ausnahme wird im Planungs-Repository begründet.
 
 ## Inhalte
 

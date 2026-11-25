@@ -100,6 +100,13 @@ test('P-CI-02: docker:// ohne Rücksicht auf Groß-/Kleinschreibung und Randleer
   );
 });
 
+test('P-CI-02: Alias als Wert von runs und in Listen wird aufgelöst', () => {
+  const runsAlias = 'x: &a\n  using: docker\n  image: docker://alpine:latest\nruns: *a\n';
+  assert.equal(findUnpinned(runsAlias).filter((p) => /Digest/.test(p.reason)).length, 1);
+  const stepAlias = 's: &s\n  uses: a/b@v1\njobs:\n  j:\n    steps:\n      - *s\n';
+  assert.ok(findUnpinned(stepAlias).length >= 1);
+});
+
 test('P-CI-02: image wird nur unter runs.image geprüft', () => {
   const input = steps(
     '      - uses: ./.github/actions/x\n        with:\n          image: docker://foo:latest',

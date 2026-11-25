@@ -2,6 +2,7 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
     branches: [main, production]
   push:
     branches: [main]
@@ -61,6 +62,7 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: npm run coverage:diff -- --base "origin/$BASE_REF"
       - name: Ratsche der Gesamtabdeckung
         env:

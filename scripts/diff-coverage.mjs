@@ -1,10 +1,24 @@
 // Abdeckung der geänderten Zeilen und Zweige gegenüber einer Basis (Pull Request).
-// Regeln aus coverage-policy.json: geänderter Code ≥ 90 % Zeilen / ≥ 80 % Zweige,
-// kritische Pfade ≥ 100 % / ≥ 95 %. Eine geänderte Quelldatei ohne Eintrag im Bericht zählt als 0 %.
+// Regeln aus coverage-policy.json: geänderter Code ≥ 90 % Zeilen / ≥ 80 % Zweige (gesamt),
+// kritische Pfade ≥ 100 % / ≥ 95 % (gesamt und je Datei). Fail closed bei:
+// geänderter Datei ohne Eintrag im Bericht, im Diff versteckten oder binären Dateien,
+// nicht lesbaren Pfaden, ungültiger oder gegenüber der Basis abgeschwächter Richtlinie
+// und Abweichung zwischen Richtlinie und den Abdeckungs-Optionen in package.json.
 import { readFileSync } from 'node:fs';
-import { parseLcov, gitChangedLines, matchesAny, isEntrypoint } from './coverage-lib.mjs';
+import {
+  parseLcov,
+  gitChangedLines,
+  matchesAny,
+  isEntrypoint,
+  readAtRef,
+  validatePolicy,
+  policyWeakened,
+  parseLabels,
+} from './coverage-lib.mjs';
 
-/** Bewertet geänderte Zeilen gegen einen lcov-Bericht. Gibt { ok, failures, report } zurück. */
+const pct = (h, t) => (t === 0 ? 100 : (h / t) * 100);
+
+/** Bewertet geänderte Zeilen gegen einen lcov-Bericht. Gibt { ok, failures, report, summary } zurück. */
 export function evaluate(changed, lcovFiles, policy) {
   const failures = [];
   const report = [];
@@ -13,6 +27,11 @@ export function evaluate(changed, lcovFiles, policy) {
     changed: { lt: 0, lh: 0, bt: 0, bh: 0 },
     critical: { lt: 0, lh: 0, bt: 0, bh: 0 },
   };
+  for (const f of changed.binary ?? []) failures.push({ code: 'BINARY_IN_DIFF', file: f });
+  for (const f of changed.unparseable ?? []) failures.push({ code: 'DIFF_UNPARSEABLE', path: f });
+  for (const f of changed.missing ?? []) {
+    if (inScope(f)) failures.push({ code: 'FILE_HIDDEN_FROM_DIFF', file: f });
+  }
 
   for (const [file, lines] of changed) {
     if (!inScope(file) || lines.size === 0) continue;
@@ -38,10 +57,17 @@ export function evaluate(changed, lcovFiles, policy) {
       groups[g].bt += bt;
       groups[g].bh += bh;
     }
+    if (isCritical) {
+      if (pct(lh, lt) < policy.critical.lines) {
+        failures.push({ code: 'CRITICAL_FILE_LINES_BELOW_THRESHOLD', file, value: pct(lh, lt) });
+      }
+      if (pct(bh, bt) < policy.critical.branches) {
+        failures.push({ code: 'CRITICAL_FILE_BRANCHES_BELOW_THRESHOLD', file, value: pct(bh, bt) });
+      }
+    }
     report.push({ file, critical: isCritical, lines: `${lh}/${lt}`, branches: `${bh}/${bt}` });
   }
 
-  const pct = (h, t) => (t === 0 ? 100 : (h / t) * 100);
   const check = (name, g, min, codeL, codeB) => {
     const l = pct(g.lh, g.lt);
     const b = pct(g.bh, g.bt);
@@ -68,34 +94,79 @@ export function evaluate(changed, lcovFiles, policy) {
   return { ok: failures.length === 0, failures, report, summary };
 }
 
-function arg(name, fallback) {
-  const i = process.argv.indexOf(`--${name}`);
-  return i > -1 ? process.argv[i + 1] : fallback;
+/** Prüft, dass die Abdeckungs-Optionen im npm-Skript zur Richtlinie passen. */
+export function scriptMatchesPolicy(script, policy) {
+  const vals = (flag) =>
+    [
+      ...String(script ?? '').matchAll(new RegExp(`--${flag}=(?:'([^']*)'|"([^"]*)"|(\\S+))`, 'g')),
+    ].map((m) => m[1] ?? m[2] ?? m[3]);
+  const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+  const problems = [];
+  if (!same(vals('test-coverage-include'), policy.include)) problems.push('include');
+  if (!same(vals('test-coverage-exclude'), policy.exclude ?? [])) problems.push('exclude');
+  return problems;
 }
 
-if (isEntrypoint(import.meta.url)) {
-  const base = arg('base');
-  if (!base) {
-    console.error(
-      'USAGE: node scripts/diff-coverage.mjs --base <ref> [--lcov coverage/lcov.info] [--policy coverage-policy.json]',
-    );
-    process.exit(2);
+/** Liest das npm-Skript test:coverage; fehlt package.json, ist das Ergebnis undefined. */
+export function readCoverageScript(file = 'package.json') {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')).scripts?.['test:coverage'];
+  } catch {
+    return undefined;
   }
-  const policy = JSON.parse(readFileSync(arg('policy', 'coverage-policy.json'), 'utf8'));
-  const lcov = parseLcov(readFileSync(arg('lcov', 'coverage/lcov.info'), 'utf8'));
-  const result = evaluate(gitChangedLines(base), lcov, policy);
+}
+
+/** Erwartet "--name" mit Wert; fehlt der Wert, ist das ein Bedienfehler (Exit 2). */
+export function argValue(argv, name, fallback) {
+  const i = argv.indexOf(`--${name}`);
+  if (i === -1) return fallback;
+  const v = argv[i + 1];
+  if (v === undefined || v.startsWith('--')) throw new Error(`USAGE: --${name} braucht einen Wert`);
+  return v;
+}
+
+/** Vollständiger Lauf (für die Kommandozeile und Tests). Gibt den Exit-Code zurück. */
+export function main(argv, env = process.env, log = console) {
+  let base;
+  let policy;
+  let lcov;
+  let changed;
+  let prevPolicy = null;
+  try {
+    base = argValue(argv, 'base');
+    if (!base)
+      throw new Error('USAGE: node scripts/diff-coverage.mjs --base <ref> [--lcov …] [--policy …]');
+    const policyFile = argValue(argv, 'policy', 'coverage-policy.json');
+    policy = validatePolicy(JSON.parse(readFileSync(policyFile, 'utf8')));
+    const prevText = readAtRef(base, policyFile);
+    if (prevText !== null) prevPolicy = validatePolicy(JSON.parse(prevText));
+    lcov = parseLcov(readFileSync(argValue(argv, 'lcov', 'coverage/lcov.info'), 'utf8'));
+    changed = gitChangedLines(base);
+  } catch (err) {
+    log.error(err.message);
+    return 2;
+  }
+  const result = evaluate(changed, lcov, policy);
+  const weakened = policyWeakened(prevPolicy, policy);
+  if (weakened.length > 0 && !parseLabels(env.PR_LABELS).includes('coverage-exception')) {
+    result.failures.push({ code: 'POLICY_WEAKENED', fields: weakened });
+  }
+  const mismatch = scriptMatchesPolicy(readCoverageScript(), policy);
+  if (mismatch.length > 0)
+    result.failures.push({ code: 'POLICY_SCRIPT_MISMATCH', fields: mismatch });
+
   for (const r of result.report) {
-    console.log(
-      `${r.critical ? '[kritisch] ' : ''}${r.file}: Zeilen ${r.lines}, Zweige ${r.branches}`,
-    );
+    log.log(`${r.critical ? '[kritisch] ' : ''}${r.file}: Zeilen ${r.lines}, Zweige ${r.branches}`);
   }
   const f = (n) => n.toFixed(1);
-  console.log(
+  log.log(
     `Geändert: Zeilen ${f(result.summary.changed.lines)} %, Zweige ${f(result.summary.changed.branches)} %`,
   );
-  console.log(
+  log.log(
     `Kritisch: Zeilen ${f(result.summary.critical.lines)} %, Zweige ${f(result.summary.critical.branches)} %`,
   );
-  for (const x of result.failures) console.error(`${x.code}: ${JSON.stringify(x)}`);
-  process.exit(result.ok ? 0 : 1);
+  for (const x of result.failures) log.error(`${x.code}: ${JSON.stringify(x)}`);
+  return result.failures.length === 0 ? 0 : 1;
 }
+
+if (isEntrypoint(import.meta.url)) process.exit(main(process.argv.slice(2)));

@@ -4,10 +4,10 @@
 // (Block-, Flow- und gequoteter Stil, Wert in der Folgezeile). Unklare Fälle schlagen fehl (fail closed).
 // Nicht geprüft (bewusste Grenze): Images unter jobs.*.container und services.*.image sowie FROM-Zeilen
 // in Dockerfiles lokaler Docker-Actions.
-import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseAllDocuments, isAlias, isMap, isSeq, isScalar, isPair } from 'yaml';
+import { isEntrypoint } from './coverage-lib.mjs';
 
 const PINNED = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/;
 const DOCKER_PINNED = /^docker:\/\/.+@sha256:[0-9a-f]{64}$/;
@@ -94,10 +94,12 @@ export function findUnpinned(text, file = '<text>') {
               problems.push({ file, line: lineOf(text, off), ref: String(ref ?? ''), reason });
             }
           }
-          visit(pair.value, [...path, key]);
+          visit(isAlias(pair.value) ? pair.value.resolve(doc) : pair.value, [...path, key]);
         }
       } else if (isSeq(node)) {
-        node.items.forEach((item) => visit(item, [...path, '[]']));
+        node.items.forEach((item) =>
+          visit(isAlias(item) ? item.resolve(doc) : item, [...path, '[]']),
+        );
       }
     };
     visit(doc.contents);
@@ -159,15 +161,7 @@ export function checkRepo(root = '.') {
   ];
 }
 
-function isMain() {
-  try {
-    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
-}
-
-if (isMain()) {
+if (isEntrypoint(import.meta.url)) {
   const problems = process.argv[2]
     ? checkDir(process.argv[2], { recursive: true })
     : checkRepo('.');
