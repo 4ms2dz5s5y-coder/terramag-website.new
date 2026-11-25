@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { classify, findUnpinned, checkDir, checkRepo } from './check-action-pins.mjs';
+import { classify, findUnpinned, checkDir, checkRepo, offsetOf } from './check-action-pins.mjs';
 
 const SHA = '34e114876b0b11c390a56381ad16ebd13914f8d5';
 const SCRIPT = fileURLToPath(new URL('./check-action-pins.mjs', import.meta.url));
@@ -310,4 +310,10 @@ test('Kommandozeile: Exit-Code 1 bei Verstoß, 0 wenn sauber, auch über Symlink
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('offsetOf: erster Knoten mit Position, sonst 0', () => {
+  assert.equal(offsetOf(null, { range: [7, 9, 9] }), 7);
+  assert.equal(offsetOf({}, undefined), 0);
+  assert.equal(offsetOf(), 0);
 });

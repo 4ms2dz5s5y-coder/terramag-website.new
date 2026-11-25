@@ -6,11 +6,17 @@
 // in Dockerfiles lokaler Docker-Actions.
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseAllDocuments, isAlias, isMap, isSeq, isScalar, isPair } from 'yaml';
+import { parseAllDocuments, isAlias, isMap, isSeq, isScalar } from 'yaml';
 import { isEntrypoint } from './coverage-lib.mjs';
 
 const PINNED = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/;
 const DOCKER_PINNED = /^docker:\/\/.+@sha256:[0-9a-f]{64}$/;
+
+/** Startposition des ersten Knotens mit Positionsangabe (sonst 0). */
+export function offsetOf(...nodes) {
+  const n = nodes.find((x) => x && Array.isArray(x.range));
+  return n ? n.range[0] : 0;
+}
 
 function lineOf(text, offset) {
   return text.slice(0, offset).split('\n').length;
@@ -52,11 +58,10 @@ export function findUnpinned(text, file = '<text>') {
     const visit = (node, path = []) => {
       if (isMap(node)) {
         for (const pair of node.items) {
-          if (!isPair(pair)) continue;
           const keyNode = isAlias(pair.key) ? pair.key.resolve(doc) : pair.key;
           const key = isScalar(keyNode) ? keyNode.value : undefined;
           if (keyNode !== null && keyNode !== undefined && !isScalar(keyNode)) {
-            const off = pair.key?.range?.[0] ?? 0;
+            const off = offsetOf(pair.key);
             problems.push({
               file,
               line: lineOf(text, off),
@@ -76,7 +81,7 @@ export function findUnpinned(text, file = '<text>') {
               (img !== img.trim() || /^\s*docker:\/\//i.test(img)) &&
               !DOCKER_PINNED.test(img)
             ) {
-              const off = pair.value?.range?.[0] ?? 0;
+              const off = offsetOf(pair.value);
               problems.push({
                 file,
                 line: lineOf(text, off),
@@ -90,7 +95,7 @@ export function findUnpinned(text, file = '<text>') {
             const ref = isScalar(valueNode) ? valueNode.value : undefined;
             const reason = classify(ref);
             if (reason) {
-              const off = (pair.value ?? pair.key)?.range?.[0] ?? 0;
+              const off = offsetOf(pair.value, pair.key);
               problems.push({ file, line: lineOf(text, off), ref: String(ref ?? ''), reason });
             }
           }

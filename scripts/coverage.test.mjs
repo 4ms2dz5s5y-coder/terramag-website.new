@@ -214,6 +214,7 @@ test('policyWeakened erkennt jede Abschwächung', () => {
   const { ratchetTolerance, exclude, ...noTol } = POLICY;
   assert.ok(ratchetTolerance && exclude);
   assert.deepEqual(policyWeakened(noTol, { ...noTol }), []);
+  assert.deepEqual(policyWeakened(noTol, { ...noTol, exclude: ['x'] }), ['exclude']);
 });
 
 test('scriptMatchesPolicy vergleicht include/exclude im npm-Skript', () => {
