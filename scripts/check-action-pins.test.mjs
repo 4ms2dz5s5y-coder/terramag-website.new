@@ -113,6 +113,18 @@ test('checkDir prüft nur YAML-Dateien und auf Wunsch rekursiv', () => {
   }
 });
 
+test('Symlinks werden nicht verfolgt, auch keine Schleifen', () => {
+  const dir = tmp('pins-link-');
+  try {
+    mkdirSync(join(dir, 'a'));
+    symlinkSync(dir, join(dir, 'a', 'loop'));
+    writeFileSync(join(dir, 'a', 'x.yml'), steps('      - uses: a/b@v1'));
+    assert.equal(checkDir(dir, { recursive: true }).length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('checkRepo prüft Workflows und lokale Composite-Actions', () => {
   const root = tmp('repo-');
   try {

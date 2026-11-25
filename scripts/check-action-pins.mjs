@@ -2,7 +2,7 @@
 // Geprüft werden Workflows (.github/workflows/*.y?ml) und lokale Actions (.github/actions/**/action.y?ml).
 // Die Dateien werden mit einem YAML-Parser gelesen, damit jede Schreibweise erkannt wird
 // (Block-, Flow- und gequoteter Stil, Wert in der Folgezeile). Unklare Fälle schlagen fehl (fail closed).
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAllDocuments, isMap, isSeq, isScalar, isPair } from 'yaml';
@@ -71,7 +71,9 @@ function yamlFiles(dir, recursive) {
   }
   return entries.flatMap((name) => {
     const path = join(dir, name);
-    if (recursive && statSync(path).isDirectory()) return yamlFiles(path, true);
+    const st = lstatSync(path);
+    if (st.isSymbolicLink()) return []; // Symlinks werden nicht verfolgt (keine Schleifen)
+    if (recursive && st.isDirectory()) return yamlFiles(path, true);
     return /\.ya?ml$/.test(name) ? [path] : [];
   });
 }
