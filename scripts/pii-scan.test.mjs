@@ -1656,3 +1656,17 @@ test('scanBlob: Formatkopf nach Vorspann von 4 bis 60 Zeichen im Base64-Lauf wir
     assert.ok(hasMail(scanBlob(Buffer.from(` ${pre}${gz} `))), pre);
   }
 });
+
+test('pdfStreams: "endstream" mitten in komprimierten Daten schneidet den Strom nicht ab (L1-36)', () => {
+  const stored = deflateSync(Buffer.from(`pad endstream pad (${MAIL}) Ende`), { level: 0 });
+  assert.ok(hasMail(scanBlob(pdfObj(stored))));
+});
+
+test('pdfStreams: Leerzeichen nach "stream" vor dem Zeilenende (L1-38)', () => {
+  const doc = Buffer.concat([
+    Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\nstream  \n', 'latin1'),
+    deflateSync(`(${MAIL})`),
+    Buffer.from('\nendstream\n', 'latin1'),
+  ]);
+  assert.ok(hasMail(scanBlob(doc)));
+});

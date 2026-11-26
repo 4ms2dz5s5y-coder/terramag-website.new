@@ -15,15 +15,17 @@
 // Geltungsbereich: Die Scanner fangen versehentliche und leicht verschleierte personenbezogene Daten. Absichtliche
 // Kodierungen, die oben nicht genannt sind, liegen außerhalb der automatischen Garantie und werden durch die
 // Prüfung des Product Owners abgedeckt. Bekannte Grenzen:
-// - entpackt werden nur gzip, Flate-Datenströme in PDF und komprimierte PNG-Textblöcke; zip, 7z, xz, bzip2, zstd
-//   und rar meldet der Scan als nicht lesbar (unreadable-encoding), ebenso einen Flate-Strom einer PDF, der sich nicht
-//   entpacken lässt, mehr als MAX_PDF_STREAMS Datenströme, Daten über dem Budget von 1 MB je Blob und ein Format,
-//   das jenseits von MAX_DEPTH noch zu entpacken wäre. Freigabe nach Prüfung nur über pii-large-blobs.json (Blob-SHA);
+// - entpackt werden nur gzip, zlib-Datenströme in PDF (nach Inhalt, beschädigte so weit wie möglich) und
+//   komprimierte PNG-Textblöcke; zip, 7z, xz, bzip2, zstd und rar meldet der Scan als nicht lesbar
+//   (unreadable-encoding), ebenso mehr als MAX_PDF_STREAMS Datenströme, Daten über dem Budget von 1 MB je Blob und
+//   ein Format oder Base64, das jenseits von MAX_DEPTH noch zu lesen wäre. Freigabe nach Prüfung nur über
+//   pii-large-blobs.json (Blob-SHA);
+// - ein zlib-Strom, der gleich am Anfang beschädigt ist, ergibt nichts und bleibt still (Leser öffnen ihn nicht);
 // - Base64-Läufe, die keinen Text ergeben, werden als Binärdaten gelesen (strenge Regeln, etwa ein Bild als data-URI);
-// - Polyglott-Dateien, die eine gültige Signatur vortäuschen, werden als Blob mit Text gelesen, nicht als Format;
+// - Polyglott-Dateien: gelesen werden PNG an Byte 0 und PDF im Kopffenster; andere Formate nur als Blob mit Text;
 // - Adressen in der Platzhalter-Domain .invalid gelten als Platzhalter und werden nicht gemeldet;
 // - Prosa mit einer Ortsbezeichnung und einer Zahl kann ein Fehlalarm sein (Straßenendung mit Zahl ohne Adresskontext);
-// - Flate-fremde Datenströme in PDF (etwa Bilder) werden roh gelesen.
+// - PDF-Datenströme ohne zlib-Kopf (etwa Bilder, ASCII85, LZW) werden roh gelesen.
 //
 // "--pr-meta" prüft statt der Historie die Umgebungsvariablen PR_TITLE, PR_BODY, PR_HEAD_REF und PR_BASE_REF
 // (Titel, Beschreibung und Branch-Namen eines Pull Requests) mit denselben Regeln und Erlaubnissen.
@@ -495,15 +497,21 @@ function pdfStreams(buf, budget) {
   const parts = [];
   const text = buf.toString('latin1');
   let count = 0;
-  for (const m of text.matchAll(/(?<![A-Za-z])stream(?:\r\n|\r|\n)/g)) {
+  // Positionen von "endstream" einmal sammeln; der Zeiger läuft mit (linear statt einer Suche je Strom).
+  const ends = [...text.matchAll(/endstream/g)].map((e) => e.index);
+  let e = 0;
+  for (const m of text.matchAll(/(?<![A-Za-z])stream[ \t]*(?:\r\n|\r|\n)/g)) {
     let start = m.index + m[0].length;
-    const endAt = text.indexOf('endstream', start);
+    while (e < ends.length && ends[e] < start) e += 1;
+    const endAt = e < ends.length ? ends[e] : -1;
     const end = endAt === -1 ? buf.length : endAt;
     if (++count > MAX_PDF_STREAMS) return { parts, unreadable: 'pdf-streams' };
     for (let k = 0; k < 2 && /[\r\n \t]/.test(text[start] ?? ''); k++) start += 1;
     const data = buf.subarray(start, end);
     if (isZlibHeader(data)) {
-      let out = inflateBounded(inflateSync, data, budget);
+      // zlib endet an seinem eigenen Ende und übergeht, was folgt. Deshalb bis zum Ende des Blobs entpacken: Der Text
+      // "endstream" mitten in den komprimierten Daten schneidet den Strom so nicht ab.
+      let out = inflateBounded(inflateSync, buf.subarray(start), budget);
       // Beschädigt: ohne Abschluss entpacken, notfalls ohne die Prüfsumme (letzte 4 Bytes).
       const partial = (d, o) => inflateSync(d, { ...o, finishFlush: zlibConstants.Z_SYNC_FLUSH });
       if (out === 'corrupt') out = inflateBounded(partial, data, budget);
