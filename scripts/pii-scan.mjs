@@ -153,7 +153,9 @@ export function variants(buf) {
 const UTF8_LOSSY_WHOLE = new TextDecoder('utf-8');
 const UTF16LE_LOSSY = new TextDecoder('utf-16le');
 /** Zeichen, die in Text als druckbar gelten (Buchstaben, Ziffern, Satzzeichen, Symbole, Leerraum). */
-const PRINTABLE_RE = /[\p{L}\p{N}\p{P}\p{S}\p{Zs}\t\r\n]/gu;
+// Auch Kombinationszeichen (\p{M}, etwa NFD-Akzente, Variantenselektoren) und Formatzeichen (\p{Cf}, etwa ZWJ in
+// Emoji-Folgen) gehören zu Text.
+const PRINTABLE_RE = /[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}\p{Cf}\t\r\n]/gu;
 
 /**
  * Dekodierter Text, wenn der Inhalt gültiges UTF-8 oder UTF-16 ist und mindestens 90 % der Zeichen druckbar sind.
@@ -223,7 +225,7 @@ export const BASE64_SHIFTS = [0, 1, 2, 3];
 
 const UTF8_LOSSY = new TextDecoder('utf-8');
 /** Nicht druckbar: Steuer- und Formatzeichen, einzelne Surrogate und das Ersatzzeichen für ungültiges UTF-8. */
-const NON_PRINTABLE_RE = /[^\p{L}\p{N}\p{P}\p{S}\p{Zs}\t\r\n]|\uFFFD/u;
+const NON_PRINTABLE_RE = /[^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}\p{Cf}\t\r\n]|\uFFFD/u;
 /** Höchstens so viele Zeichen Müll am Anfang (Präfix bis 32 Base64-Zeichen) und am Ende (Rest bis 3 Zeichen). */
 export const LOSSY_HEAD = 32;
 export const LOSSY_TAIL = 4;

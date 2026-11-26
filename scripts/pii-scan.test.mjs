@@ -923,3 +923,14 @@ test('codePoints und utf16Structured', () => {
   assert.equal(utf16Structured(Buffer.from([0, 0, 0, 0])), false); // NUL gleich verteilt
   assert.equal(utf16Structured(Buffer.from([0, 0x41])), false); // nur ein NUL-Byte
 });
+
+test('Kombinations- und Formatzeichen zählen als Text (Emoji-Folgen, NFD)', () => {
+  const street = j('Ri', 'ng 4');
+  const zwj = '👩‍👩‍👧️';
+  const emoji = Buffer.from(`${`Familie ${zwj} grüßt ${zwj} `.repeat(80)}\n${street}\n`);
+  const nfd = `${'Tiếng Việt có dấu rất nhiều. '.repeat(60)}\n${street}\n`.normalize('NFD');
+  for (const buf of [emoji, Buffer.from(nfd), Buffer.from(nfd, 'utf16le')]) {
+    assert.equal(isBinary(buf), false);
+    assert.ok(scanBlob(buf).some((h) => h.rule === 'street-address'));
+  }
+});
