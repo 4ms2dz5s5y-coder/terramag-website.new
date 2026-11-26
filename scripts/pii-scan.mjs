@@ -16,8 +16,9 @@
 // Kodierungen, die oben nicht genannt sind, liegen außerhalb der automatischen Garantie und werden durch die
 // Prüfung des Product Owners abgedeckt. Bekannte Grenzen:
 // - entpackt werden nur gzip, Flate-Datenströme in PDF und komprimierte PNG-Textblöcke; zip, 7z, xz, bzip2, zstd
-//   und rar meldet der Scan als nicht lesbar (unreadable-encoding), ebenso Base64 über dem Budget von 1 MB je Blob
-//   und eine Schachtelung über MAX_DEPTH. Freigabe nach Prüfung nur über pii-large-blobs.json (Blob-SHA);
+//   und rar meldet der Scan als nicht lesbar (unreadable-encoding), ebenso einen Flate-Strom einer PDF, der sich nicht
+//   entpacken lässt, mehr als MAX_PDF_STREAMS Datenströme, Daten über dem Budget von 1 MB je Blob und ein Format,
+//   das jenseits von MAX_DEPTH noch zu entpacken wäre. Freigabe nach Prüfung nur über pii-large-blobs.json (Blob-SHA);
 // - Base64-Läufe, die keinen Text ergeben, werden als Binärdaten gelesen (strenge Regeln, etwa ein Bild als data-URI);
 // - Polyglott-Dateien, die eine gültige Signatur vortäuschen, werden als Blob mit Text gelesen, nicht als Format;
 // - Adressen in der Platzhalter-Domain .invalid gelten als Platzhalter und werden nicht gemeldet;
@@ -261,26 +262,80 @@ export function lossyText(buf) {
 /** Mindestlänge eines Base64-Laufs (Zeichen), dessen Bytes ohne Textlesart als Binärdaten weiter gescannt werden. */
 export const MIN_BINARY_RUN = 64;
 
+const B64_LINE_RE = /^[ \t]*([A-Za-z0-9+/_-]+={0,2})[ \t]*$/;
+
+/**
+ * Base64-Läufe eines Textes. Umbrochene Kodierung (MIME, PEM: feste Zeilenbreite) wird zusammengefügt: Endet ein
+ * Lauf am Zeilenende, folgen Zeilen nur aus Base64-Zeichen mit der Breite der zweiten Zeile (mindestens 16), die
+ * letzte darf kürzer sein. Ein Lauf mit "=" am Ende schließt den Block.
+ */
+export function base64Runs(text) {
+  const runs = [];
+  let block = null;
+  const flush = () => {
+    if (block !== null) runs.push(block.parts.join(''));
+    block = null;
+  };
+  for (const line of text.split(/\r?\n/)) {
+    if (block !== null) {
+      const m = B64_LINE_RE.exec(line);
+      const seg = m?.[1];
+      const width = block.width ?? seg?.length;
+      if (
+        seg !== undefined &&
+        seg.length <= width &&
+        (block.width !== undefined || seg.length >= 16)
+      ) {
+        block.parts.push(seg);
+        block.width = width;
+        if (seg.length < width || seg.endsWith('=')) flush();
+        continue;
+      }
+      flush();
+    }
+    const matches = [...line.matchAll(BASE64_RE)];
+    for (const [k, m] of matches.entries()) {
+      const last = k === matches.length - 1 && m.index + m[0].length === line.trimEnd().length;
+      if (last && !m[0].endsWith('=')) block = { parts: [m[0]], width: undefined };
+      else runs.push(m[0]);
+    }
+  }
+  flush();
+  return runs;
+}
+
+/** Köpfe der Formate, die der Scan erkennt (entpackt, roh liest oder als nicht lesbar meldet). */
+const KNOWN_MAGIC = ['1f8b', '255044462d', '89504e470d0a1a0a', 'ffd8ff'];
+const hasKnownMagic = (buf) =>
+  [...KNOWN_MAGIC, ...UNREADABLE_MAGIC.map(([, hex]) => hex)].some((hex) =>
+    startsWithHex(buf, hex),
+  );
+
 /**
  * Dekodiert die Base64-Läufe eines Textes (Standard und URL-Alphabet, je Ausrichtung nach BASE64_SHIFTS).
- * texts: Lesarten, die die Prüfung von decodedText oder lossyText bestehen. binaries: Läufe ab MIN_BINARY_RUN
- * Zeichen ohne jede Textlesart (etwa ein Bild oder eine PDF als data-URI); sie werden als Binärdaten gescannt.
- * overflow: das Budget (budget.used, dekodierte Bytes über alle Lesarten eines Blobs) reichte nicht für alle
- * Läufe; der Scan meldet das (fail closed). Die Laufzeit bleibt linear in der Eingabe.
+ * texts: Lesarten, die die Prüfung von decodedText oder lossyText bestehen. binaries: Läufe ohne jede Textlesart,
+ * ab MIN_BINARY_RUN Zeichen oder mit dem Kopf eines bekannten Formats (in jeder Ausrichtung, etwa ein Bild oder
+ * eine PDF als data-URI, auch ein kurzes gzip); sie werden als Binärdaten gescannt.
+ * Das Budget (budget.used) zählt jeden Lauf einmal je Blob, auch wenn er in mehreren Lesarten (UTF-8, Latin-1 …)
+ * vorkommt (budget.seen). overflow: das Budget reichte nicht für alle Läufe; der Scan meldet das (fail closed).
  */
 export function base64Payloads(text, budget) {
   const out = { texts: [], binaries: [], overflow: false };
-  for (const m of text.matchAll(BASE64_RE)) {
+  budget.seen ??= new Set();
+  for (const run0 of base64Runs(text)) {
+    if (budget.seen.has(run0)) continue;
+    budget.seen.add(run0);
     // Das Budget zählt je Lauf einmal die Länge der Nutzlast, nicht jede Verschiebung und jedes Alphabet einzeln.
-    const size = Math.ceil((m[0].length * 3) / 4);
+    const size = Math.ceil((run0.length * 3) / 4);
     if (budget.used + size > MAX_DECODED_BYTES) {
       out.overflow = true;
       return out;
     }
     budget.used += size;
     let found = false;
+    let binary = null;
     for (const shift of BASE64_SHIFTS) {
-      const run = m[0].slice(shift);
+      const run = run0.slice(shift);
       for (const enc of ['base64', 'base64url']) {
         const buf = Buffer.from(run, enc);
         // Text mit Müll nur am Rand (Präfix, Rest) und zusätzlich gültiger Text als Ganzes, etwa UTF-16.
@@ -291,10 +346,13 @@ export function base64Payloads(text, budget) {
             found = true;
           }
         }
+        if (binary === null && hasKnownMagic(buf)) binary = buf;
       }
     }
-    if (!found && m[0].length >= MIN_BINARY_RUN) {
-      out.binaries.push(Buffer.from(m[0], /[-_]/.test(m[0]) ? 'base64url' : 'base64'));
+    if (found) continue;
+    if (binary !== null) out.binaries.push(binary);
+    else if (run0.length >= MIN_BINARY_RUN) {
+      out.binaries.push(Buffer.from(run0, /[-_]/.test(run0) ? 'base64url' : 'base64'));
     }
   }
   return out;
@@ -302,6 +360,9 @@ export function base64Payloads(text, budget) {
 
 /** Nur die Textlesarten der Base64-Läufe (siehe base64Payloads). */
 export const base64Texts = (text, budget) => base64Payloads(text, budget).texts;
+
+/** Höchstzahl der Datenströme einer PDF, die der Scan liest; mehr ist nicht lesbar. */
+export const MAX_PDF_STREAMS = 1000;
 
 /** Kopf komprimierter oder verpackter Formate, deren Inhalt der Scan nicht entpacken kann. */
 export const UNREADABLE_MAGIC = [
@@ -314,16 +375,21 @@ export const UNREADABLE_MAGIC = [
 ];
 const startsWithHex = (buf, hex) => buf.subarray(0, hex.length / 2).toString('hex') === hex;
 
-/** Entpackt mit einer Obergrenze aus dem Budget; null, wenn es nicht gelingt oder das Budget nicht reicht. */
+/**
+ * Entpackt mit einer Obergrenze aus dem Budget. Ergebnis: die Bytes, 'budget' (Grenze erreicht) oder 'corrupt'.
+ * Auch ein Fehlschlag kostet Budget (die Länge der Eingabe), damit viele defekte Datenströme die Laufzeit nicht
+ * unbegrenzt erhöhen.
+ */
 function inflateBounded(fn, data, budget) {
   const left = MAX_DECODED_BYTES - budget.used;
-  if (left <= 0) return null;
+  if (left <= 0) return 'budget';
   try {
     const out = fn(data, { maxOutputLength: left });
     budget.used += out.length;
     return out;
-  } catch {
-    return null;
+  } catch (err) {
+    budget.used += Math.min(data.length, left);
+    return err?.code === 'ERR_BUFFER_TOO_LARGE' || err instanceof RangeError ? 'budget' : 'corrupt';
   }
 }
 
@@ -350,7 +416,7 @@ function pngTexts(buf, budget) {
     }
     if (compressed !== null) {
       const text = inflateBounded(inflateSync, compressed, budget);
-      if (text === null) return null;
+      if (typeof text === 'string') return null;
       out.push(text);
     }
   }
@@ -367,19 +433,28 @@ export function expandBinary(buf, budget) {
   if (unreadable) return { parts: [], unreadable: unreadable[0] };
   if (startsWithHex(buf, '1f8b')) {
     const out = inflateBounded(gunzipSync, buf, budget);
-    return out === null ? { parts: [], unreadable: 'gzip' } : { parts: [out], unreadable: null };
+    return typeof out === 'string'
+      ? { parts: [], unreadable: 'gzip' }
+      : { parts: [out], unreadable: null };
   }
   if (buf.subarray(0, 5).toString('latin1') === '%PDF-') {
     const parts = [];
     const text = buf.toString('latin1');
+    let count = 0;
     for (const m of text.matchAll(/stream\r?\n/g)) {
       const start = m.index + m[0].length;
       const end = text.indexOf('endstream', start);
       if (end === -1) break;
+      if (++count > MAX_PDF_STREAMS) return { parts, unreadable: 'pdf-streams' };
+      // Flate laut Wörterbuch des Objekts (der Text seit dem letzten "obj" vor dem Datenstrom).
+      const dict = text.slice(Math.max(0, text.lastIndexOf('obj', m.index)), m.index);
+      const flate = dict.includes('/FlateDecode') || dict.includes('/Fl ') || dict.includes('/Fl]');
       const out = inflateBounded(inflateSync, buf.subarray(start, end), budget);
-      // Datenströme ohne Flate (etwa JPEG-Bilder) bleiben roh; sie werden mit dem Blob selbst gelesen.
-      if (out !== null) parts.push(out);
-      if (budget.used >= MAX_DECODED_BYTES) return { parts, unreadable: 'pdf-budget' };
+      if (typeof out !== 'string') parts.push(out);
+      else if (out === 'budget') return { parts, unreadable: 'pdf-budget' };
+      // Datenströme ohne Flate (etwa JPEG-Bilder) bleiben roh und werden mit dem Blob gelesen; ein Flate-Strom,
+      // der sich nicht entpacken lässt, ist nicht lesbar (fail closed).
+      else if (flate) return { parts, unreadable: 'pdf-stream' };
     }
     return { parts, unreadable: null };
   }
@@ -471,7 +546,7 @@ const STREET_RE = new RegExp(
  * die weiten Regeln.
  */
 const STRICT_EMAIL_RE =
-  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?@(?:[A-Za-z0-9-]{2,}\.)+(?:de|com|net|org|eu|info|io|at|ch|me|biz|co|uk|fr|nl|it|es|pl|be|lu|li|dk|se|no|fi|cz|online|email|mail|web|app|dev|test|berlin|hamburg|koeln|bayern|nrw|ruhr|saarland|shop|gmbh|ag)(?![A-Za-z0-9])/gi;
+  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?@(?:[A-Za-z0-9-]{2,}\.)+(?:de|com|net|org|eu|info|io|at|ch|me|biz|co|uk|fr|nl|it|es|pl|be|lu|li|dk|se|no|fi|cz|online|email|mail|web|app|dev|test|berlin|hamburg|koeln|bayern|nrw|ruhr|saarland|shop|gmbh|ag|ru|ua|us|ca|au|nz|za|in|cn|jp|kr|tw|hk|sg|br|mx|ar|cl|pt|gr|ro|hu|sk|si|hr|rs|bg|lt|lv|ee|ie|is|tr|il|ae|ir|by|kz|edu|gov|mil|int|xyz|top|site|cloud|tech|ai|tv|cc|ws|eu\.com|me\.uk)(?![A-Za-z0-9])/gi;
 const STRICT_STREET_RE =
   /(?<![\p{L}\p{N}])[A-ZÄÖÜ][a-zäöüß-]{3,}(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer)(?:[ ]+|,[ ]*|[ ]+[Nn]r\.?[ ]*)\d{1,4}[a-z]?(?![\p{L}\p{N}])/gu;
 
@@ -514,39 +589,57 @@ export function findHits(text, strict = false) {
 }
 
 /** Höchste Schachtelung beim Scannen dekodierter oder entpackter Inhalte (Base64 in Text, gzip in Base64 …). */
-export const MAX_DEPTH = 3;
+export const MAX_DEPTH = 4;
+
+/** Formate, die der Scan zum Lesen entpacken müsste (gzip, PDF, PNG und die nicht lesbaren). */
+const isContainer = (buf) =>
+  ['1f8b', '255044462d', '89504e470d0a1a0a', ...UNREADABLE_MAGIC.map(([, hex]) => hex)].some(
+    (hex) => startsWithHex(buf, hex),
+  );
 
 /**
- * Alle Treffer eines Blobs über alle Lesarten, dekodierten Base64-Läufe und entpackten Inhalte, ohne Doppelungen.
- * Nicht lesbare Inhalte und ein erschöpftes Budget ergeben einen Treffer der Regel UNREADABLE_RULE (fail closed).
+ * Alle Treffer eines Blobs über alle Lesarten, dekodierten Base64-Läufe (auch verschachtelt) und entpackten
+ * Inhalte, ohne Doppelungen. Nicht lesbare Inhalte, ein erschöpftes Budget, ein Blob über MAX_BLOB_BYTES und ein
+ * Format, das jenseits von MAX_DEPTH noch entpackt werden müsste, ergeben einen Treffer der Regel UNREADABLE_RULE
+ * (fail closed). Binärdaten ohne Format jenseits der Tiefe werden noch mit den strengen Regeln gelesen.
  */
 export function scanBlob(buf, budget = { used: 0 }, depth = 0) {
   const found = new Map();
   const add = (h) => found.set(`${h.rule}\0${h.line}\0${h.value}`, h);
-  const strict = isBinary(buf);
-  const texts = variants(buf);
-  const nested = [];
-  let overflow = false;
-  for (const t of texts) {
-    const p = base64Payloads(t, budget);
-    nested.push(...p.texts.map((x) => ({ text: x })));
-    nested.push(...p.binaries.map((b) => ({ bytes: b })));
-    overflow ||= p.overflow;
+  if (buf.length > MAX_BLOB_BYTES) {
+    add({ rule: UNREADABLE_RULE, line: 1, value: 'size' });
+    return [...found.values()];
   }
-  if (strict) {
-    const ex = expandBinary(buf, budget);
-    nested.push(...ex.parts.map((b) => ({ bytes: b })));
-    if (ex.unreadable) add({ rule: UNREADABLE_RULE, line: 1, value: ex.unreadable });
+  const strict = isBinary(buf);
+  const vs = variants(buf);
+  for (const text of vs) for (const h of findHits(text, strict)) add(h);
+  // Formate werden an ihrem Kopf erkannt, auch wenn der Blob als Text gilt (etwa eine PDF mit viel Text).
+  const ex = expandBinary(buf, budget);
+  if (ex.unreadable) add({ rule: UNREADABLE_RULE, line: 1, value: ex.unreadable });
+  const binaries = [...ex.parts];
+  // Base64 in Text, auch in dekodiertem Text (Base64 in Base64), bis MAX_DEPTH Ebenen.
+  let texts = vs.map((t) => ({ t, d: depth }));
+  let overflow = false;
+  while (texts.length > 0) {
+    const next = [];
+    for (const { t, d } of texts) {
+      const p = base64Payloads(t, budget);
+      overflow ||= p.overflow;
+      binaries.push(...p.binaries);
+      for (const x of p.texts) {
+        for (const h of findHits(x, strict)) add(h);
+        if (d + 1 < MAX_DEPTH) next.push({ t: x, d: d + 1 });
+      }
+    }
+    texts = next;
   }
   if (overflow) add({ rule: UNREADABLE_RULE, line: 1, value: 'base64-budget' });
-  for (const text of texts) for (const h of findHits(text, strict)) add(h);
-  for (const n of nested) {
-    if (n.text !== undefined) {
-      for (const h of findHits(n.text, strict)) add(h);
-    } else if (depth + 1 >= MAX_DEPTH) {
-      add({ rule: UNREADABLE_RULE, line: 1, value: 'depth' });
+  for (const b of binaries) {
+    if (depth + 1 < MAX_DEPTH) {
+      for (const h of scanBlob(b, budget, depth + 1)) add(h);
     } else {
-      for (const h of scanBlob(n.bytes, budget, depth + 1)) add(h);
+      for (const text of variants(b)) for (const h of findHits(text, true)) add(h);
+      if (isContainer(b)) add({ rule: UNREADABLE_RULE, line: 1, value: 'depth' });
     }
   }
   return [...found.values()];
