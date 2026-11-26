@@ -874,5 +874,24 @@ test('Binär-Blobs: zufällige Bytes ergeben keine Treffer, echte Adressen im Bi
   ]);
   assert.ok(scanBlob(withStreet).some((h) => h.rule === 'street-address'));
   assert.equal(isBinary(Buffer.from('nur Text\n')), false);
+  // Latin-1-Text mit Umlauten bleibt Text (weite Regeln): kurze Straßennamen und seltene Endungen werden gefunden.
+  const latin = Buffer.from(
+    `Grüße aus Köln.\nAnschrift: Am ${j('W', 'eg')} 7.\n${j('x.y', '@', 'hallo', '.berlin')}\n`,
+    'latin1',
+  );
+  assert.equal(isBinary(latin), false);
+  const rules = scanBlob(latin).map((h) => h.rule);
+  assert.ok(rules.includes('street-address') && rules.includes('personal-email'));
+  // In Binär-Blobs: beliebige Endung aus Buchstaben und ein einzelnes Zeichen vor dem At-Zeichen.
+  const bin = Buffer.concat([
+    noise.subarray(0, 500),
+    Buffer.from(` ${j('a', '@', 'hallo', '.berlin')} `),
+  ]);
+  assert.ok(scanBlob(bin).some((h) => h.rule === 'personal-email'));
   assert.equal(isBinary(Buffer.from([0x41, 0x00, 0x42])), true);
+  // UTF-16-Text (LE und BE) ist kein Binär-Blob, obwohl er NUL-Bytes enthält.
+  const u16 = Buffer.from(`Kontakt ${j('x.y', '@', 'hallo', '.example')}\n`, 'utf16le');
+  assert.equal(isBinary(u16), false);
+  assert.equal(isBinary(Buffer.from(u16).swap16()), false);
+  assert.ok(scanBlob(u16).some((h) => h.rule === 'personal-email'));
 });

@@ -159,17 +159,23 @@ const PRINTABLE_RE = /[\p{L}\p{N}\p{P}\p{S}\p{Zs}\t\r\n]/gu;
  * Dekodierter Text, wenn der Inhalt gültiges UTF-8 oder UTF-16 ist und mindestens 90 % der Zeichen druckbar sind.
  * Sonst null (Binärdaten werden nicht gescannt).
  */
+// Lateinisch: Zeichen bis U+024F ohne Steuerzeichen (Leerzeichen bis Latin Extended-B).
+const LATIN_RE = /[\t\n\r\u0020-\u024f]/g;
+
 export function decodedText(buf) {
   // Ohne Ausnahmen (schneller bei vielen ungültigen Läufen): ungültige Folgen werden zu U+FFFD und verwerfen.
-  let text = UTF8_LOSSY_WHOLE.decode(buf);
-  if (text.includes('\uFFFD')) {
-    if (buf.length % 2 !== 0) return null;
-    text = UTF16LE_LOSSY.decode(buf);
-    if (text.includes('\uFFFD')) return null;
+  // Erst UTF-8, dann UTF-16LE: UTF-16-Text ist meist auch gültiges UTF-8 (mit NUL-Zeichen), aber nicht druckbar.
+  // Zufällige Bytes ergeben als UTF-16 oft "Buchstaben" (etwa CJK); daher zählt UTF-16 nur mit mindestens 60 %
+  // lateinischen Zeichen (unter U+0250), wie bei deutschem oder englischem Text.
+  const candidates = [[UTF8_LOSSY_WHOLE.decode(buf), 0]];
+  if (buf.length % 2 === 0) candidates.push([UTF16LE_LOSSY.decode(buf), 0.6]);
+  for (const [text, minLatin] of candidates) {
+    if (text.length === 0 || text.includes('\uFFFD')) continue;
+    const printable = (text.match(PRINTABLE_RE) ?? []).length;
+    const latin = (text.match(LATIN_RE) ?? []).length;
+    if (printable / text.length >= 0.9 && latin / text.length >= minLatin) return text;
   }
-  if (text.length === 0) return null;
-  const printable = (text.match(PRINTABLE_RE) ?? []).length;
-  return printable / text.length >= 0.9 ? text : null;
+  return null;
 }
 
 /** Base64-Läufe ab 16 Zeichen (auch in data:-URIs). Standard- und URL-Alphabet. */
@@ -303,18 +309,28 @@ const STREET_RE = new RegExp(
 
 /** Treffer eines normalisierten Textes: Regel, Zeile (ab 1) und Wert. */
 /**
- * Strenge Formen für Binär-Blobs (Bilder, komprimierte Daten): E-Mail nur in ASCII, Lokalteil und Domainteile mit
- * mindestens zwei Zeichen und einer gängigen Endung; Straße mit einem Namen aus mindestens vier Buchstaben, Trenner
+ * Strenge Formen für Binär-Blobs (Bilder, komprimierte Daten): E-Mail nur in ASCII, Domain in
+ * Kleinbuchstaben, Domainteile mit mindestens zwei Zeichen und einer gängigen Endung (Liste); Straße mit einem Namen aus mindestens vier Buchstaben, Trenner
  * und Nummer. Zufällige Bytes ergeben mit den weiten Regeln laufend Treffer aus Zeichensalat mit einem At-Zeichen. In Text-Blobs gelten
  * die weiten Regeln.
  */
 const STRICT_EMAIL_RE =
-  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9][A-Za-z0-9._%+-]*[A-Za-z0-9]@(?:[A-Za-z0-9-]{2,}\.)+(?:de|com|net|org|eu|info|io|at|ch|me|biz|co|uk|fr|nl|it|es|pl|be|lu|li|dk|se|no|fi|cz|online|email|mail|web|app|dev|test)(?![A-Za-z0-9])/gi;
+  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?@(?:[a-z0-9-]{2,}\.)+(?:de|com|net|org|eu|info|io|at|ch|me|biz|co|uk|fr|nl|it|es|pl|be|lu|li|dk|se|no|fi|cz|online|email|mail|web|app|dev|test|berlin|hamburg|koeln|bayern|nrw|ruhr|saarland|shop|gmbh|ag)(?![A-Za-z0-9])/g;
 const STRICT_STREET_RE =
   /(?<![\p{L}\p{N}])[A-ZÄÖÜ][a-zäöüß-]{3,}(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer)(?:[ ]+|,[ ]*|[ ]+[Nn]r\.?[ ]*)\d{1,4}[a-z]?(?![\p{L}\p{N}])/gu;
 
+/**
+ * Binär-Blob: weder gültiger Text in UTF-8, UTF-16LE oder UTF-16BE (decodedText) noch Latin-1-Text, also ein
+ * NUL-Byte in den ersten 8000 Bytes (wie git) oder als Latin-1 gelesen weniger als 80 % druckbare Zeichen.
+ * Text in Latin-1 (Umlaute), in UTF-16 oder mit wenigen Steuerzeichen behält die weiten Regeln; zufällige Bytes
+ * liegen bei etwa 75 % und gelten als binär.
+ */
 export function isBinary(buf) {
-  return buf.subarray(0, 8000).includes(0) || decodedText(buf) === null;
+  const even = buf.subarray(0, buf.length - (buf.length % 2));
+  if (decodedText(buf) !== null || decodedText(Buffer.from(even).swap16()) !== null) return false;
+  if (buf.subarray(0, 8000).includes(0)) return true;
+  const text = buf.toString('latin1');
+  return (text.match(PRINTABLE_RE) ?? []).length < 0.8 * text.length;
 }
 
 export function findHits(text, strict = false) {
