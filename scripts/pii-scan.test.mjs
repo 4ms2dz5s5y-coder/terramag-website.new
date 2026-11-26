@@ -45,6 +45,7 @@ import {
   variants,
   base64Runs,
   MAX_PDF_STREAMS,
+  PDF_HEADER_WINDOW,
 } from './pii-scan.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./pii-scan.mjs', import.meta.url));
@@ -1384,7 +1385,7 @@ test('expandBinary: Flate-Strom, der sich nicht entpacken lässt, ist nicht lesb
     unreadable: 'pdf-stream',
   });
   assert.equal(
-    expandBinary(pdfObj(Buffer.from('x'), '<< /Fl ]'), { used: 0 }).unreadable,
+    expandBinary(pdfObj(Buffer.from('x'), '<< /Filter /Fl >>'), { used: 0 }).unreadable,
     'pdf-stream',
   );
   const big = pdfObj(deflateSync(Buffer.alloc(MAX_DECODED_BYTES + 10, 0x20)));
@@ -1459,4 +1460,99 @@ test('strenge E-Mail-Regel: weitere Länderendungen in Binärdaten (L1-17, L2-25
     ]);
     assert.ok(hasMail(scanBlob(blob)), tld);
   }
+});
+
+// ---------- Runde 6: PDF-Vorspann, Filter, Linearität, Tiefe, Dedupe ----------
+
+test('expandBinary: PDF-Kopf nach Vorspann (BOM, Zeilenumbruch, bis 1024 Bytes) wird erkannt (L2-27)', () => {
+  const doc = pdfObj(deflateSync(`(${MAIL})`));
+  for (const pre of ['\n', '\r\n', '﻿', 'x'.repeat(PDF_HEADER_WINDOW)]) {
+    assert.ok(
+      hasMail(scanBlob(Buffer.concat([Buffer.from(pre), doc]))),
+      JSON.stringify(pre.slice(0, 3)),
+    );
+  }
+  assert.deepEqual(
+    expandBinary(Buffer.concat([Buffer.alloc(PDF_HEADER_WINDOW + 1, 0x78), doc]), { used: 0 }),
+    {
+      parts: [],
+      unreadable: null,
+    },
+  );
+});
+
+test('expandBinary: indirekter, abgekürzter oder unbekannter Filter, der sich nicht entpacken lässt, ist nicht lesbar (L2-21)', () => {
+  for (const dict of [
+    '<< /Filter 5 0 R >>',
+    '<< /Filter/Fl/Length 9 >>',
+    '<< /Filter/FlateDecode/N(obj) >>',
+    '<< /Filter /Neu >>',
+  ]) {
+    assert.equal(
+      expandBinary(pdfObj(Buffer.from('defekt'), dict), { used: 0 }).unreadable,
+      'pdf-stream',
+      dict,
+    );
+  }
+  for (const dict of [
+    '<< /Length 6 >>',
+    '<< /Filter /DCTDecode >>',
+    '<< /Filter [/JPXDecode] /Length 6 >>',
+  ]) {
+    assert.equal(
+      expandBinary(pdfObj(Buffer.from('rohinh'), dict), { used: 0 }).unreadable,
+      null,
+      dict,
+    );
+  }
+  // Bildfilter zusammen mit Flate: Flate muss gelingen.
+  assert.equal(
+    expandBinary(pdfObj(Buffer.from('x'), '<< /Filter [/FlateDecode /DCTDecode] >>'), { used: 0 })
+      .unreadable,
+    'pdf-stream',
+  );
+});
+
+test('expandBinary: gültige PDF mit mehreren Objekten meldet nichts; "endstream" ist kein Strombeginn', () => {
+  const obj = (n, body) =>
+    Buffer.concat([
+      Buffer.from(`${n} 0 obj\n<< /Filter /FlateDecode /Length 9 >>\nstream\n`, 'latin1'),
+      deflateSync(body),
+      Buffer.from('\nendstream\nendobj\n', 'latin1'),
+    ]);
+  const doc = Buffer.concat([
+    Buffer.from('%PDF-1.7\n'),
+    obj(1, 'eins'),
+    obj(2, 'zwei'),
+    obj(3, 'drei'),
+  ]);
+  const ex = expandBinary(doc, { used: 0 });
+  assert.equal(ex.unreadable, null);
+  assert.deepEqual(ex.parts.map(String), ['eins', 'zwei', 'drei']);
+});
+
+test('expandBinary: viele Datenströme laufen linear (L2-30)', () => {
+  const one = Buffer.from('stream\nx\nendstream\n', 'latin1');
+  const doc = Buffer.concat([
+    Buffer.from('%PDF-1.7\n'),
+    Buffer.alloc(4 * 1024 * 1024, 0x20),
+    ...Array(MAX_PDF_STREAMS).fill(one),
+  ]);
+  const t0 = Date.now();
+  expandBinary(doc, { used: 0 });
+  assert.ok(Date.now() - t0 < 2000, `${Date.now() - t0} ms`);
+});
+
+test('scanBlob: Text an der Tiefengrenze mit weiterem Base64 ist nicht lesbar (L2-23)', () => {
+  let t = `Kontakt ${MAIL}`;
+  for (let i = 0; i < MAX_DEPTH + 1; i++) t = `a ${b64(t)} b`;
+  assert.ok(rules(scanBlob(Buffer.from(t))).includes(`${UNREADABLE_RULE}:depth`));
+});
+
+test('base64Payloads: derselbe Lauf wird flacher erneut gelesen, tiefer nicht (L2-29)', () => {
+  const run = b64(`Kontakt ${MAIL}`);
+  const budget = { used: 0 };
+  assert.equal(base64Payloads(run, budget, 3).texts.length > 0, true);
+  assert.equal(base64Payloads(run, budget, 1).texts.length > 0, true);
+  assert.equal(base64Payloads(run, budget, 2).texts.length, 0);
 });

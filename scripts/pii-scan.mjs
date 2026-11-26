@@ -319,12 +319,13 @@ const hasKnownMagic = (buf) =>
  * Das Budget (budget.used) zählt jeden Lauf einmal je Blob, auch wenn er in mehreren Lesarten (UTF-8, Latin-1 …)
  * vorkommt (budget.seen). overflow: das Budget reichte nicht für alle Läufe; der Scan meldet das (fail closed).
  */
-export function base64Payloads(text, budget) {
+export function base64Payloads(text, budget, depth = 0) {
   const out = { texts: [], binaries: [], overflow: false };
-  budget.seen ??= new Set();
+  budget.seen ??= new Map();
   for (const run0 of base64Runs(text)) {
-    if (budget.seen.has(run0)) continue;
-    budget.seen.add(run0);
+    // Derselbe Lauf zählt nur einmal, außer er kommt flacher vor als beim ersten Mal (dort reicht die Tiefe weiter).
+    if (budget.seen.has(run0) && budget.seen.get(run0) <= depth) continue;
+    budget.seen.set(run0, depth);
     // Das Budget zählt je Lauf einmal die Länge der Nutzlast, nicht jede Verschiebung und jedes Alphabet einzeln.
     const size = Math.ceil((run0.length * 3) / 4);
     if (budget.used + size > MAX_DECODED_BYTES) {
@@ -360,6 +361,12 @@ export function base64Payloads(text, budget) {
 
 /** Nur die Textlesarten der Base64-Läufe (siehe base64Payloads). */
 export const base64Texts = (text, budget) => base64Payloads(text, budget).texts;
+
+/** Bis zu so vielen Bytes Vorspann darf vor dem PDF-Kopf stehen. */
+export const PDF_HEADER_WINDOW = 1024;
+/** Filter, deren Daten roh gelesen werden (Bilder, Text-Kodierungen): nur wenn kein anderer Filter genannt ist. */
+const PDF_RAW_FILTER_RE =
+  /\/Filter\s*\[?\s*\/(?:DCTDecode|DCT|JPXDecode|CCITTFaxDecode|CCF|JBIG2Decode|RunLengthDecode|RL)\s*\]?\s*(?:\/(?!Filter)|>>|$)/;
 
 /** Höchstzahl der Datenströme einer PDF, die der Scan liest; mehr ist nicht lesbar. */
 export const MAX_PDF_STREAMS = 1000;
@@ -437,24 +444,31 @@ export function expandBinary(buf, budget) {
       ? { parts: [], unreadable: 'gzip' }
       : { parts: [out], unreadable: null };
   }
-  if (buf.subarray(0, 5).toString('latin1') === '%PDF-') {
+  // Der PDF-Kopf darf nach bis zu 1024 Bytes stehen (Leser dulden Vorspann wie BOM oder Zeilenumbruch).
+  const pdfAt = buf.subarray(0, PDF_HEADER_WINDOW + 5).indexOf('%PDF-');
+  if (pdfAt !== -1) {
     const parts = [];
     const text = buf.toString('latin1');
+    // Objektanfänge ("<n> <g> obj") einmal sammeln; der Zeiger läuft mit, die Laufzeit bleibt linear.
+    const objs = [...text.matchAll(/\d+\s+\d+\s+obj\b/g)].map((m) => m.index);
+    let o = -1;
     let count = 0;
-    for (const m of text.matchAll(/stream\r?\n/g)) {
+    for (const m of text.matchAll(/(?<![A-Za-z])stream\r?\n/g)) {
       const start = m.index + m[0].length;
       const end = text.indexOf('endstream', start);
       if (end === -1) break;
       if (++count > MAX_PDF_STREAMS) return { parts, unreadable: 'pdf-streams' };
-      // Flate laut Wörterbuch des Objekts (der Text seit dem letzten "obj" vor dem Datenstrom).
-      const dict = text.slice(Math.max(0, text.lastIndexOf('obj', m.index)), m.index);
-      const flate = dict.includes('/FlateDecode') || dict.includes('/Fl ') || dict.includes('/Fl]');
+      while (o + 1 < objs.length && objs[o + 1] < m.index) o += 1;
+      const dict = text.slice(o === -1 ? pdfAt : objs[o], m.index);
       const out = inflateBounded(inflateSync, buf.subarray(start, end), budget);
       if (typeof out !== 'string') parts.push(out);
       else if (out === 'budget') return { parts, unreadable: 'pdf-budget' };
-      // Datenströme ohne Flate (etwa JPEG-Bilder) bleiben roh und werden mit dem Blob gelesen; ein Flate-Strom,
-      // der sich nicht entpacken lässt, ist nicht lesbar (fail closed).
-      else if (flate) return { parts, unreadable: 'pdf-stream' };
+      // Ohne Filter (roher Inhalt) oder mit einem bekannten Bildfilter wird der Strom mit dem Blob roh gelesen.
+      // Jeder andere Filter (Flate, abgekürzt, indirekt, unbekannt), der sich nicht entpacken lässt, ist nicht
+      // lesbar (fail closed).
+      else if (dict.includes('/Filter') && !PDF_RAW_FILTER_RE.test(dict)) {
+        return { parts, unreadable: 'pdf-stream' };
+      }
     }
     return { parts, unreadable: null };
   }
@@ -546,7 +560,7 @@ const STREET_RE = new RegExp(
  * die weiten Regeln.
  */
 const STRICT_EMAIL_RE =
-  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?@(?:[A-Za-z0-9-]{2,}\.)+(?:de|com|net|org|eu|info|io|at|ch|me|biz|co|uk|fr|nl|it|es|pl|be|lu|li|dk|se|no|fi|cz|online|email|mail|web|app|dev|test|berlin|hamburg|koeln|bayern|nrw|ruhr|saarland|shop|gmbh|ag|ru|ua|us|ca|au|nz|za|in|cn|jp|kr|tw|hk|sg|br|mx|ar|cl|pt|gr|ro|hu|sk|si|hr|rs|bg|lt|lv|ee|ie|is|tr|il|ae|ir|by|kz|edu|gov|mil|int|xyz|top|site|cloud|tech|ai|tv|cc|ws|eu\.com|me\.uk)(?![A-Za-z0-9])/gi;
+  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?@(?:[A-Za-z0-9-]{2,}\.)+(?:de|com|net|org|eu|info|io|at|ch|me|biz|co|uk|fr|nl|it|es|pl|be|lu|li|dk|se|no|fi|cz|online|email|mail|web|app|dev|test|berlin|hamburg|koeln|bayern|nrw|ruhr|saarland|shop|gmbh|ag|ru|ua|us|ca|au|nz|za|in|cn|jp|kr|tw|hk|sg|br|mx|ar|cl|pt|gr|ro|hu|sk|si|hr|rs|bg|lt|lv|ee|ie|is|tr|il|ae|ir|by|kz|edu|gov|mil|int|xyz|top|site|cloud|tech|ai|tv|cc|ws|eu\.com|me\.uk|name|space|vn|live|mobi|to|pro|asia|link|club|store|blog|news|digital|network|world|life|one|family|zone)(?![A-Za-z0-9])/gi;
 const STRICT_STREET_RE =
   /(?<![\p{L}\p{N}])[A-ZÄÖÜ][a-zäöüß-]{3,}(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer)(?:[ ]+|,[ ]*|[ ]+[Nn]r\.?[ ]*)\d{1,4}[a-z]?(?![\p{L}\p{N}])/gu;
 
@@ -623,20 +637,25 @@ export function scanBlob(buf, budget = { used: 0 }, depth = 0) {
   while (texts.length > 0) {
     const next = [];
     for (const { t, d } of texts) {
-      const p = base64Payloads(t, budget);
+      const p = base64Payloads(t, budget, d);
       overflow ||= p.overflow;
-      binaries.push(...p.binaries);
+      binaries.push(...p.binaries.map((b) => ({ b, d })));
       for (const x of p.texts) {
         for (const h of findHits(x, strict)) add(h);
         if (d + 1 < MAX_DEPTH) next.push({ t: x, d: d + 1 });
+        // An der Tiefengrenze: enthält der Text noch Base64 mit Textlesart, ist er nicht vollständig gelesen.
+        else if (base64Payloads(x, { used: 0 }, 0).texts.length > 0) {
+          add({ rule: UNREADABLE_RULE, line: 1, value: 'depth' });
+        }
       }
     }
     texts = next;
   }
   if (overflow) add({ rule: UNREADABLE_RULE, line: 1, value: 'base64-budget' });
-  for (const b of binaries) {
-    if (depth + 1 < MAX_DEPTH) {
-      for (const h of scanBlob(b, budget, depth + 1)) add(h);
+  for (const entry of binaries) {
+    const { b, d } = Buffer.isBuffer(entry) ? { b: entry, d: depth } : entry;
+    if (d + 1 < MAX_DEPTH) {
+      for (const h of scanBlob(b, budget, d + 1)) add(h);
     } else {
       for (const text of variants(b)) for (const h of findHits(text, true)) add(h);
       if (isContainer(b)) add({ rule: UNREADABLE_RULE, line: 1, value: 'depth' });
