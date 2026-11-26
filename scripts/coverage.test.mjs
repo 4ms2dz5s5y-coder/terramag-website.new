@@ -15,6 +15,8 @@ import {
   isEntrypoint,
   parseLabels,
   readAtRef,
+  mergeBase,
+  changedPaths,
   validateBaseline,
   validatePolicy,
   policyWeakened,
@@ -23,6 +25,7 @@ import {
   trackedInScope,
   reportCompleteness,
   criticalFileFloor,
+  criticalPathsMissing,
 } from './coverage-lib.mjs';
 import { evaluate, scriptMatchesPolicy, argValue, readCoverageScript } from './diff-coverage.mjs';
 import { compare, baselineTamper } from './coverage-ratchet.mjs';
@@ -37,6 +40,8 @@ const POLICY = {
   critical: { paths: ['scripts/crit.mjs'], lines: 100, branches: 95 },
   ratchetTolerance: 0.1,
 };
+// Richtlinie der Test-Repositories: kritischer Pfad ist eine tatsächlich versionierte Datei.
+const REPO_POLICY = { ...POLICY, critical: { ...POLICY.critical, paths: ['scripts/a.mjs'] } };
 const SCRIPT =
   "node --test --test-coverage-include='scripts/**/*.mjs' --test-coverage-exclude='scripts/**/*.test.mjs'";
 
@@ -150,6 +155,15 @@ test('globToRegExp und matchesAny', () => {
   assert.ok(!globToRegExp('scripts/*.mjs').test('scripts/x/a.mjs'));
   assert.ok(!globToRegExp('scripts/a.mjs').test('scripts/aXmjs'));
   assert.ok(matchesAny('scripts/a.test.mjs', ['nope', 'scripts/**/*.test.mjs']));
+  assert.ok(globToRegExp('.github/**').test('.github/workflows/ci.yml'));
+  assert.ok(globToRegExp('.github/**').test('.github/x'));
+  assert.ok(!globToRegExp('.github/**').test('.github'));
+  assert.ok(!globToRegExp('.github/**').test('x/.github/a'));
+  // Führendes "**/" trifft null oder beliebig viele Verzeichnisse: Wurzeldatei und verschachtelte Datei
+  assert.ok(globToRegExp('**/.prettierrc').test('.prettierrc'));
+  assert.ok(globToRegExp('**/.prettierrc').test('site/a/.prettierrc'));
+  assert.ok(!globToRegExp('**/.prettierrc').test('site/a.prettierrc'));
+  assert.ok(!globToRegExp('**/*.test.*').test('a.test.js/b'));
 });
 
 test('isEntrypoint und parseLabels', () => {
@@ -337,7 +351,7 @@ function gitRepo() {
   git('init', '-q', '-b', 'main');
   mkdirSync(join(dir, 'scripts'));
   writeFileSync(join(dir, 'scripts', 'a.mjs'), 'export const a = 1;\n');
-  writeFileSync(join(dir, 'coverage-policy.json'), JSON.stringify(POLICY));
+  writeFileSync(join(dir, 'coverage-policy.json'), JSON.stringify(REPO_POLICY));
   writeFileSync(join(dir, 'coverage-baseline.json'), JSON.stringify({ lines: 50, branches: 50 }));
   writeFileSync(
     join(dir, 'package.json'),
@@ -406,13 +420,51 @@ test('gitChangedLines meldet Dateien, die nur in --name-only auftauchen', () => 
   }
 });
 
-test('readAtRef: Inhalt, fehlende Datei → null, unbekannte Basis wirft', () => {
+test('readAtRef: Inhalt, fehlende Datei im vorhandenen Commit → null', () => {
   const { dir } = gitRepo();
   try {
     assert.match(readAtRef('main', 'coverage-policy.json', dir), /include/);
     assert.equal(readAtRef('main', 'gibt-es-nicht.json', dir), null);
-    assert.throws(() => readAtRef('gibt-es-nicht', 'coverage-policy.json', dir));
+
     assert.throws(() => readAtRef('-x', 'a', dir), /INVALID_REF/);
+    assert.throws(() => readAtRef('main', 'scripts', dir), 'Verzeichnis ist kein Blob');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('readAtRef: unbekannter Commit und Git-Fehler werfen, nie null', () => {
+  const { dir } = gitRepo();
+  const outside = mkdtempSync(join(tmpdir(), 'cov-nogit-'));
+  try {
+    assert.throws(() => readAtRef('gibt-es-nicht', 'coverage-policy.json', dir));
+    assert.throws(() => readAtRef('main', 'coverage-policy.json', outside));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('mergeBase und changedPaths: gemeinsamer Vorfahren, geänderte geschützte Pfade', () => {
+  const { dir, git } = gitRepo();
+  try {
+    const base = execFileSync('git', ['rev-parse', 'main'], { cwd: dir, encoding: 'utf8' }).trim();
+    git('checkout', '-qb', 'mb-zweig');
+    writeFileSync(join(dir, 'scripts', 'a.mjs'), 'export const a = 3;\n');
+    git('commit', '-qam', 'feature');
+    git('checkout', '-q', 'main');
+    writeFileSync(join(dir, 'scripts', 'b.mjs'), 'export const b = 1;\n');
+    git('add', '-A');
+    git('commit', '-qm', 'main');
+    git('checkout', '-q', 'mb-zweig');
+    assert.equal(mergeBase('main', dir), base);
+    assert.deepEqual(changedPaths(base, ['scripts/a.mjs', 'scripts/b.mjs'], dir), [
+      'scripts/a.mjs',
+    ]);
+    assert.deepEqual(changedPaths(base, ['scripts/a.mjs'], dir), ['scripts/a.mjs']);
+    assert.throws(() => mergeBase('gibt-es-nicht', dir));
+    assert.throws(() => mergeBase('--output=x', dir), /INVALID_REF/);
+    assert.throws(() => changedPaths('--x', ['a'], dir), /INVALID_REF/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -432,7 +484,7 @@ test('diff-coverage CLI: Bedienfehler 2, gedeckt 0, ungedeckt 1, Abschwächung, 
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /LINES_BELOW_THRESHOLD/);
 
-    const weaker = { ...POLICY, changed: { lines: 0, branches: 0 } };
+    const weaker = { ...REPO_POLICY, changed: { lines: 0, branches: 0 } };
     writeFileSync(join(dir, 'coverage-policy.json'), JSON.stringify(weaker));
     git('commit', '-qam', 'schwächer');
     const weak = run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'ok.info']);
@@ -450,7 +502,7 @@ test('diff-coverage CLI: Bedienfehler 2, gedeckt 0, ungedeckt 1, Abschwächung, 
 
     writeFileSync(
       join(dir, 'weak.json'),
-      JSON.stringify({ ...POLICY, changed: { lines: 0, branches: 0 } }),
+      JSON.stringify({ ...REPO_POLICY, changed: { lines: 0, branches: 0 } }),
     );
     writeFileSync(
       join(dir, 'package.json'),
@@ -477,14 +529,8 @@ test('diff-coverage CLI: Bedienfehler 2, gedeckt 0, ungedeckt 1, Abschwächung, 
 });
 
 test('diff-coverage CLI: kritische Datei wird markiert', () => {
-  const { dir, git } = gitRepo();
+  const { dir } = gitRepo();
   try {
-    const crit = {
-      ...POLICY,
-      critical: { ...POLICY.critical, paths: [...POLICY.critical.paths, 'scripts/a.mjs'] },
-    };
-    writeFileSync(join(dir, 'coverage-policy.json'), JSON.stringify(crit));
-    git('commit', '-qam', 'kritisch');
     writeFileSync(join(dir, 'ok.info'), 'SF:scripts/a.mjs\nDA:1,1\nDA:2,1\nend_of_record\n');
     const d = run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'ok.info']);
     assert.equal(d.status, 0, d.stderr);
@@ -499,9 +545,10 @@ test('coverage-ratchet CLI: ok, Rückgang, Manipulation, ungültige Werte, Updat
   try {
     const good = 'SF:scripts/a.mjs\nDA:1,1\nDA:2,1\nBRDA:1,0,0,1\nend_of_record\n';
     writeFileSync(join(dir, 'l.info'), good);
+    // a.mjs ist kritisch und voll abgedeckt; z.mjs senkt die Gesamtabdeckung unter die Basis.
     writeFileSync(
       join(dir, 'low.info'),
-      'SF:scripts/a.mjs\nDA:1,1\nDA:2,0\nDA:3,0\nend_of_record\n',
+      'SF:scripts/a.mjs\nDA:1,1\nDA:2,1\nend_of_record\nSF:scripts/z.mjs\nDA:1,0\nDA:2,0\nDA:3,0\nend_of_record\n',
     );
     assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'l.info']).status, 0);
     const reg = run(RATCHET_CLI, dir, ['--lcov', 'low.info']);
@@ -531,7 +578,7 @@ test('coverage-ratchet CLI: ok, Rückgang, Manipulation, ungültige Werte, Updat
     assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'low.info', '--update']).status, 0);
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'coverage-baseline.json'), 'utf8')), b);
 
-    const { ratchetTolerance, ...noTol } = POLICY;
+    const { ratchetTolerance, ...noTol } = REPO_POLICY;
     assert.ok(ratchetTolerance);
     writeFileSync(join(dir, 'p.json'), JSON.stringify(noTol));
     assert.equal(run(RATCHET_CLI, dir, ['--lcov', 'l.info', '--policy', 'p.json']).status, 0);
@@ -619,4 +666,76 @@ test('Ratsche zeigt n/a bei leerem Bericht', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('criticalPathsMissing: Muster ohne Treffer → CRITICAL_PATH_MISSING, Glob mit Treffern → ok', () => {
+  assert.deepEqual(criticalPathsMissing(['scripts/a.mjs'], POLICY), [
+    { code: 'CRITICAL_PATH_MISSING', pattern: 'scripts/crit.mjs' },
+  ]);
+  const glob = { ...POLICY, critical: { ...POLICY.critical, paths: ['scripts/*.mjs'] } };
+  assert.deepEqual(criticalPathsMissing(['scripts/a.mjs', 'scripts/crit.mjs'], glob), []);
+  assert.deepEqual(
+    criticalPathsMissing(['scripts/x/a.mjs'], glob).map((f) => f.pattern),
+    ['scripts/*.mjs'],
+    '* überschreitet keine Ordnergrenze',
+  );
+});
+
+test('criticalFileFloor: Glob gilt für jede passende Datei des Berichts', () => {
+  const glob = { ...POLICY, critical: { ...POLICY.critical, paths: ['scripts/*.mjs'] } };
+  const found = criticalFileFloor(parseLcov(LCOV), glob).map((f) => [f.code, f.file]);
+  assert.deepEqual(found.sort(), [
+    ['CRITICAL_FILE_FLOOR_BRANCHES', 'scripts/a.mjs'],
+    ['CRITICAL_FILE_FLOOR_BRANCHES', 'scripts/crit.mjs'],
+    ['CRITICAL_FILE_FLOOR_LINES', 'scripts/a.mjs'],
+  ]);
+});
+
+test('CLI: umbenannte kritische Datei (git mv) → CRITICAL_PATH_MISSING in beiden Prüfungen', () => {
+  const { dir, git } = gitRepo();
+  try {
+    git('mv', 'scripts/a.mjs', 'scripts/b.mjs');
+    git('commit', '-qm', 'umbenannt');
+    writeFileSync(join(dir, 'ren.info'), 'SF:scripts/b.mjs\nDA:1,1\nDA:2,1\nend_of_record\n');
+    const d = run(DIFF_CLI, dir, ['--base', 'main', '--lcov', 'ren.info']);
+    assert.equal(d.status, 1);
+    assert.match(d.stderr, /CRITICAL_PATH_MISSING/);
+    const r = run(RATCHET_CLI, dir, ['--lcov', 'ren.info']);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /CRITICAL_PATH_MISSING/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('globToRegExp: Zeilenumbruch im Dateinamen wird vom Muster erfasst (kein Umgehen per Name)', () => {
+  assert.ok(matchesAny('.github/x\ny.yml', ['.github/**']));
+  assert.ok(matchesAny('scripts/a\nb/c.mjs', ['scripts/**/*.mjs']));
+  assert.ok(matchesAny('.npmrc\n', ['**/.npmrc']) === false);
+  assert.ok(matchesAny('x/.npmrc', ['**/.npmrc']));
+});
+
+test('changedPaths: Dateinamen mit Tabulator, Zeilenumbruch und Anführungszeichen bleiben ganz (-z)', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'cl-z-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 't',
+        GIT_AUTHOR_EMAIL: 't@example.invalid',
+        GIT_COMMITTER_NAME: 't',
+        GIT_COMMITTER_EMAIL: 't@example.invalid',
+      },
+    });
+  git('init', '-q', '-b', 'main');
+  writeFileSync(join(dir, 'x.txt'), 'x\n');
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+  const name = 'a\tb\nc"d.txt';
+  writeFileSync(join(dir, name), 'neu\n');
+  git('add', '-A');
+  assert.deepEqual(changedPaths('main', [], dir), [name]);
 });

@@ -30,16 +30,31 @@ Namen von Personen stehen nicht in diesem Repository. Die Zuordnung der Rollen l
 
 ## Sensible Pfade
 
-Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verändern:
+Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verändern. Die Liste ist identisch mit `GUARDED_GLOBS` in `scripts/policy-guard.mjs`; ein Test prüft die Übereinstimmung.
 
 - `.github/**` (Workflows, Vorlagen, CODEOWNERS)
-- `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`
-- `.gitignore`, `.gitattributes` (auch in Unterordnern), `.gitleaks*`, `coverage-policy.json`, `coverage-baseline.json`, `.prettier*`, `.editorconfig`, `eslint.config.*`
-- `scripts/**`, `tests/**`, `*.config.*`
+- `scripts/**` (Prüfskripte und Tests)
+- `tests/**` (Browser- und Integrationstests, sobald vorhanden)
+- `package.json`, `package-lock.json`, `**/npm-shrinkwrap.json`, `.npmrc`, `.nvmrc`
+- `.gitignore`, `.gitattributes`, `**/.gitattributes`
+- `.gitleaks.toml`, `.gitleaksignore` (Geheimnis-Prüfung)
+- `.prettierrc`, `.prettierignore`, `.editorconfig`, `eslint.config.*`, `*.config.*`
+- `coverage-policy.json`, `coverage-baseline.json`, `license-policy.json` (Abdeckung und Lizenz)
 - `public/_headers`, `public/_redirects`
 - `astro.config.*`, `functions/**`, `wrangler.*`
+- `**/*.test.*`, `**/*-test.*`, `**/*_test.*`, `**/test-*.*`, `**/test.*`, `**/test/**` (Testdateien, auch in Unterordnern)
+- `**/package.json`, `tsconfig*.json`, `jsconfig.json`, `renovate.json`, `.node-version`
+- `**/.env*` (Umgebungsdateien)
+- `**/.prettierrc`, `**/.prettierrc.*`, `**/prettier.config.*`, `**/.prettierignore`, `**/.editorconfig`, `**/*.config.*`, `**/.npmrc`
+- `**/*.spec.*`, `**/__tests__/**`, `e2e/**` (Tests, auch End-to-End)
+- `**/vitest.*`, `**/.babelrc*`, `**/.mocharc*`, `**/.stylelintrc*`, `**/.swcrc`, `**/.lintstagedrc*` (Test- und Build-Werkzeuge)
+- `.yarnrc.yml`, `.pnpmfile.cjs`, `bunfig.toml` (Paketverwaltung)
+- `.husky/**`, `.vscode/**`, `.devcontainer/**` (Hooks, Editor, Entwicklungsumgebung)
+- `Dockerfile`, `Makefile`, `netlify.toml`, `vercel.json` (Build und Veröffentlichung)
+- `.tool-versions`, `.mise.toml` (Werkzeugversionen)
+- `**/.dev.vars*` (lokale Umgebungsdateien), `src/middleware.*` (Anfrageverarbeitung), `**/wrangler.*` (Cloudflare-Konfiguration)
 
-Ein Pull Request, der einen dieser Pfade ändert, listet ihn in der Vorlage auf. Der Product Owner liest diese Änderungen Zeile für Zeile. Das Häkchen dafür setzt nur der Product Owner selbst, nie der Agent.
+**Jede Änderung an diesen Pfaden macht den Check `ci` rot**, bis der Product Owner die Änderung gelesen und das Label `policy-exception` gesetzt hat. Ein Pull Request, der einen dieser Pfade ändert, listet ihn in der Vorlage auf. Der Product Owner liest diese Änderungen Zeile für Zeile. Das Häkchen dafür setzt nur der Product Owner selbst, nie der Agent.
 
 ## Abdeckung
 
@@ -52,10 +67,42 @@ Ein Pull Request, der einen dieser Pfade ändert, listet ihn in der Vorlage auf.
 
 Das Label `coverage-exception` erlaubt, die Abdeckungs-Basislinie oder -Richtlinie zu senken. **Nur der Product Owner setzt es, nie der Agent.** Das ist eine verfahrensmäßige Kontrolle: technisch kann jedes Konto mit Schreibrecht Labels setzen. Jede Ausnahme wird im Planungs-Repository begründet.
 
+## Richtlinien-Ausnahmen
+
+Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json`, neue Erlaubnisse oder Ausnahmen) oder den Geheimnisscan (`.gitleaks.toml`) gegenüber dem gemeinsamen Vorfahren von Basis und Pull Request zu ändern. Der Richtlinien-Wächter (`npm run policy-guard`) meldet solche Änderungen sonst als Verstoß.
+
+**Geschützte Dateien.** Der Richtlinien-Wächter meldet jede Änderung an den Pfaden aus „Sensible Pfade“ als `GUARDED_FILE_CHANGED`. Das Label `policy-exception` hebt auch diese Meldung auf. Es setzt nur der Product Owner.
+
+**Inline-Ausnahmen.** Ein Inline-Marker zum Abschalten des Geheimnisscans in einer hinzugefügten Zeile (der Suppression-Marker von gitleaks) meldet der Wächter als `INLINE_SUPPRESSION`. Dieser Verstoß lässt sich durch kein Label aufheben. Der Wächter prüft dafür jeden Commit der Reihe `mb..HEAD` (nicht nur den Endstand): ein Marker, den ein Zwischen-Commit hinzufügt und ein späterer Commit wieder entfernt, bleibt ein Verstoß. Der Marker wird zusätzlich im vollständigen Inhalt jeder geänderten Datei gesucht, auch in Binärdateien und bei `-diff`-Attribut (dort zeigt git keine Zeilen). Ein Marker, der schon im gemeinsamen Vorfahren stand, zählt nicht; eine Zunahme der Anzahl zählt. Ein Zusammenführungs-Commit (etwa der Merge-Commit, den GitHub für einen Pull Request bildet) wird nur gegen seinen ersten Elternteil geprüft (`--diff-merges=first-parent`, git ab 2.31). Der Stand der Basis gilt dort nicht als hinzugefügt.
+
+**.npmrc.** Der Wächter prüft jede `.npmrc` im Stand HEAD. Erlaubt sind nur die Schlüssel `registry`, `save-exact`, `engine-strict`, `fund`, `audit`, `package-lock`, `ignore-scripts` und `audit-level` (ohne Beachtung der Groß-/Kleinschreibung). Jeder andere Schlüssel, etwa `node-options`, `script-shell`, `scope:registry` oder `replace-registry-host`, meldet `NPMRC_KEY_FORBIDDEN`. Der Schlüssel `registry` ist nur mit dem Wert `https://registry.npmjs.org/` erlaubt (der abschließende Schrägstrich ist optional); jeder andere Wert meldet ebenfalls `NPMRC_KEY_FORBIDDEN`. Jede `.npmrc` im Stand HEAD muss den Modus 100644 oder 100755 haben: ein symbolischer Link (120000) oder ein Gitlink (160000) meldet ebenfalls `NPMRC_KEY_FORBIDDEN`. Dieser Verstoß lässt sich durch kein Label aufheben.
+
+**Nie per Label aufhebbar** sind außerdem: `npm-shrinkwrap.json` im Stand HEAD (`SHRINKWRAP_FORBIDDEN`; npm ci liest sie vor `package-lock.json`), Paketeinträge in `package-lock.json` mit einer anderen Quelle als `https://registry.npmjs.org/` oder mit `link: true` (`LOCKFILE_SOURCE_FORBIDDEN`) und Gitlinks (Modus `160000`, `GITLINK_FORBIDDEN`).
+
+**Git-LFS-Zeiger.** Ein hinzugefügter Blob, der mit dem Kopf `version https://git-lfs.github.com/spec/v1` beginnt, meldet der Wächter als `LFS_POINTER_ADDED`. Das Label `policy-exception` hebt es auf; es setzt nur der Product Owner.
+
+**Automatisches Mergen.** Ein Pull Request mit geschützten Dateien darf nicht automatisch gemergt werden. Ist Auto-Merge aktiv (`PR_AUTO_MERGE`), meldet der Wächter `AUTO_MERGE_ON_GUARDED`: der Product Owner muss geschützte Pull Requests nach dem Lesen manuell mergen. Dieser Verstoß lässt sich durch kein Label aufheben.
+
+**Größe der Git-Ausgabe.** Der Wächter liest die Ausgabe von git-Aufrufen bis 512 MiB (`GIT_MAX`). Ein größerer Stand bricht mit einem Fehler (ENOBUFS) ab und gilt als Eingabefehler (Exit-Code 2). Die Grenze anzuheben ist eine Änderung an `scripts/policy-guard.mjs` und läuft als eigener Pull Request mit Lesen durch den Product Owner.
+
+**Arbeitskopie.** Der Wächter prüft nur einen sauberen Stand. Ist die Arbeitskopie nicht sauber, bricht er mit Exit-Code 2 ab, damit Dateiliste und Inhalte aus demselben Stand (HEAD) stammen.
+
+**Binärdateien.** Der Wächter meldet jede neue oder geänderte Datei, die git als binär klassifiziert (`BINARY_FILE_ADDED`). Ausgenommen sind nur Bild- und Schriftformate, deren Inhalt zur Endung passt: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.ico`, `.woff2` (Dateisignatur, also die ersten Bytes der Datei). Eine Datei mit falscher Signatur wird gemeldet. Das Label `policy-exception` hebt die Meldung auf; es setzt nur der Product Owner.
+
+**Verbleibendes Risiko (OD-28).** Ein Pull Request kann den Wächter (`scripts/policy-guard.mjs`), die Prüfkette (`.github/workflows/`) und die Prüfskripte selbst ändern. Der Wächter kann sich also nicht gegen eine Änderung seiner eigenen Datei oder des Workflows absichern. Deshalb liest der Product Owner jede Änderung an diesen Dateien Zeile für Zeile. Der Wächter sorgt dafür, dass solche Änderungen als roter Check sichtbar werden, solange das Label fehlt. Das Label setzt nur der Product Owner, nie der Agent. Jede Ausnahme in `license-policy.json` nennt zusätzlich eine prüfende Person im Feld `reviewer`.
+
+**L2-03 (Rest zu OD-28).** Auto-Merge kann einen veralteten, aber grünen Pull Request mergen, wenn Auto-Merge erst nach einem grünen Lauf aktiviert wird. Das ist nur mit dem Label `policy-exception` möglich, das der Product Owner erst nach dem Lesen setzt. Deshalb aktiviert der Product Owner Auto-Merge auf geschützten Pull Requests nie.
+
 ## Inhalte
 
 - Texte entstehen zuerst als Entwurf im privaten Planungs-Repository. Hierher kommt nur der freigegebene Text.
 - Testdaten verwenden Platzhalter wie `[Name 1]`.
+- Geltungsbereich der Prüfung: `pii-scan` fängt versehentliche und leicht verschleierte personenbezogene Daten. Absichtliche Kodierungen, die über die genannten hinausgehen, liegen außerhalb der automatischen Garantie und werden durch die Prüfung des Product Owners abgedeckt. Bekannte Grenzen: komprimierte Datenströme (PDF- oder PNG-zTXt-Blöcke), Polyglott-Binärdateien hinter gültiger Signatur, Adressen in der Platzhalter-Domain .invalid (Platzhalter) und Prosa mit einer Ortsbezeichnung und einer Zahl (kann ein Fehlalarm sein).
+- `npm run pii-scan` prüft jeden Blob aller Refs der Historie, unabhängig von der Dateiendung, in UTF-8, UTF-16 und Latin-1 nach einer Normalisierung (Entitäten, Prozentkodierung, unsichtbare Leerzeichen). Treffer melden Pfad, Regel und Zeile, gekürzt. Blobs über 5 MB werden nicht gelesen und sind ein Fehler (`PII_SCAN_SKIPPED_LARGE`). Zusätzlich dekodiert der Scan Base64-Läufe (auch in `data:`-URIs; mit vier Ausrichtungen und fehlertoleranter Dekodierung, damit ein angehängter Präfix beliebiger Länge nicht stört). In Binär-Blobs (NUL-Byte oder kein gültiger Text, etwa Bilder) gelten strengere Formen: E-Mail nur in ASCII mit gängiger Endung, Straße mit Name, Trenner und Nummer; sonst ergäben zufällige Bytes laufend Fehlalarme und prüft die Metadaten jedes erreichbaren Commits (Nachricht, Namen, E-Mail-Adressen von Autor und Committer). Adressen der Git-Dienste zählen dort nicht: die beiden exakten noreply-Adressen von Assistent und Plattform sowie Adressen in den noreply- und Relay-Domains, aber nur im Format des Dienstes (`<Nummer>+<Login>` bzw. zehn Kleinbuchstaben oder Ziffern) (Liste in `scripts/pii-scan.mjs`, dort aus Teilen zusammengesetzt). In der CI läuft die Basis-Kopie der Prüfskripte; fehlt sie in `main`, gilt die Kopie des PR mit Warnung (Übergang bis P-CI-04).
+  - Formatzeichen (Cf, etwa Nullbreiten-Leerzeichen, Wortverbinder, Weiche Trennung) entfallen ersatzlos, damit eine Adresse mit einem eingestreuten Zeichen erkannt wird. Die Kehrseite: ein Formatzeichen mitten in einem Wort verbindet die Wörter, was zu Fehlalarmen führen kann.
+  - Die Organisationsadresse gilt ohne Beachtung der Groß- und Kleinschreibung.
+- **Pull-Request-Metadaten.** Der Schritt „PII-Scan der Pull-Request-Metadaten“ prüft Titel, Beschreibung und Branch-Namen (`PR_TITLE`, `PR_BODY`, `PR_HEAD_REF`, `PR_BASE_REF`) mit denselben Regeln und derselben Erlaubnisliste (`npm run pii-scan -- --pr-meta`). Der Betreff des Merge-Commits von GitHub wird aus Branch-Name und Titel gebildet; dieser Schritt deckt ihn ab. Beim Squash-Merge wird die Beschreibung des Pull Requests zur Commit-Nachricht.
+- Die Erlaubnisliste der Metadaten enthält außerdem die Relay-Domain des Dienstes Apple („privaterelay.appleid.com“). Adressen dort sind nur für Commits des Product Owners gedacht.
 - Team- und Impressumsdaten kommen ausschließlich aus den Produktions-Umgebungsvariablen `TM_TEAM_JSON` und `TM_IMPRESSUM_JSON`. In der ersten Version erscheinen nur Namen: keine Fotos, Rollen oder Lebensläufe.
 
 ## Veröffentlichung

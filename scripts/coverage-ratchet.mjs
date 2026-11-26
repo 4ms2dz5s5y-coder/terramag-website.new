@@ -15,6 +15,7 @@ import {
   trackedInScope,
   reportCompleteness,
   criticalFileFloor,
+  criticalPathsMissing,
 } from './coverage-lib.mjs';
 import { argValue } from './diff-coverage.mjs';
 
@@ -95,6 +96,7 @@ export function main(argv, env = process.env, log = console) {
   const failures = [
     ...reportCompleteness(tracked, lcov),
     ...criticalFileFloor(lcov, policy),
+    ...criticalPathsMissing(tracked, policy),
     ...compare(current, effective, policy.ratchetTolerance ?? 0.1),
     ...baselineTamper(prev, baseline, labels),
   ];

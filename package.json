@@ -10,10 +10,13 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "pin-check": "node scripts/check-action-pins.mjs",
-    "test": "node --test --test-reporter=spec",
-    "test:coverage": "node -e \"require('node:fs').mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-include='scripts/**/*.mjs' --test-coverage-exclude='scripts/**/*.test.mjs' --test-coverage-lines=90 --test-coverage-branches=80 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info",
+    "test": "node --test --test-reporter=spec 'scripts/**/*.test.mjs' 'tests/**/*.test.mjs'",
+    "test:coverage": "node -e \"require('node:fs').mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-include='scripts/**/*.mjs' --test-coverage-exclude='scripts/**/*.test.mjs' --test-coverage-lines=90 --test-coverage-branches=80 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'scripts/**/*.test.mjs' 'tests/**/*.test.mjs'",
     "coverage:diff": "node scripts/diff-coverage.mjs",
-    "coverage:ratchet": "node scripts/coverage-ratchet.mjs"
+    "coverage:ratchet": "node scripts/coverage-ratchet.mjs",
+    "license-check": "node scripts/license-check.mjs",
+    "policy-guard": "node scripts/policy-guard.mjs",
+    "pii-scan": "node scripts/pii-scan.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

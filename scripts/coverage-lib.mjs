@@ -99,6 +99,12 @@ function git(args, cwd) {
   });
 }
 
+/** Gemeinsamer Vorfahr von Basis und HEAD (git merge-base). Unbekannte Basis oder fremde Historie wirft. */
+export function mergeBase(base, cwd = process.cwd()) {
+  assertRef(base);
+  return git(['merge-base', '--end-of-options', base, 'HEAD'], cwd).trim();
+}
+
 /**
  * Geänderte Zeilen gegenüber einer Basis (merge base … HEAD).
  * Zusätzlich: jede geänderte (nicht gelöschte) Datei aus "--name-only" muss in den Hunks auftauchen,
@@ -109,13 +115,22 @@ export function gitChangedLines(base, cwd = process.cwd()) {
   const flags = ['--text', '--no-textconv', '--no-ext-diff', '--no-color', '--no-renames'];
   const out = git(['diff', ...flags, '--unified=0', '--end-of-options', `${base}...HEAD`], cwd);
   const changed = parseDiff(out);
+  // -z: Namen mit Tabulator, Zeilenumbruch oder Anführungszeichen bleiben unverändert (kein Quoting).
   const names = git(
-    ['diff', ...flags, '--name-only', '--diff-filter=d', '--end-of-options', `${base}...HEAD`],
+    [
+      'diff',
+      ...flags,
+      '--name-only',
+      '-z',
+      '--diff-filter=d',
+      '--end-of-options',
+      `${base}...HEAD`,
+    ],
     cwd,
   )
-    .split('\n')
+    .split('\0')
     .filter(Boolean);
-  const mb = git(['merge-base', '--end-of-options', base, 'HEAD'], cwd).trim();
+  const mb = mergeBase(base, cwd);
   changed.missing = findHidden(names, changed, (n) => hasNoContentChange(cwd, mb, n));
   return changed;
 }
@@ -158,16 +173,29 @@ export function reportCompleteness(files, lcovFiles) {
   return failures;
 }
 
-/** Liest eine Datei in einer Revision. null nur, wenn sie dort nicht existiert; andere Fehler werfen. */
+/**
+ * Liest eine Datei in einer Revision. null nur, wenn der Commit existiert und die Datei dort fehlt
+ * (git ls-tree liefert dann nichts). Jeder andere Git-Fehler wirft (fail closed).
+ */
 export function readAtRef(ref, file, cwd = process.cwd()) {
   assertRef(ref);
-  try {
-    git(['cat-file', '-e', `${ref}:${file}`], cwd);
-  } catch {
-    git(['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], cwd); // wirft bei unbekannter Basis
-    return null;
-  }
+  git(['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], cwd);
+  const listed = git(['ls-tree', '--end-of-options', ref, '--', file], cwd).trim();
+  if (listed === '') return null;
+  if (!/^\d+ blob /.test(listed)) throw new Error(`KEINE_DATEI: ${file} ist in ${ref} keine Datei`);
   return git(['show', `${ref}:${file}`], cwd);
+}
+
+/** Pfade, die sich zwischen Revision und Arbeitskopie unterscheiden (nur Pfade aus "paths", ohne Umbenennung). */
+export function changedPaths(ref, paths, cwd = process.cwd()) {
+  assertRef(ref);
+  // -z statt Zeilenumbruch: Dateinamen mit Tabulator, Zeilenumbruch oder Anführungszeichen werden vollständig gelesen.
+  return git(
+    ['diff', '--no-renames', '--name-only', '-z', '--end-of-options', ref, '--', ...paths],
+    cwd,
+  )
+    .split('\0')
+    .filter(Boolean);
 }
 
 /** Gesamtabdeckung (Prozent, auf 2 Stellen) über alle Dateien eines lcov-Berichts. */
@@ -190,14 +218,19 @@ export function totals(files) {
   return { lines: pct(lh, lf), branches: pct(bh, bf), lf, lh, bf, bh };
 }
 
-/** Einfacher Glob-Abgleich für Muster wie "scripts/**\/*.mjs" (nur * und **). */
+/**
+ * Einfacher Glob-Abgleich für Muster wie "scripts/**\/*.mjs" (nur * und **).
+ * Ein Muster "verzeichnis/**" erfasst alle Dateien unterhalb des Verzeichnisses (beliebige Tiefe).
+ * "[\s\S]" statt "." : auch Dateinamen mit Zeilenumbruch fallen unter das Muster (fail closed).
+ */
 export function globToRegExp(glob) {
-  const esc = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  const deep = glob.endsWith('/**');
+  const esc = (deep ? glob.slice(0, -3) : glob).replace(/[.+^${}()|[\]\\]/g, '\\$&');
   const re = esc
     .split('**/')
     .map((part) => part.replace(/\*/g, '[^/]*'))
-    .join('(?:.*/)?');
-  return new RegExp(`^${re}$`);
+    .join('(?:[\\s\\S]*/)?');
+  return new RegExp(`^${re}${deep ? '/[\\s\\S]*' : ''}$`);
 }
 
 export function matchesAny(path, globs) {
@@ -274,14 +307,24 @@ export function policyWeakened(prev, next) {
 }
 
 /**
+ * Jedes Muster aus critical.paths muss mindestens eine versionierte Datei treffen. Sonst umginge
+ * z. B. ein "git mv" einer kritischen Datei die Mindestabdeckung still (fail closed).
+ */
+export function criticalPathsMissing(tracked, policy) {
+  return policy.critical.paths
+    .filter((g) => !tracked.some((f) => matchesAny(f, [g])))
+    .map((pattern) => ({ code: 'CRITICAL_PATH_MISSING', pattern }));
+}
+
+/**
  * Mindestabdeckung kritischer Dateien als Ganzes (nicht nur geänderte Zeilen), bei jedem Lauf.
+ * Gilt für jede Datei des Berichts, die einem Muster aus critical.paths entspricht.
  * Verhindert, dass Tests eines kritischen Skripts in einem späteren PR schleichend entfernt werden.
  */
 export function criticalFileFloor(lcovFiles, policy) {
   const failures = [];
-  for (const path of policy.critical.paths) {
-    const f = lcovFiles.get(path);
-    if (!f) continue; // fehlende Dateien meldet reportCompleteness
+  for (const [path, f] of lcovFiles) {
+    if (!matchesAny(path, policy.critical.paths)) continue;
     const t = totals(new Map([[path, f]]));
     if (t.lines < policy.critical.lines) {
       failures.push({ code: 'CRITICAL_FILE_FLOOR_LINES', file: path, value: t.lines });

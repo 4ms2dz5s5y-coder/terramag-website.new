@@ -1,0 +1,39 @@
+[extend]
+useDefault = true
+
+# E-Mail-Muster: erkennt ein ganzes E-Mail-artiges Wort, damit ein zusätzliches "@" im Wort nicht
+# dazu führt, dass nur ein Teilstück als erlaubte Adresse durchrutscht. Die Lokalkennung darf jedes
+# Zeichen außer Leerraum und den Trennzeichen @<>()[],;: enthalten (auch Apostrophe und unsichtbare
+# Unicode-Zeichen), damit ein Präfix wie "max'" oder "max<U+200B>" die Organisationsadresse nicht verdeckt.
+# Unicode-Buchstaben (etwa Umlaute in der Domain) und gequotete Lokalkennungen in Anführungszeichen
+# (auch mit Leerzeichen) werden erfasst.
+# Die Ausnahmen sind vollständig verankert: nur die Adresse der Organisation, Adressen mit der
+# Platzhalter-Domain ".invalid" und Dateinamen von Bildern mit Retina-Kennung sind erlaubt. Die Retina-Ausnahme
+# gilt nur für Logo-, Icon- und ähnliche Bildnamen mit reinem Präfix (z. B. "logo@2x.png"), ohne Namensteil dahinter;
+# nicht für Personennamen wie "[Vorname].[Nachname]@2x.png".
+# Ein einzelnes führendes Anführungs- oder Backtick-Zeichen (Code- oder Zitatformatierung) vor genau einer
+# dieser Adressen ist ebenfalls erlaubt; ein Präfix mit Namensbestandteil bleibt erkannt.
+# Bekannte Grenze: Das vollbreite At-Zeichen (Unicode U+FF20) wird nicht als "@" erkannt.
+[[rules]]
+id = "personal-email"
+description = "E-Mail-Adresse (nur die Adresse der Organisation und die Platzhalter-Domain .invalid erlaubt)"
+regex = '''(?:[^\s@<>()\[\],;:]+|"[^"\n]+")@[\p{L}0-9._%+@-]*\.\p{L}{2,}'''
+[rules.allowlist]
+regexes = [
+  '''^kontakt@terramag\.eu$''',
+  '''^[a-z0-9._-]+@example\.invalid$''',
+  '''^(?:logo|icon|hero|favicon|banner|og|bg|apple-touch-icon)@[1-4]x\.(?:png|jpe?g|webp|gif|svg|avif)$''',
+  '''^[`'"](?:kontakt@terramag\.eu|[a-z0-9._-]+@example\.invalid)$''',
+]
+
+# Straßenadresse: Straßenname, danach Leerraum (normales Leerzeichen, Tabulator, geschütztes und schmales
+# Leerzeichen, Unicode-Leerräume U+2002 bis U+200D, U+202F, Wortverbinder U+2060, oder die HTML-Entität dafür,
+# dezimal oder hexadezimal, auch ohne abschließendes Semikolon) und eine Hausnummer mit optionalem Buchstabenzusatz.
+# Der Leerraum darf keinen Zeilenumbruch überbrücken. Die Endungen "straße", "strasse" und "str" gelten
+# innerhalb eines Wortes mit Buchstabenanfang, ohne Beachtung der Groß-/Kleinschreibung.
+# Die Endungen "weg", "allee", "platz", "gasse", "ring" und "damm" verlangen ein Wort mit Großbuchstabenanfang,
+# damit Alltagsfolgen wie "Schritt weg 2" oder "gering 2" nicht treffen.
+[[rules]]
+id = "street-address"
+description = "Straßenadresse (personenbezogen)"
+regex = '''\b(?:\p{L}[\p{L}-]*(?i:straße|strasse|str\.?)|\p{Lu}[\p{L}-]*(?i:weg|allee|platz|gasse|ring|damm)|(?:Straße|Strasse|Str\.?|Weg|Allee|Platz|Gasse|Ring|Damm))(?:[ \t\x{2002}-\x{200D}\x{202F}\x{2060}]|\x{00A0}|&nbsp;?|&#0*160;?|&#[xX]0*[aA]0;?|&ensp;?|&emsp;?|&thinsp;?|&#0*82(?:01|02|03|09|39);?)+\d{1,4}[a-zA-Z]?\b'''
