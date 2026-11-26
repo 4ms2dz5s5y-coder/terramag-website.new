@@ -1,13 +1,19 @@
 {
   "include": ["scripts/**/*.mjs"],
   "exclude": ["scripts/**/*.test.mjs"],
-  "changed": { "lines": 90, "branches": 80 },
+  "changed": {
+    "lines": 90,
+    "branches": 80
+  },
   "critical": {
     "paths": [
       "scripts/check-action-pins.mjs",
       "scripts/coverage-lib.mjs",
       "scripts/diff-coverage.mjs",
-      "scripts/coverage-ratchet.mjs"
+      "scripts/coverage-ratchet.mjs",
+      "scripts/license-check.mjs",
+      "scripts/policy-guard.mjs",
+      "scripts/pii-scan.mjs"
     ],
     "lines": 100,
     "branches": 95

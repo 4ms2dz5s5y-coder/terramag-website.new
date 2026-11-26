@@ -21,9 +21,10 @@ Paket:
 - [ ] Keine Drittanbieter-Einbindungen, Cookies oder Tracking
 - [ ] Jede neue Aussage mit Zahl hat eine freigegebene Quelle
 - [ ] Label `coverage-exception` nicht gesetzt (setzt nur der Product Owner)
+- [ ] Label `policy-exception` nicht gesetzt (setzt nur der Product Owner)
 - [ ] Keine allgemeinen Umweltversprechen (z. B. „klimaneutral“); keine fremden Logos oder Marken ohne schriftliche Zustimmung
 
-**Sensible Pfade geändert?** (`.github/**`, `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`, `.gitignore`, `**/.gitattributes`, `.gitleaks*`, `coverage-policy.json`, `coverage-baseline.json`, `.prettier*`, `.editorconfig`, `eslint.config.*`, `scripts/**`, `tests/**`, `*.config.*`, `public/_headers`, `public/_redirects`, `astro.config.*`, `functions/**`, `wrangler.*`)
+**Sensible Pfade geändert?** (Liste: `CONTRIBUTING.md`, Abschnitt „Sensible Pfade“, identisch mit `GUARDED_GLOBS`)
 Ja / Nein. Falls ja, welche Dateien:
 
 ## Nur Product Owner

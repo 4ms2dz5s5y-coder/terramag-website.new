@@ -2,7 +2,17 @@ name: ci
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types:
+      [
+        opened,
+        edited,
+        synchronize,
+        reopened,
+        labeled,
+        unlabeled,
+        auto_merge_enabled,
+        auto_merge_disabled,
+      ]
     branches: [main, production]
   push:
     branches: [main]
@@ -17,16 +27,20 @@ concurrency:
 env:
   TZ: UTC
   LC_ALL: C.UTF-8
+  # Ein PR darf per .npmrc keine Node- oder npm-Optionen einschleusen (z. B. node-options=--import=...).
+  NODE_OPTIONS: ''
+  npm_config_node_options: '--no-warnings'
+  npm_config_script_shell: '/bin/sh'
 
 jobs:
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
       - run: npm ci --ignore-scripts
@@ -36,10 +50,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
       - run: npm ci --ignore-scripts
@@ -49,15 +63,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
       - run: npm ci --ignore-scripts
       - run: npm run test:coverage
+      - name: Arbeitsbaum unverändert nach Tests (auch keine neuen, unversionierten Dateien)
+        run: |
+          set -euo pipefail
+          git diff --exit-code && test -z "$(git status --porcelain)"
       - name: Abdeckung geänderter Zeilen und Zweige (nur Pull Requests)
         if: github.event_name == 'pull_request'
         env:
@@ -74,18 +92,174 @@ jobs:
           else
             npm run coverage:ratchet
           fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: coverage-lcov
           path: coverage/lcov.info
           retention-days: 30
 
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - name: gitleaks (Geheimnis- und PII-Scan der Historie ab HEAD)
+        env:
+          GITLEAKS_URL: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          curl -sSfL --proto '=https' --tlsv1.2 "$GITLEAKS_URL" -o "$dir/gitleaks.tar.gz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $dir/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/gitleaks.tar.gz" -C "$dir" gitleaks
+          # Nur die Historie ab HEAD (das, was gemergt wird), wie der PII-Scan: ohne --log-opts liest gitleaks alle
+          # Refs, und ein fremder offener Branch würde jeden PR rot machen.
+          "$dir/gitleaks" detect --source . --config .gitleaks.toml --no-banner --redact --log-opts="HEAD"
+      - name: gitleaks (Arbeitsbaum-Export von HEAD im Modus ohne Git, erfasst Binär-klassifizierten Text)
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/src"
+          mkdir -p "$src"
+          git archive HEAD | tar -x -C "$src"
+          "$RUNNER_TEMP/gitleaks/gitleaks" detect --no-git --source "$src" --config .gitleaks.toml --no-banner --redact
+      - name: gitleaks-Selbsttest (Positiv-Proben müssen erkannt werden)
+        run: |
+          set -euo pipefail
+          command -v jq >/dev/null || { echo "jq fehlt"; exit 1; }
+          dir="$RUNNER_TEMP/gitleaks"
+          probe="$RUNNER_TEMP/gl-probe"
+          report="$RUNNER_TEMP/gl.json"
+          mkdir -p "$probe"
+          # Die Proben sind base64-kodiert, jedes Byte ist mit 0x80 verschlüsselt (node dreht es zurück). pii-scan
+          # dekodiert Base64; ohne Verschlüsselung stünden die Proben dort als Treffer im Repository. Keine gitleaks-Ausnahme nötig.
+          # Positiv-Proben (müssen erkannt werden), je eine Probe pro Zeile: E-Mail-Varianten (private
+          # Adressen, eingebettete und präfixierte Varianten der erlaubten Adresse, Platzhalter-Lookalikes,
+          # gequotete Lokalkennungen, Unicode-Domain, unsichtbare Zeichen im Präfix) und Straßenadressen
+          # (Leerzeichen, geschütztes Leerzeichen, HTML-Entitäten dezimal und hexadezimal mit und ohne Semikolon,
+          # weitere benannte Leerraum-Entitäten, Unicode-Leerräume und Wortverbinder, Groß-/Kleinschreibung,
+          # Endungen mit und ohne Punkt) sowie Retina-Bilddateien mit Personennamen und mit Namensteil hinter dem Präfix
+          # (Probe in base64; die Retina-Ausnahme gilt nur für reine Präfixe).
+          echo '7eH4ru318/Tl8u3h7u7A5+3h6eyu4+/tiu3h+MDr7+704ev0wPTl8vLh7eHnruX1iuvv7vTh6/TA9OXy8uHt4eeu5fWu5fbp7K7k5Yrq7+juruvv7vTh6/TA9OXy8uHt4eeu5fWK7eH4wOX44e3w7OWu6e724ezp5K7l9unsru7l9Irp7ubvwO1DPOzs5fKu5OWKou3h+KLA5+3h6eyu4+/tiqLt4fig7uHt5aLA5+3h6eyu4+/tis318/Tl8vP08uFDH+WgsbKKx+Hz8+Wgs4rI4fXw9Pfl56C34YrN9fP05fLz9PLhQx/lQiCxsorN9fP05fLz9PLhQx/lpu7i8/C7sbKKyOH18PTz9PKgsbKK0/TyrqCxsorN1dPUxdLT1NLB09PFoLGyiujh9fD08/Ty4UMf5aCxsort4fin6+/u9OHr9MD05fLy4e3h567l9Yrt4fhCIOvv7vTh6/TA9OXy8uHt4eeu5fWK7eH4YgAL6+/u9OHr9MD05fLy4e3h567l9YrN9fP05fLz9PLh8/PlpqOxtrC7sbKKzfXz9OXy8/Ty4fPz5aaj+MGwu7Gyivbv8u7h7eWu7uHj6O7h7eXAsviu8O7nis318/Tl8vP08uHz8+Wm7uLz8LGyis318/Tl8vP08uHz8+Wmo7G2sLGyis318/Tl8vP08uHz8+Wmo/jBsLGyis318/Tl8vP08uHz8+Wm5e7z8LuxsorN9fP05fLz9PLh8/PlpuXt8/C7sbKKzfXz9OXy8/Ty4fPz5ab06Onu8/C7sbKKzfXz9OXy8/Ty4fPz5aajuLKwsbuxsorN9fP05fLz9PLh8/PlpqO4srO5u7Gyis318/Tl8vP08uHz8+ViAAmxsorN9fP05fLz9PLh8/PlYgAvsbKKzfXz9OXy8/Ty4fPz5WIBILGyis318/Tl8vP08uHz8+ViAA2xsoro5fLv3/jAsviu8O7niunj7+6t4a3iwLL4rvDu54o=' | base64 -d | node -e 'process.stdout.write(Buffer.from(require("fs").readFileSync(0)).map((x) => x ^ 128))' > "$probe/probe.txt"
+          rc=0
+          "$dir/gitleaks" detect --no-git --source "$probe" --config .gitleaks.toml --no-banner --redact --report-format json --report-path "$report" || rc=$?
+          if [ "$rc" -ne 1 ]; then
+            echo "gitleaks muss Exit 1 liefern (Treffer), erhalten: $rc"
+            exit 1
+          fi
+          expect_mail=14
+          expect_street=23
+          n_mail=$(jq '[.[]|select(.RuleID=="personal-email")]|length' "$report")
+          n_street=$(jq '[.[]|select(.RuleID=="street-address")]|length' "$report")
+          for n in "$n_mail" "$n_street"; do
+            case "$n" in
+              ''|*[!0-9]*) echo "Trefferzahl ist keine ganze Zahl: '$n'"; exit 1 ;;
+            esac
+          done
+          if [ "$n_mail" -ne "$expect_mail" ]; then
+            echo "personal-email: erwartet $expect_mail Treffer, erhalten $n_mail"
+            exit 1
+          fi
+          if [ "$n_street" -ne "$expect_street" ]; then
+            echo "street-address: erwartet $expect_street Treffer, erhalten $n_street"
+            exit 1
+          fi
+          echo "Selbsttest bestanden: personal-email $n_mail, street-address $n_street"
+          # Negativ-Proben (dürfen NICHT erkannt werden): Alltagsfolgen wie "Schritt weg 2" oder "gering 2",
+          # Zeilenumbruch zwischen Wort und Zahl, Organisationsadresse, Platzhalter-Domain und Retina-Bilddatei.
+          neg="$RUNNER_TEMP/gl-probe-neg"
+          mkdir -p "$neg"
+          echo 'U2Nocml0dCB3ZWcgMgpnZXJpbmcgMgpGcsO8aGxpbmcgMjAyNgpTcG9ydHBsYXR6CjIuCmtvbnRha3RAdGVycmFtYWcuZXUKdGVzdEBleGFtcGxlLmludmFsaWQKbG9nb0AyeC5wbmcK' | base64 -d > "$neg/probe.txt"
+          if ! "$dir/gitleaks" detect --no-git --source "$neg" --config .gitleaks.toml --no-banner --redact; then
+            echo "Negativ-Proben dürfen nicht erkannt werden (gitleaks muss Exit 0 liefern)."
+            exit 1
+          fi
+          echo "Negativ-Selbsttest bestanden: 0 Treffer"
+      - name: Bekannte Sicherheitslücken im gesamten Abhängigkeitsbaum (ab high)
+        run: npm audit --audit-level=high
+      - name: Herkunft der Pakete (npm-Signaturen)
+        run: npm audit signatures
+      - name: Lizenzprüfung
+        run: npm run license-check
+      - name: Basis-Kopie der Prüfskripte (nur Pull Requests)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/base"
+          rm -rf "$base"
+          mkdir -p "$base"
+          # Die Prüfskripte kommen aus der Basis, damit ein PR seine eigenen Prüfer nicht umgehen kann.
+          # Die Basis selbst muss existieren und ihr Baum lesbar sein; jeder Fehler dabei bricht den Schritt ab.
+          # Erst danach wird geprüft, ob die Skripte in der Basis liegen.
+          if ! git cat-file -e "origin/$BASE_REF^{tree}"; then
+            echo "::error::Der Baum von origin/$BASE_REF ist nicht lesbar; Abbruch."
+            exit 1
+          fi
+          # "fehlt" gilt nur, wenn "git ls-tree" mit Status 0 keine Zeile liefert. Jeder andere Git-Fehler bricht ab.
+          in_base() {
+            local listed
+            if ! listed="$(git ls-tree --name-only "origin/$BASE_REF" -- "scripts/$1")"; then
+              echo "::error::git ls-tree für scripts/$1 fehlgeschlagen; Abbruch."
+              exit 1
+            fi
+            [ -n "$listed" ]
+          }
+          have=0
+          missing=0
+          for f in policy-guard.mjs pii-scan.mjs; do
+            if in_base "$f"; then have=$((have + 1)); else missing=$((missing + 1)); fi
+          done
+          if [ "$have" -eq 2 ]; then
+            git archive "origin/$BASE_REF" scripts | tar -x -C "$base"
+            echo "PRUEFSKRIPTE=$base/scripts" >> "$GITHUB_ENV"
+          elif [ "$missing" -eq 2 ] && [ "$BASE_REF" = "main" ]; then
+            # P-CI-04 entfernt diese Ausweichlösung, sobald main die Prüfskripte enthält.
+            echo "::warning::Bootstrap: Die Basis main enthält policy-guard.mjs und pii-scan.mjs noch nicht; verwendet werden die Kopien aus diesem PR."
+            echo "PRUEFSKRIPTE=$GITHUB_WORKSPACE/scripts" >> "$GITHUB_ENV"
+          else
+            echo "::error::Die Basis origin/$BASE_REF enthält nicht beide Prüfskripte (policy-guard.mjs, pii-scan.mjs); Abbruch."
+            exit 1
+          fi
+      - name: Richtlinien-Wächter (keine Abschwächung, geschützte Pfade, nur Pull Requests)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PR_AUTO_MERGE: ${{ github.event.pull_request.auto_merge != null }}
+        run: node "${PRUEFSKRIPTE:-$GITHUB_WORKSPACE/scripts}/policy-guard.mjs" --base "origin/$BASE_REF"
+      - name: PII-Scan der Historie ab HEAD
+        run: node "${PRUEFSKRIPTE:-$GITHUB_WORKSPACE/scripts}/pii-scan.mjs"
+      - name: PII-Scan der Pull-Request-Metadaten (Titel, Beschreibung, Branch-Namen; nur Pull Requests)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: node "${PRUEFSKRIPTE:-$GITHUB_WORKSPACE/scripts}/pii-scan.mjs" --pr-meta
+      - name: SBOM erzeugen (CycloneDX)
+        run: npm sbom --sbom-format cyclonedx > sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          retention-days: 30
+
   # Einziger Pflicht-Check im Ruleset. Spätere Jobs (typecheck, build, contract, e2e)
   # kommen in "needs" dazu, ohne dass sich der Name des Pflicht-Checks ändert.
   ci:
     if: always()
-    needs: [lint, pin-check, unit]
+    needs: [lint, pin-check, unit, security]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

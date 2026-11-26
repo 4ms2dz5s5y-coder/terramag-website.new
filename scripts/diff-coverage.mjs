@@ -11,9 +11,11 @@ import {
   matchesAny,
   isEntrypoint,
   readAtRef,
+  mergeBase,
   trackedInScope,
   reportCompleteness,
   criticalFileFloor,
+  criticalPathsMissing,
   validatePolicy,
   policyWeakened,
   parseLabels,
@@ -142,8 +144,9 @@ export function main(argv, env = process.env, log = console) {
       throw new Error('USAGE: node scripts/diff-coverage.mjs --base <ref> [--lcov …] [--policy …]');
     const policyFile = argValue(argv, 'policy', 'coverage-policy.json');
     policy = validatePolicy(JSON.parse(readFileSync(policyFile, 'utf8')));
-    // Immer gegen die kanonische Datei der Basis vergleichen, egal welcher Pfad übergeben wurde.
-    const prevText = readAtRef(base, 'coverage-policy.json');
+    // Immer gegen die kanonische Datei des gemeinsamen Vorfahren (merge base) vergleichen, egal welcher
+    // Pfad übergeben wurde. So zählen Änderungen, die nur auf der Basis liegen, nicht als Abschwächung.
+    const prevText = readAtRef(mergeBase(base), 'coverage-policy.json');
     if (prevText !== null) prevPolicy = validatePolicy(JSON.parse(prevText));
     lcov = parseLcov(readFileSync(argValue(argv, 'lcov', 'coverage/lcov.info'), 'utf8'));
     changed = gitChangedLines(base);
@@ -153,7 +156,11 @@ export function main(argv, env = process.env, log = console) {
     return 2;
   }
   const result = evaluate(changed, lcov, policy);
-  result.failures.push(...reportCompleteness(tracked, lcov), ...criticalFileFloor(lcov, policy));
+  result.failures.push(
+    ...reportCompleteness(tracked, lcov),
+    ...criticalFileFloor(lcov, policy),
+    ...criticalPathsMissing(tracked, policy),
+  );
   const weakened = policyWeakened(prevPolicy, policy);
   if (weakened.length > 0 && !parseLabels(env.PR_LABELS).includes('coverage-exception')) {
     result.failures.push({ code: 'POLICY_WEAKENED', fields: weakened });
