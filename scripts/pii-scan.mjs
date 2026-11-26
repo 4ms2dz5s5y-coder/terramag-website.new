@@ -15,11 +15,14 @@
 // Geltungsbereich: Die Scanner fangen versehentliche und leicht verschleierte personenbezogene Daten. Absichtliche
 // Kodierungen, die oben nicht genannt sind, liegen außerhalb der automatischen Garantie und werden durch die
 // Prüfung des Product Owners abgedeckt. Bekannte Grenzen:
-// - komprimierte Datenströme (etwa PDF- oder PNG-zTXt-Blöcke) werden nicht entpackt;
+// - entpackt werden nur gzip, Flate-Datenströme in PDF und komprimierte PNG-Textblöcke; zip, 7z, xz, bzip2, zstd
+//   und rar meldet der Scan als nicht lesbar (unreadable-encoding), ebenso Base64 über dem Budget von 1 MB je Blob
+//   und eine Schachtelung über MAX_DEPTH. Freigabe nach Prüfung nur über pii-large-blobs.json (Blob-SHA);
+// - Base64-Läufe, die keinen Text ergeben, werden als Binärdaten gelesen (strenge Regeln, etwa ein Bild als data-URI);
 // - Polyglott-Dateien, die eine gültige Signatur vortäuschen, werden als Blob mit Text gelesen, nicht als Format;
 // - Adressen in der Platzhalter-Domain .invalid gelten als Platzhalter und werden nicht gemeldet;
 // - Prosa mit einer Ortsbezeichnung und einer Zahl kann ein Fehlalarm sein (Straßenendung mit Zahl ohne Adresskontext);
-// - Base64-Läufe über dem Budget von 1 MB je Blob werden nicht mehr dekodiert.
+// - Flate-fremde Datenströme in PDF (etwa Bilder) werden roh gelesen.
 //
 // "--pr-meta" prüft statt der Historie die Umgebungsvariablen PR_TITLE, PR_BODY, PR_HEAD_REF und PR_BASE_REF
 // (Titel, Beschreibung und Branch-Namen eines Pull Requests) mit denselben Regeln und Erlaubnissen.
@@ -27,6 +30,7 @@
 // Treffer werden gekürzt ausgegeben: zwei Zeichen, dann "…".
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
+import { gunzipSync, inflateSync } from 'node:zlib';
 import { isEntrypoint } from './coverage-lib.mjs';
 import { parseStrict } from './strict-json.mjs';
 
@@ -254,30 +258,140 @@ export function lossyText(buf) {
   return body.length >= 8 && !NON_PRINTABLE_RE.test(body) ? body : null;
 }
 
+/** Mindestlänge eines Base64-Laufs (Zeichen), dessen Bytes ohne Textlesart als Binärdaten weiter gescannt werden. */
+export const MIN_BINARY_RUN = 64;
+
 /**
- * Dekodiert die Base64-Läufe eines Textes (Standard und URL-Alphabet, je Ausrichtung nach BASE64_SHIFTS) und gibt die
- * Texte zurück, die die Prüfung von decodedText bestehen. budget.used zählt die dekodierten Bytes über alle
- * Lesarten eines Blobs; ist das Budget erschöpft, endet die Dekodierung. Die Laufzeit bleibt linear in der Eingabe.
+ * Dekodiert die Base64-Läufe eines Textes (Standard und URL-Alphabet, je Ausrichtung nach BASE64_SHIFTS).
+ * texts: Lesarten, die die Prüfung von decodedText oder lossyText bestehen. binaries: Läufe ab MIN_BINARY_RUN
+ * Zeichen ohne jede Textlesart (etwa ein Bild oder eine PDF als data-URI); sie werden als Binärdaten gescannt.
+ * overflow: das Budget (budget.used, dekodierte Bytes über alle Lesarten eines Blobs) reichte nicht für alle
+ * Läufe; der Scan meldet das (fail closed). Die Laufzeit bleibt linear in der Eingabe.
  */
-export function base64Texts(text, budget) {
-  const out = [];
+export function base64Payloads(text, budget) {
+  const out = { texts: [], binaries: [], overflow: false };
   for (const m of text.matchAll(BASE64_RE)) {
     // Das Budget zählt je Lauf einmal die Länge der Nutzlast, nicht jede Verschiebung und jedes Alphabet einzeln.
     const size = Math.ceil((m[0].length * 3) / 4);
-    if (budget.used + size > MAX_DECODED_BYTES) return out;
+    if (budget.used + size > MAX_DECODED_BYTES) {
+      out.overflow = true;
+      return out;
+    }
     budget.used += size;
+    let found = false;
     for (const shift of BASE64_SHIFTS) {
       const run = m[0].slice(shift);
       for (const enc of ['base64', 'base64url']) {
         const buf = Buffer.from(run, enc);
         // Text mit Müll nur am Rand (Präfix, Rest) und zusätzlich gültiger Text als Ganzes, etwa UTF-16.
         // Müllbytes können zufällig gültiges UTF-16 ergeben, daher reicht dieses allein nicht.
-        for (const t of [lossyText(buf), decodedText(buf)]) if (t !== null) out.push(t);
+        for (const t of [lossyText(buf), decodedText(buf)]) {
+          if (t !== null) {
+            out.texts.push(t);
+            found = true;
+          }
+        }
       }
+    }
+    if (!found && m[0].length >= MIN_BINARY_RUN) {
+      out.binaries.push(Buffer.from(m[0], /[-_]/.test(m[0]) ? 'base64url' : 'base64'));
     }
   }
   return out;
 }
+
+/** Nur die Textlesarten der Base64-Läufe (siehe base64Payloads). */
+export const base64Texts = (text, budget) => base64Payloads(text, budget).texts;
+
+/** Kopf komprimierter oder verpackter Formate, deren Inhalt der Scan nicht entpacken kann. */
+export const UNREADABLE_MAGIC = [
+  ['zip', '504b0304'],
+  ['7z', '377abcaf271c'],
+  ['xz', 'fd377a585a00'],
+  ['bzip2', '425a68'],
+  ['zstd', '28b52ffd'],
+  ['rar', '526172211a07'],
+];
+const startsWithHex = (buf, hex) => buf.subarray(0, hex.length / 2).toString('hex') === hex;
+
+/** Entpackt mit einer Obergrenze aus dem Budget; null, wenn es nicht gelingt oder das Budget nicht reicht. */
+function inflateBounded(fn, data, budget) {
+  const left = MAX_DECODED_BYTES - budget.used;
+  if (left <= 0) return null;
+  try {
+    const out = fn(data, { maxOutputLength: left });
+    budget.used += out.length;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** Komprimierte Textblöcke einer PNG-Datei (zTXt, iTXt mit Kompression), entpackt; nicht entpackbar: null. */
+function pngTexts(buf, budget) {
+  const out = [];
+  let pos = 8;
+  while (pos + 12 <= buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.toString('latin1', pos + 4, pos + 8);
+    const data = buf.subarray(pos + 8, Math.min(pos + 8 + len, buf.length));
+    pos += 12 + len;
+    let compressed = null;
+    if (type === 'zTXt') {
+      const nul = data.indexOf(0);
+      if (nul !== -1) compressed = data.subarray(nul + 2);
+    } else if (type === 'iTXt') {
+      const nul = data.indexOf(0);
+      if (nul !== -1 && data[nul + 1] === 1) {
+        let p = data.indexOf(0, nul + 3);
+        if (p !== -1) p = data.indexOf(0, p + 1);
+        if (p !== -1) compressed = data.subarray(p + 1);
+      }
+    }
+    if (compressed !== null) {
+      const text = inflateBounded(inflateSync, compressed, budget);
+      if (text === null) return null;
+      out.push(text);
+    }
+  }
+  return out;
+}
+
+/**
+ * Inhalte eines Binär-Blobs, die der Scan zusätzlich lesen muss: entpacktes gzip, die Flate-Datenströme einer PDF,
+ * die komprimierten Textblöcke einer PNG. unreadable nennt ein Format, das sich nicht entpacken lässt (zip, 7z …,
+ * oder das Budget ist erschöpft); der Scan meldet es (fail closed).
+ */
+export function expandBinary(buf, budget) {
+  const unreadable = UNREADABLE_MAGIC.find(([, hex]) => startsWithHex(buf, hex));
+  if (unreadable) return { parts: [], unreadable: unreadable[0] };
+  if (startsWithHex(buf, '1f8b')) {
+    const out = inflateBounded(gunzipSync, buf, budget);
+    return out === null ? { parts: [], unreadable: 'gzip' } : { parts: [out], unreadable: null };
+  }
+  if (buf.subarray(0, 5).toString('latin1') === '%PDF-') {
+    const parts = [];
+    const text = buf.toString('latin1');
+    for (const m of text.matchAll(/stream\r?\n/g)) {
+      const start = m.index + m[0].length;
+      const end = text.indexOf('endstream', start);
+      if (end === -1) break;
+      const out = inflateBounded(inflateSync, buf.subarray(start, end), budget);
+      // Datenströme ohne Flate (etwa JPEG-Bilder) bleiben roh; sie werden mit dem Blob selbst gelesen.
+      if (out !== null) parts.push(out);
+      if (budget.used >= MAX_DECODED_BYTES) return { parts, unreadable: 'pdf-budget' };
+    }
+    return { parts, unreadable: null };
+  }
+  if (startsWithHex(buf, '89504e470d0a1a0a')) {
+    const parts = pngTexts(buf, budget);
+    return parts === null ? { parts: [], unreadable: 'png-ztxt' } : { parts, unreadable: null };
+  }
+  return { parts: [], unreadable: null };
+}
+
+/** Regel für Inhalte, die der Scan nicht lesen kann; freigeben nur über pii-large-blobs.json (Blob-SHA). */
+export const UNREADABLE_RULE = 'unreadable-encoding';
 
 /** Lokalteil (auch in Anführungszeichen), At-Zeichen, Domain mit Endung. */
 // Der Beginn muss an einer Trennstelle liegen (Lookbehind), und ein At-Zeichen zählt nicht als Trennstelle:
@@ -352,12 +466,12 @@ const STREET_RE = new RegExp(
 /** Treffer eines normalisierten Textes: Regel, Zeile (ab 1) und Wert. */
 /**
  * Strenge Formen für Binär-Blobs (Bilder, komprimierte Daten): E-Mail nur in ASCII, Domain in
- * Kleinbuchstaben, Domainteile mit mindestens zwei Zeichen und einer gängigen Endung (Liste); Straße mit einem Namen aus mindestens vier Buchstaben, Trenner
+ * beliebiger Schreibweise, Domainteile mit mindestens zwei Zeichen und einer gängigen Endung (Liste); Straße mit einem Namen aus mindestens vier Buchstaben, Trenner
  * und Nummer. Zufällige Bytes ergeben mit den weiten Regeln laufend Treffer aus Zeichensalat mit einem At-Zeichen. In Text-Blobs gelten
  * die weiten Regeln.
  */
 const STRICT_EMAIL_RE =
-  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?@(?:[a-z0-9-]{2,}\.)+(?:de|com|net|org|eu|info|io|at|ch|me|biz|co|uk|fr|nl|it|es|pl|be|lu|li|dk|se|no|fi|cz|online|email|mail|web|app|dev|test|berlin|hamburg|koeln|bayern|nrw|ruhr|saarland|shop|gmbh|ag)(?![A-Za-z0-9])/g;
+  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?@(?:[A-Za-z0-9-]{2,}\.)+(?:de|com|net|org|eu|info|io|at|ch|me|biz|co|uk|fr|nl|it|es|pl|be|lu|li|dk|se|no|fi|cz|online|email|mail|web|app|dev|test|berlin|hamburg|koeln|bayern|nrw|ruhr|saarland|shop|gmbh|ag)(?![A-Za-z0-9])/gi;
 const STRICT_STREET_RE =
   /(?<![\p{L}\p{N}])[A-ZÄÖÜ][a-zäöüß-]{3,}(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer)(?:[ ]+|,[ ]*|[ ]+[Nn]r\.?[ ]*)\d{1,4}[a-z]?(?![\p{L}\p{N}])/gu;
 
@@ -399,15 +513,41 @@ export function findHits(text, strict = false) {
   });
 }
 
-/** Alle Treffer eines Blobs über alle Lesarten und dekodierten Base64-Läufe, ohne Doppelungen. */
-export function scanBlob(buf) {
+/** Höchste Schachtelung beim Scannen dekodierter oder entpackter Inhalte (Base64 in Text, gzip in Base64 …). */
+export const MAX_DEPTH = 3;
+
+/**
+ * Alle Treffer eines Blobs über alle Lesarten, dekodierten Base64-Läufe und entpackten Inhalte, ohne Doppelungen.
+ * Nicht lesbare Inhalte und ein erschöpftes Budget ergeben einen Treffer der Regel UNREADABLE_RULE (fail closed).
+ */
+export function scanBlob(buf, budget = { used: 0 }, depth = 0) {
   const found = new Map();
-  const budget = { used: 0 };
-  const texts = variants(buf);
-  const all = [...texts, ...texts.flatMap((t) => base64Texts(t, budget))];
+  const add = (h) => found.set(`${h.rule}\0${h.line}\0${h.value}`, h);
   const strict = isBinary(buf);
-  for (const text of all) {
-    for (const h of findHits(text, strict)) found.set(`${h.rule}\0${h.line}\0${h.value}`, h);
+  const texts = variants(buf);
+  const nested = [];
+  let overflow = false;
+  for (const t of texts) {
+    const p = base64Payloads(t, budget);
+    nested.push(...p.texts.map((x) => ({ text: x })));
+    nested.push(...p.binaries.map((b) => ({ bytes: b })));
+    overflow ||= p.overflow;
+  }
+  if (strict) {
+    const ex = expandBinary(buf, budget);
+    nested.push(...ex.parts.map((b) => ({ bytes: b })));
+    if (ex.unreadable) add({ rule: UNREADABLE_RULE, line: 1, value: ex.unreadable });
+  }
+  if (overflow) add({ rule: UNREADABLE_RULE, line: 1, value: 'base64-budget' });
+  for (const text of texts) for (const h of findHits(text, strict)) add(h);
+  for (const n of nested) {
+    if (n.text !== undefined) {
+      for (const h of findHits(n.text, strict)) add(h);
+    } else if (depth + 1 >= MAX_DEPTH) {
+      add({ rule: UNREADABLE_RULE, line: 1, value: 'depth' });
+    } else {
+      for (const h of scanBlob(n.bytes, budget, depth + 1)) add(h);
+    }
   }
   return [...found.values()];
 }
@@ -587,13 +727,22 @@ export function scanRepo(cwd, revs = ['HEAD'], allowlistRef = 'HEAD') {
     git(['cat-file', '--batch'], cwd, small.map((o) => `${o.sha}\n`).join('')),
   );
   const findings = [];
-  for (const b of blobs) {
-    for (const path of paths.get(b.sha)) {
-      for (const h of scanBlob(b.data)) findings.push({ path, ...h });
-    }
-  }
   const skipped = [];
   const allowed = [];
+  for (const b of blobs) {
+    const hits = scanBlob(b.data);
+    for (const path of paths.get(b.sha)) {
+      for (const h of hits) {
+        // Nicht lesbare Inhalte darf der Product Owner nach eigener Prüfung über die Blob-SHA freigeben; echte
+        // Treffer (E-Mail, Straße) nie.
+        if (h.rule === UNREADABLE_RULE && allowLarge.has(b.sha)) {
+          allowed.push({ path, size: b.data.length, sha: b.sha });
+        } else {
+          findings.push({ path, ...h });
+        }
+      }
+    }
+  }
   for (const o of large) {
     const target = allowLarge.has(o.sha) ? allowed : skipped;
     for (const path of paths.get(o.sha)) target.push({ path, size: o.size, sha: o.sha });

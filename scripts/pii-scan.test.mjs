@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateSync, gzipSync } from 'node:zlib';
 import {
   EXIT_INPUT,
   EXIT_OK,
@@ -13,6 +14,13 @@ import {
   LARGE_ALLOWLIST_FILE,
   MAX_BLOB_BYTES,
   base64Texts,
+  base64Payloads,
+  expandBinary,
+  scanBlob,
+  MAX_DEPTH,
+  MIN_BINARY_RUN,
+  MAX_DECODED_BYTES,
+  UNREADABLE_RULE,
   cliMain,
   decodedText,
   codePoints,
@@ -32,7 +40,6 @@ import {
   parseCatFileBatch,
   parseCommitMeta,
   redact,
-  scanBlob,
   scanPrMeta,
   utf32,
   variants,
@@ -267,7 +274,7 @@ test('übergroße Blobs (über 5 MB) sind ein Fehler; genau 5 MB wird gelesen', 
   assert.equal(r.code, EXIT_VIOLATION);
   assert.ok(r.error.some((l) => l.startsWith('PII_SCAN_SKIPPED_LARGE: "gross.bin"')));
 
-  const edge = Buffer.alloc(MAX_BLOB_BYTES, 0x61);
+  const edge = Buffer.alloc(MAX_BLOB_BYTES, 0x2e);
   const ok = repo({ 'grenze.bin': edge });
   rm(t, ok.dir);
   const r2 = scan(ok.dir);
@@ -1112,4 +1119,186 @@ test('freigegebener großer Blob steht in der Job-Zusammenfassung (nur SHA und G
   const text = readFileSync(summary, 'utf8');
   assert.ok(text.includes(GROSS_ENTRY.sha));
   assert.ok(!text.includes('gross.bin'));
+});
+
+// ---------- Binärdaten in Base64, entpackte Formate, Budget (L2-13, L2-18, L2-19, L2-20) ----------
+
+/** PNG-Chunk: Länge, Typ, Daten, Prüfsumme (die Prüfsumme liest der Scan nicht; Nullen genügen). */
+const chunk = (type, data) => {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  return Buffer.concat([len, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]);
+};
+const PNG_SIG = Buffer.from('89504e470d0a1a0a', 'hex');
+const png = (...chunks) =>
+  Buffer.concat([
+    PNG_SIG,
+    chunk('IHDR', Buffer.alloc(13)),
+    ...chunks,
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+const ztxt = (text) =>
+  chunk('zTXt', Buffer.concat([Buffer.from('Comment\0\0', 'latin1'), deflateSync(text)]));
+const itxt = (text, compressed = true) =>
+  chunk(
+    'iTXt',
+    Buffer.concat([
+      Buffer.from(`Comment\0${compressed ? '\x01' : '\x00'}\0de\0\0`, 'latin1'),
+      compressed ? deflateSync(text) : Buffer.from(text),
+    ]),
+  );
+const pdf = (...streams) =>
+  Buffer.concat([
+    Buffer.from('%PDF-1.7\n', 'latin1'),
+    ...streams.flatMap((st) => [
+      Buffer.from('1 0 obj\n<<>>\nstream\n', 'latin1'),
+      st,
+      Buffer.from('\nendstream\nendobj\n', 'latin1'),
+    ]),
+  ]);
+const rules = (hits) => hits.map((h) => `${h.rule}:${h.value}`);
+const hasMail = (hits) => hits.some((h) => h.rule === 'personal-email');
+
+test('scanBlob: Bild als data-URI mit E-Mail in tEXt wird als Binärdatei gelesen (L2-18)', () => {
+  const image = png(
+    chunk('tEXt', Buffer.from(`Author\0${MAIL}`, 'latin1')),
+    chunk('IDAT', Buffer.alloc(64, 0)),
+  );
+  const html = Buffer.from(`<img src="data:image/png;base64,${image.toString('base64')}">`);
+  assert.ok(hasMail(scanBlob(html)));
+});
+
+test('scanBlob: E-Mail mit Domain in Großbuchstaben in Binärdaten wird gefunden (L2-20)', () => {
+  const upper = j('max.muster', '@', 'GMAIL', '.COM');
+  assert.ok(
+    hasMail(
+      scanBlob(
+        Buffer.concat([Buffer.alloc(16, 0), Buffer.from(` ${upper} `), Buffer.alloc(16, 0)]),
+      ),
+    ),
+  );
+});
+
+test('expandBinary: PNG zTXt und komprimiertes iTXt werden entpackt; unkomprimiertes iTXt bleibt roh', () => {
+  const ex = expandBinary(png(ztxt(MAIL), itxt(STREET), itxt('roh', false)), { used: 0 });
+  assert.equal(ex.unreadable, null);
+  assert.deepEqual(ex.parts.map(String), [MAIL, STREET]);
+  assert.ok(hasMail(scanBlob(png(ztxt(MAIL)))));
+  // Unvollständige Chunks (ohne Nullbyte) werden übersprungen.
+  assert.deepEqual(
+    expandBinary(png(chunk('zTXt', Buffer.from('x')), chunk('iTXt', Buffer.from('x'))), { used: 0 })
+      .parts,
+    [],
+  );
+  assert.deepEqual(
+    expandBinary(png(chunk('iTXt', Buffer.from('k\0\x01\0de'))), { used: 0 }).parts,
+    [],
+  );
+  assert.deepEqual(
+    expandBinary(png(chunk('iTXt', Buffer.from('k\0\x01\0de\0x'))), { used: 0 }).parts,
+    [],
+  );
+});
+
+test('expandBinary: defektes zTXt ist nicht lesbar', () => {
+  const bad = png(chunk('zTXt', Buffer.from('Comment\0\0kein-deflate', 'latin1')));
+  assert.deepEqual(expandBinary(bad, { used: 0 }), { parts: [], unreadable: 'png-ztxt' });
+});
+
+test('scanBlob: PDF mit Flate-Datenstrom wird entpackt, auch als data-URI in Text (L2-13)', () => {
+  const doc = pdf(deflateSync(`BT (${MAIL}) Tj ET`), Buffer.from('roh-ohne-flate'));
+  assert.ok(hasMail(scanBlob(doc)));
+  const json = Buffer.from(
+    JSON.stringify({ file: `data:application/pdf;base64,${doc.toString('base64')}` }),
+  );
+  assert.ok(hasMail(scanBlob(json)));
+  // Ein Datenstrom ohne "endstream" beendet das Lesen.
+  assert.deepEqual(expandBinary(Buffer.from('%PDF-1.7\nstream\nabc', 'latin1'), { used: 0 }), {
+    parts: [],
+    unreadable: null,
+  });
+});
+
+test('expandBinary: PDF über dem Budget ist nicht lesbar', () => {
+  const doc = pdf(deflateSync(Buffer.alloc(MAX_DECODED_BYTES, 0x20)), deflateSync('x'));
+  assert.equal(expandBinary(doc, { used: 0 }).unreadable, 'pdf-budget');
+});
+
+test('scanBlob: gzip wird entpackt; defektes gzip ist nicht lesbar', () => {
+  assert.ok(hasMail(scanBlob(gzipSync(`Kontakt: ${MAIL}\n`))));
+  assert.deepEqual(rules(scanBlob(Buffer.from('1f8b0800ffffffff', 'hex'))), [
+    `${UNREADABLE_RULE}:gzip`,
+  ]);
+});
+
+test('scanBlob: zip, 7z, xz, bzip2, zstd und rar sind nicht lesbar (fail closed)', () => {
+  for (const [name, hex] of [
+    ['zip', '504b0304'],
+    ['7z', '377abcaf271c'],
+    ['xz', 'fd377a585a00'],
+    ['bzip2', '425a68'],
+    ['zstd', '28b52ffd'],
+    ['rar', '526172211a07'],
+  ]) {
+    const blob = Buffer.concat([Buffer.from(hex, 'hex'), Buffer.alloc(32, 0)]);
+    assert.ok(rules(scanBlob(blob)).includes(`${UNREADABLE_RULE}:${name}`), name);
+  }
+});
+
+test('base64Payloads: Binärlauf ab MIN_BINARY_RUN, kürzere Läufe und Textläufe nicht', () => {
+  const bin = Buffer.alloc(MIN_BINARY_RUN, 0).toString('base64');
+  assert.equal(base64Payloads(`x ${bin} y`, { used: 0 }).binaries.length, 1);
+  assert.equal(
+    base64Payloads(`x ${Buffer.alloc(16, 0).toString('base64')} y`, { used: 0 }).binaries.length,
+    0,
+  );
+  const url = Buffer.from(Array.from({ length: 96 }, (_, i) => (i * 37) & 0xff)).toString(
+    'base64url',
+  );
+  assert.ok(/[-_]/.test(url));
+  assert.equal(base64Payloads(url, { used: 0 }).binaries.length, 1);
+  assert.equal(
+    base64Payloads(b64(`Lesbarer Text ${MAIL} `.repeat(4)), { used: 0 }).binaries.length,
+    0,
+  );
+});
+
+test('scanBlob: erschöpftes Base64-Budget meldet nicht lesbar, statt still abzubrechen (L2-19)', () => {
+  const big = Buffer.alloc(MAX_DECODED_BYTES + 3, 0x20).toString('base64');
+  const text = Buffer.from(`${big}\n${b64(`Kontakt ${MAIL}`)}\n`);
+  assert.ok(rules(scanBlob(text)).includes(`${UNREADABLE_RULE}:base64-budget`));
+  assert.equal(base64Payloads(big, { used: 0 }).overflow, true);
+});
+
+test('scanBlob: Schachtelung über MAX_DEPTH ist nicht lesbar', () => {
+  let blob = Buffer.from(MAIL);
+  for (let i = 0; i < MAX_DEPTH + 1; i++) blob = gzipSync(blob);
+  assert.ok(rules(scanBlob(blob)).includes(`${UNREADABLE_RULE}:depth`));
+});
+
+test('nicht lesbarer Blob: Exit 1; mit SHA in der Liste freigegeben, echte Treffer bleiben Fehler', (t) => {
+  const zip = Buffer.concat([Buffer.from('504b0304', 'hex'), Buffer.alloc(32, 0)]);
+  const sha = blobSha(zip);
+  const a = repo({ 'archiv.zip': zip });
+  rm(t, a.dir);
+  const r = scan(a.dir);
+  assert.equal(r.code, EXIT_VIOLATION);
+  assert.ok(r.error.some((l) => l.includes(UNREADABLE_RULE)));
+  const b = repo({
+    'archiv.zip': zip,
+    [LARGE_ALLOWLIST_FILE]: largeList([{ sha, reason: 'Testarchiv, geprüft' }]),
+  });
+  rm(t, b.dir);
+  const r2 = scan(b.dir);
+  assert.equal(r2.code, EXIT_OK, JSON.stringify(r2));
+  assert.ok(r2.log.some((l) => l.startsWith('PII_SCAN_LARGE_ALLOWED: "archiv.zip"')));
+  const withMail = Buffer.concat([zip, Buffer.from(` ${MAIL} `)]);
+  const c = repo({
+    'archiv.zip': withMail,
+    [LARGE_ALLOWLIST_FILE]: largeList([{ sha: blobSha(withMail), reason: 'Testarchiv, geprüft' }]),
+  });
+  rm(t, c.dir);
+  const r3 = scan(c.dir);
+  assert.equal(r3.code, EXIT_VIOLATION);
+  assert.ok(r3.error.some((l) => l.includes('personal-email')));
 });
