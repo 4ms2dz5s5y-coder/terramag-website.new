@@ -806,3 +806,49 @@ test('htmlEscape: Markdown- und HTML-Zeichen werden maskiert', async () => {
     'a&#96;b&#60;c&#62;&#38;&#42;&#95;&#91;&#93;&#92;&#124;&#34;&#39;',
   );
 });
+
+// HTML-Blöcke (L1-8, L2-1) und Info-Text mit NBSP (L1-7).
+test('splitBody: Inhalt eines HTML-Blocks zählt nicht und öffnet keinen Zaun; Leerzeile beendet ihn', () => {
+  assert.deepEqual(
+    splitBody(`<details>\n${CI_BOX}\n\`\`\`review-record\n{}\n\`\`\`\n</details>\n\nsichtbar`),
+    {
+      blocks: [],
+      outside: ['sichtbar'],
+    },
+  );
+  assert.deepEqual(splitBody('<br>\nnach\n\nsichtbar').outside, ['sichtbar']);
+  assert.deepEqual(splitBody('</div>\nx\n\nsichtbar').outside, ['sichtbar']);
+});
+
+test('splitBody: pre, script, style, textarea enden erst mit dem schließenden Tag', () => {
+  assert.deepEqual(splitBody('<pre>\nx\n\ny\n</pre>\nsichtbar').outside, ['sichtbar']);
+  assert.deepEqual(splitBody('<SCRIPT>x</SCRIPT>\nweiter\n\nsichtbar').outside, [
+    'weiter',
+    '',
+    'sichtbar',
+  ]);
+  assert.deepEqual(splitBody('<style>\na</style>\nsichtbar').outside, ['sichtbar']);
+});
+
+test('splitBody: kein HTML-Block bei Zeichen, die kein Tag beginnen', () => {
+  assert.deepEqual(splitBody('< kein Tag\n<3 Grad\n<a-b>x').outside, ['< kein Tag', '<3 Grad']);
+});
+
+test('Protokoll und Entscheidung in einem details-Block: RECORD_MALFORMED und P2 offen', () => {
+  const body = [
+    rec({ lane: 'L1', findings: [finding('L1-1', 'P2')] }),
+    '<details>',
+    rec({ lane: 'L2' }),
+    '/disposition L1-1 accept Begründung hier',
+    '</details>',
+  ].join('\n');
+  const v = check(body);
+  assert.ok(hasCode(v, CODES.malformed));
+  assert.ok(hasCode(v, CODES.p2));
+});
+
+test('splitBody: NBSP am Info-Text macht keinen Protokoll-Zaun; ASCII-Leerraum schon', () => {
+  assert.equal(splitBody('```\u00a0review-record\n{}\n```').blocks.length, 0);
+  assert.equal(splitBody('```review-record\u00a0\n{}\n```').blocks.length, 0);
+  assert.equal(splitBody('``` \treview-record \t\n{}\n```').blocks.length, 1);
+});

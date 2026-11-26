@@ -51,6 +51,11 @@ import {
   GUARDED_GLOBS,
   NPMRC_ALLOWED_KEYS,
   NPMRC_CODE,
+  OPAQUE_CODE,
+  OPAQUE_MIN,
+  base64Candidates,
+  isOpaque,
+  opaqueViolations,
 } from './policy-guard.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./policy-guard.mjs', import.meta.url));
@@ -1385,4 +1390,73 @@ test('main: Zusammenführungs-Commit (CI-Merge) mit Marker in der Basis → kein
 test('GIT_MAX: 512 MiB; CONTRIBUTING.md nennt die Grenze', () => {
   assert.equal(GIT_MAX, 512 * 1024 * 1024);
   assert.match(readFileSync(CONTRIBUTING, 'utf8'), /512 MiB/);
+});
+
+// ---------- Undurchsichtige Base64-Kodierung (OPAQUE_ENCODING_ADDED) ----------
+
+/** XOR-verschlüsselter, dann Base64-kodierter Text: der PII-Scan kann ihn nicht lesen. */
+const xorB64 = (text) => Buffer.from(Buffer.from(text).map((x) => x ^ 0x80)).toString('base64');
+const OPAQUE_RUN = xorB64('Testinhalt '.repeat(12));
+const TEXT_RUN = Buffer.from('Lesbarer Testinhalt '.repeat(8)).toString('base64');
+
+test('base64Candidates: lange Läufe in einer Zeile und umbrochene Blöcke ab OPAQUE_MIN', () => {
+  assert.ok(OPAQUE_RUN.length >= OPAQUE_MIN);
+  assert.deepEqual([...base64Candidates(`x = "${OPAQUE_RUN}";`)], [OPAQUE_RUN]);
+  const wrapped = OPAQUE_RUN.match(/.{1,40}/g).join('\n');
+  assert.deepEqual([...base64Candidates(`Kopf\n${wrapped}\nFuß`)], [OPAQUE_RUN]);
+  assert.deepEqual(
+    [...base64Candidates(`a\r\n${OPAQUE_RUN.match(/.{1,40}/g).join('\r\n')}`)],
+    [OPAQUE_RUN],
+  );
+  // Kurze Läufe (etwa sha512-Prüfsummen mit 88 Zeichen) und kurze Blöcke zählen nicht.
+  assert.deepEqual([...base64Candidates('integrity: sha512-' + 'A'.repeat(86) + '==')], []);
+  assert.deepEqual([...base64Candidates('QUJDREVGR0hJSktMTU5PUA==\nzwei')], []);
+});
+
+test('isOpaque: Text-Base64 ist lesbar, verschlüsselte Bytes sind es nicht', () => {
+  assert.equal(isOpaque(TEXT_RUN), false);
+  assert.equal(isOpaque(OPAQUE_RUN), true);
+});
+
+test('opaqueViolations: neue undurchsichtige Läufe melden; Binärdateien, Text-Base64 und alte Läufe nicht', () => {
+  const f = (file, text, prevText = null, binary = false) => ({
+    file,
+    binary,
+    bytes: Buffer.from(text),
+    prevText,
+  });
+  assert.deepEqual(
+    opaqueViolations([
+      f('a.txt', OPAQUE_RUN),
+      f('b.txt', TEXT_RUN),
+      f('c.bin', OPAQUE_RUN, null, true),
+    ]),
+    [{ code: OPAQUE_CODE, files: ['a.txt'] }],
+  );
+  assert.deepEqual(opaqueViolations([f('a.txt', `neu\n${OPAQUE_RUN}`, OPAQUE_RUN)]), []);
+  assert.deepEqual(opaqueViolations([]), []);
+});
+
+test('main: neue XOR-Base64-Datei meldet OPAQUE_ENCODING_ADDED; mit Label aufgehoben', (t) => {
+  const { dir } = prRepo({ 'daten.b64x': `${OPAQUE_RUN.match(/.{1,76}/g).join('\n')}\n` });
+  rm(t, dir);
+  const { log, out } = logger();
+  assert.equal(main(['--base', 'main'], {}, log, dir), 1);
+  assert.ok(out.error.some((l) => l.startsWith(`${OPAQUE_CODE}:`) && l.includes('daten.b64x')));
+  assert.ok(!NON_WAIVABLE.has(OPAQUE_CODE));
+  const labeled = logger();
+  assert.equal(
+    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
+    0,
+  );
+});
+
+test('main: unveränderter Lauf aus der Basis in geänderter Datei meldet nicht', (t) => {
+  const repo = gitRepo({ extra: { 'probe.txt': `${OPAQUE_RUN}\n` } });
+  rm(t, repo.dir);
+  repo.git('checkout', '-qb', 'feature');
+  writeFileSync(join(repo.dir, 'probe.txt'), `${OPAQUE_RUN}\nneue Zeile\n`);
+  repo.git('commit', '-qam', 'PR');
+  const { log, out } = logger();
+  assert.equal(main(['--base', 'main'], {}, log, repo.dir), 0, JSON.stringify(out));
 });

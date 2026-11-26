@@ -114,23 +114,42 @@ jobs:
       - name: gitleaks (Geheimnis- und PII-Scan der Historie ab HEAD)
         env:
           GITLEAKS_URL: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/gitleaks"
           mkdir -p "$dir"
+          # Regeln bei Pull Requests aus der Basis: Ein PR kann die Prüfung seiner selbst nicht abschwächen.
+          # Die Ausnahmedatei .gitleaksignore des Stands gilt nie (leere Datei statt der Datei im Baum).
+          if [ -n "$BASE_REF" ]; then
+            git show "origin/$BASE_REF:.gitleaks.toml" > "$dir/config.toml"
+          else
+            cp .gitleaks.toml "$dir/config.toml"
+          fi
+          : > "$dir/ignore"
           curl -sSfL --proto '=https' --tlsv1.2 "$GITLEAKS_URL" -o "$dir/gitleaks.tar.gz"
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $dir/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf "$dir/gitleaks.tar.gz" -C "$dir" gitleaks
           # Nur die Historie ab HEAD (das, was gemergt wird), wie der PII-Scan: ohne --log-opts liest gitleaks alle
           # Refs, und ein fremder offener Branch würde jeden PR rot machen.
-          "$dir/gitleaks" detect --source . --config .gitleaks.toml --no-banner --redact --log-opts="HEAD"
+          "$dir/gitleaks" detect --source . --config "$dir/config.toml" --gitleaks-ignore-path "$dir/ignore" --no-banner --redact --log-opts="HEAD"
       - name: gitleaks (Arbeitsbaum-Export von HEAD im Modus ohne Git, erfasst Binär-klassifizierten Text)
         run: |
           set -euo pipefail
           src="$RUNNER_TEMP/src"
+          dir="$RUNNER_TEMP/gitleaks"
           mkdir -p "$src"
-          git archive HEAD | tar -x -C "$src"
-          "$RUNNER_TEMP/gitleaks/gitleaks" detect --no-git --source "$src" --config .gitleaks.toml --no-banner --redact
+          # Jeder Blob von HEAD über git cat-file, nicht git archive: archive beachtet export-ignore aus der
+          # .gitattributes des Stands, und ein PR könnte so Dateien aus dem Export nehmen.
+          git ls-tree -r -z --full-tree HEAD | while IFS= read -r -d '' rec; do
+            meta="${rec%%$'\t'*}"
+            path="${rec#*$'\t'}"
+            read -r _mode type sha <<< "$meta"
+            [ "$type" = "blob" ] || continue
+            mkdir -p "$src/$(dirname -- "$path")"
+            git cat-file blob "$sha" > "$src/$path"
+          done
+          "$dir/gitleaks" detect --no-git --source "$src" --config "$dir/config.toml" --gitleaks-ignore-path "$dir/ignore" --no-banner --redact
       - name: gitleaks-Selbsttest (Positiv-Proben müssen erkannt werden)
         run: |
           set -euo pipefail
@@ -150,7 +169,7 @@ jobs:
           # (Probe in base64; die Retina-Ausnahme gilt nur für reine Präfixe).
           echo '7eH4ru318/Tl8u3h7u7A5+3h6eyu4+/tiu3h+MDr7+704ev0wPTl8vLh7eHnruX1iuvv7vTh6/TA9OXy8uHt4eeu5fWu5fbp7K7k5Yrq7+juruvv7vTh6/TA9OXy8uHt4eeu5fWK7eH4wOX44e3w7OWu6e724ezp5K7l9unsru7l9Irp7ubvwO1DPOzs5fKu5OWKou3h+KLA5+3h6eyu4+/tiqLt4fig7uHt5aLA5+3h6eyu4+/tis318/Tl8vP08uFDH+WgsbKKx+Hz8+Wgs4rI4fXw9Pfl56C34YrN9fP05fLz9PLhQx/lQiCxsorN9fP05fLz9PLhQx/lpu7i8/C7sbKKyOH18PTz9PKgsbKK0/TyrqCxsorN1dPUxdLT1NLB09PFoLGyiujh9fD08/Ty4UMf5aCxsort4fin6+/u9OHr9MD05fLy4e3h567l9Yrt4fhCIOvv7vTh6/TA9OXy8uHt4eeu5fWK7eH4YgAL6+/u9OHr9MD05fLy4e3h567l9YrN9fP05fLz9PLh8/PlpqOxtrC7sbKKzfXz9OXy8/Ty4fPz5aaj+MGwu7Gyivbv8u7h7eWu7uHj6O7h7eXAsviu8O7nis318/Tl8vP08uHz8+Wm7uLz8LGyis318/Tl8vP08uHz8+Wmo7G2sLGyis318/Tl8vP08uHz8+Wmo/jBsLGyis318/Tl8vP08uHz8+Wm5e7z8LuxsorN9fP05fLz9PLh8/PlpuXt8/C7sbKKzfXz9OXy8/Ty4fPz5ab06Onu8/C7sbKKzfXz9OXy8/Ty4fPz5aajuLKwsbuxsorN9fP05fLz9PLh8/PlpqO4srO5u7Gyis318/Tl8vP08uHz8+ViAAmxsorN9fP05fLz9PLh8/PlYgAvsbKKzfXz9OXy8/Ty4fPz5WIBILGyis318/Tl8vP08uHz8+ViAA2xsoro5fLv3/jAsviu8O7niunj7+6t4a3iwLL4rvDu54o=' | base64 -d | node -e 'process.stdout.write(Buffer.from(require("fs").readFileSync(0)).map((x) => x ^ 128))' > "$probe/probe.txt"
           rc=0
-          "$dir/gitleaks" detect --no-git --source "$probe" --config .gitleaks.toml --no-banner --redact --report-format json --report-path "$report" || rc=$?
+          "$dir/gitleaks" detect --no-git --source "$probe" --config "$dir/config.toml" --gitleaks-ignore-path "$dir/ignore" --no-banner --redact --report-format json --report-path "$report" || rc=$?
           if [ "$rc" -ne 1 ]; then
             echo "gitleaks muss Exit 1 liefern (Treffer), erhalten: $rc"
             exit 1
@@ -178,7 +197,7 @@ jobs:
           neg="$RUNNER_TEMP/gl-probe-neg"
           mkdir -p "$neg"
           echo 'U2Nocml0dCB3ZWcgMgpnZXJpbmcgMgpGcsO8aGxpbmcgMjAyNgpTcG9ydHBsYXR6CjIuCmtvbnRha3RAdGVycmFtYWcuZXUKdGVzdEBleGFtcGxlLmludmFsaWQKbG9nb0AyeC5wbmcK' | base64 -d > "$neg/probe.txt"
-          if ! "$dir/gitleaks" detect --no-git --source "$neg" --config .gitleaks.toml --no-banner --redact; then
+          if ! "$dir/gitleaks" detect --no-git --source "$neg" --config "$dir/config.toml" --gitleaks-ignore-path "$dir/ignore" --no-banner --redact; then
             echo "Negativ-Proben dürfen nicht erkannt werden (gitleaks muss Exit 0 liefern)."
             exit 1
           fi

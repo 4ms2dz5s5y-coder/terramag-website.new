@@ -113,6 +113,10 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 
 **Nie per Label aufhebbar** sind außerdem: `npm-shrinkwrap.json` im Stand HEAD (`SHRINKWRAP_FORBIDDEN`; npm ci liest sie vor `package-lock.json`), Paketeinträge in `package-lock.json` mit einer anderen Quelle als `https://registry.npmjs.org/` oder mit `link: true` (`LOCKFILE_SOURCE_FORBIDDEN`) und Gitlinks (Modus `160000`, `GITLINK_FORBIDDEN`).
 
+**Undurchsichtige Kodierung.** Neue Base64-Läufe ab 120 Zeichen in Textdateien, auch über mehrere Zeilen umbrochen, die dekodiert keinen lesbaren Text ergeben (etwa verschlüsselt oder komprimiert), meldet der Wächter als `OPAQUE_ENCODING_ADDED`. Der PII-Scan kann solche Inhalte nicht lesen. Der Product Owner dekodiert und liest sie, dann setzt er das Label `policy-exception`. Läufe, die schon im gemeinsamen Vorfahren standen, zählen nicht.
+
+**gitleaks.** In Pull Requests gelten die Regeln aus `.gitleaks.toml` der Basis; `.gitleaksignore` gilt nie. Der Export des Arbeitsbaums liest jeden Blob von HEAD direkt (nicht `git archive`, das `export-ignore` beachtet).
+
 **Git-LFS-Zeiger.** Ein hinzugefügter Blob, der mit dem Kopf `version https://git-lfs.github.com/spec/v1` beginnt, meldet der Wächter als `LFS_POINTER_ADDED`. Das Label `policy-exception` hebt es auf; es setzt nur der Product Owner.
 
 **Automatisches Mergen.** Ein Pull Request mit geschützten Dateien darf nicht automatisch gemergt werden. Ist Auto-Merge aktiv (`PR_AUTO_MERGE`), meldet der Wächter `AUTO_MERGE_ON_GUARDED`: der Product Owner muss geschützte Pull Requests nach dem Lesen manuell mergen. Dieser Verstoß lässt sich durch kein Label aufheben.

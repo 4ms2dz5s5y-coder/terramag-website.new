@@ -71,6 +71,10 @@ export const CODES = {
 
 /** Öffnender Codezaun nach CommonMark: bis 3 Leerzeichen Einzug, mindestens 3 Backticks oder Tilden, Info-Text. */
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+/** Beginn eines HTML-Blocks (CommonMark Typ 1, 6, 7): ein Tag am Zeilenanfang, bis 3 Leerzeichen Einzug. */
+const HTML_START_RE = /^ {0,3}<\/?([A-Za-z][A-Za-z0-9-]*)(?=[\s/>]|$)/;
+/** HTML-Blöcke vom Typ 1 enden erst mit dem schließenden Tag, nicht mit einer Leerzeile. */
+const HTML_RAW_TAGS = new Set(['script', 'pre', 'style', 'textarea']);
 /** Schließender Codezaun: gleiches Zeichen, mindestens so lang wie der öffnende, danach nur Leerraum. */
 const CLOSE_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
@@ -109,7 +113,15 @@ export function splitBody(body) {
   const outside = [];
   const comment = { open: false };
   let fence = null;
+  // Offener HTML-Block: null, 'blank' (endet mit Leerzeile) oder der Name eines Typ-1-Tags (endet mit </tag>).
+  // Sein Inhalt zeigt GitHub als HTML, nicht als Markdown: Zeilen darin zählen nicht, Zäune darin sind keine.
+  let html = null;
   for (const line of lines) {
+    if (html !== null) {
+      if (html === 'blank' ? line.trim() === '' : line.toLowerCase().includes(`</${html}>`))
+        html = null;
+      continue;
+    }
     if (fence !== null) {
       const c = CLOSE_RE.exec(line);
       if (c && c[1][0] === fence.char && c[1].length >= fence.len) {
@@ -125,9 +137,20 @@ export function splitBody(body) {
     // Eine Zeile, die ein Kommentar berührt, zählt gar nicht (fail closed): Nach "-->" folgt in der Darstellung
     // roher HTML-Text, kein Häkchen und kein Zaun.
     if (wasOpen || visible !== line) continue;
+    const tag = HTML_START_RE.exec(line);
+    if (tag) {
+      const name = tag[1].toLowerCase();
+      const raw = HTML_RAW_TAGS.has(name) && !line.startsWith('</', line.indexOf('<'));
+      // Typ 1 kann in derselben Zeile enden; sonst bleibt der Block offen.
+      if (raw && !line.toLowerCase().includes(`</${name}>`)) html = name;
+      else if (!raw) html = 'blank';
+      continue;
+    }
     const m = FENCE_RE.exec(line);
     if (m && !(m[1][0] === '`' && m[2].includes('`'))) {
-      const record = m[1] === '```' && m[2].trim() === 'review-record';
+      // Nur ASCII-Leerraum zählt als Rand des Info-Texts (wie CommonMark), kein NBSP.
+      const info = m[2].replace(/^[ \t]+|[ \t]+$/g, '');
+      const record = m[1] === '```' && info === 'review-record';
       fence = { char: m[1][0], len: m[1].length, record, buf: [] };
     } else {
       outside.push(line);
