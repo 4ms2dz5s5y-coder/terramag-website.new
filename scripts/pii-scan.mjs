@@ -304,6 +304,9 @@ export function base64Runs(text) {
   return runs;
 }
 
+/** Formatköpfe in Base64-Schreibweise: gzip, PDF, PNG, JPEG, zip. */
+const B64_MAGIC = ['H4sI', 'JVBERi0', 'iVBORw0KGgo', '/9j/', 'UEsDB'];
+
 /** Köpfe der Formate, die der Scan erkennt (entpackt, roh liest oder als nicht lesbar meldet). */
 const KNOWN_MAGIC = ['1f8b', '255044462d', '89504e470d0a1a0a', 'ffd8ff'];
 const hasKnownMagic = (buf) =>
@@ -326,15 +329,22 @@ export function base64Payloads(text, budget, depth = 0) {
     // Derselbe Lauf zählt nur einmal, außer er kommt flacher vor als beim ersten Mal (dort reicht die Tiefe weiter).
     if (budget.seen.has(run0) && budget.seen.get(run0) <= depth) continue;
     budget.seen.set(run0, depth);
-    // Das Budget zählt je Lauf einmal die Länge der Nutzlast, nicht jede Verschiebung und jedes Alphabet einzeln.
+    // Das Budget zählt je Lauf einmal die Länge der Nutzlast, aber nur für Läufe, die Text oder Binärdaten zum
+    // Weiterlesen liefern (Bezeichner, Pfade und kurze Hashes kosten nichts). Das Dekodieren selbst bleibt linear.
     const size = Math.ceil((run0.length * 3) / 4);
-    if (budget.used + size > MAX_DECODED_BYTES) {
-      out.overflow = true;
-      return out;
-    }
-    budget.used += size;
+    const charge = () => {
+      if (budget.used + size > MAX_DECODED_BYTES) {
+        out.overflow = true;
+        return false;
+      }
+      budget.used += size;
+      return true;
+    };
     let found = false;
     let binary = null;
+    // Bekannte Formatköpfe in Base64 auch nach einem Vorspann im Lauf (etwa "xxxxH4sI…" für gzip).
+    const at = B64_MAGIC.map((m) => run0.indexOf(m)).filter((k) => k > 3 && k < 64);
+    if (at.length > 0) binary = Buffer.from(run0.slice(Math.min(...at)), 'base64');
     for (const shift of BASE64_SHIFTS) {
       const run = run0.slice(shift);
       for (const enc of ['base64', 'base64url']) {
@@ -343,6 +353,7 @@ export function base64Payloads(text, budget, depth = 0) {
         // Müllbytes können zufällig gültiges UTF-16 ergeben, daher reicht dieses allein nicht.
         for (const t of [lossyText(buf), decodedText(buf)]) {
           if (t !== null) {
+            if (!found && !charge()) return out;
             out.texts.push(t);
             found = true;
           }
@@ -351,9 +362,12 @@ export function base64Payloads(text, budget, depth = 0) {
       }
     }
     if (found) continue;
-    if (binary !== null) out.binaries.push(binary);
-    else if (run0.length >= MIN_BINARY_RUN) {
-      out.binaries.push(Buffer.from(run0, /[-_]/.test(run0) ? 'base64url' : 'base64'));
+    if (binary === null && run0.length >= MIN_BINARY_RUN) {
+      binary = Buffer.from(run0, /[-_]/.test(run0) ? 'base64url' : 'base64');
+    }
+    if (binary !== null) {
+      if (!charge()) return out;
+      out.binaries.push(binary);
     }
   }
   return out;
@@ -460,15 +474,14 @@ export function expandBinary(buf, budget) {
       if (++count > MAX_PDF_STREAMS) return { parts, unreadable: 'pdf-streams' };
       while (o + 1 < objs.length && objs[o + 1] < m.index) o += 1;
       const dict = text.slice(o === -1 ? pdfAt : objs[o], m.index);
+      // Ohne Filter (roher Inhalt) oder mit einem bekannten Bildfilter wird der Strom mit dem Blob roh gelesen und
+      // nicht entpackt (kostet kein Budget). Jeder andere Filter (Flate, abgekürzt, indirekt, unbekannt), der sich
+      // nicht entpacken lässt, ist nicht lesbar (fail closed).
+      if (!dict.includes('/Filter') || PDF_RAW_FILTER_RE.test(dict)) continue;
       const out = inflateBounded(inflateSync, buf.subarray(start, end), budget);
       if (typeof out !== 'string') parts.push(out);
       else if (out === 'budget') return { parts, unreadable: 'pdf-budget' };
-      // Ohne Filter (roher Inhalt) oder mit einem bekannten Bildfilter wird der Strom mit dem Blob roh gelesen.
-      // Jeder andere Filter (Flate, abgekürzt, indirekt, unbekannt), der sich nicht entpacken lässt, ist nicht
-      // lesbar (fail closed).
-      else if (dict.includes('/Filter') && !PDF_RAW_FILTER_RE.test(dict)) {
-        return { parts, unreadable: 'pdf-stream' };
-      }
+      else return { parts, unreadable: 'pdf-stream' };
     }
     return { parts, unreadable: null };
   }

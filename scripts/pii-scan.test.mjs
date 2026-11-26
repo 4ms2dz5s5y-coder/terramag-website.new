@@ -1153,9 +1153,13 @@ const itxt = (text, compressed = true) =>
 const pdf = (...streams) =>
   Buffer.concat([
     Buffer.from('%PDF-1.7\n', 'latin1'),
-    ...streams.flatMap((st) => [
-      Buffer.from('1 0 obj\n<<>>\nstream\n', 'latin1'),
-      st,
+    // Ein Buffer ist ein Flate-Strom; { raw } ein Strom ohne Filter.
+    ...streams.flatMap((st, k) => [
+      Buffer.from(
+        `${k + 1} 0 obj\n${st.raw ? '<<>>' : '<< /Filter /FlateDecode >>'}\nstream\n`,
+        'latin1',
+      ),
+      st.raw ?? st,
       Buffer.from('\nendstream\nendobj\n', 'latin1'),
     ]),
   ]);
@@ -1209,7 +1213,7 @@ test('expandBinary: defektes zTXt ist nicht lesbar', () => {
 });
 
 test('scanBlob: PDF mit Flate-Datenstrom wird entpackt, auch als data-URI in Text (L2-13)', () => {
-  const doc = pdf(deflateSync(`BT (${MAIL}) Tj ET`), Buffer.from('roh-ohne-flate'));
+  const doc = pdf(deflateSync(`BT (${MAIL}) Tj ET`), { raw: Buffer.from('roh-ohne-flate') });
   assert.ok(hasMail(scanBlob(doc)));
   const json = Buffer.from(
     JSON.stringify({ file: `data:application/pdf;base64,${doc.toString('base64')}` }),
@@ -1555,4 +1559,32 @@ test('base64Payloads: derselbe Lauf wird flacher erneut gelesen, tiefer nicht (L
   assert.equal(base64Payloads(run, budget, 3).texts.length > 0, true);
   assert.equal(base64Payloads(run, budget, 1).texts.length > 0, true);
   assert.equal(base64Payloads(run, budget, 2).texts.length, 0);
+});
+
+// ---------- Runde 7: Budget nur für ergiebige Läufe, rohe PDF-Ströme, Formatkopf nach Vorspann ----------
+
+test('base64Payloads: Bezeichner und Pfade ohne Ergebnis kosten kein Budget (L1-23)', () => {
+  const budget = { used: 0 };
+  const p = base64Payloads(
+    '/usr/share/doc/libexample/copyright abcdefghijklmnopqrstuvwxyz0123',
+    budget,
+  );
+  assert.equal(budget.used, 0);
+  assert.deepEqual(p.binaries, []);
+});
+
+test('expandBinary: Ströme ohne Filter oder mit Bildfilter werden nicht entpackt und kosten kein Budget (L1-24)', () => {
+  const budget = { used: 0 };
+  const img = pdfObj(Buffer.alloc(300 * 1024, 0xab), '<< /Filter /DCTDecode >>');
+  const raw = pdfObj(Buffer.alloc(300 * 1024, 0x20), '<< /Length 1 >>');
+  for (let i = 0; i < 5; i++)
+    assert.equal(expandBinary(Buffer.concat([img, raw]), budget).unreadable, null);
+  assert.equal(budget.used, 0);
+});
+
+test('scanBlob: Formatkopf nach Vorspann von 4 bis 60 Zeichen im Base64-Lauf wird gelesen (L1-18)', () => {
+  const gz = gzipSync(`Kontakt ${MAIL}`).toString('base64');
+  for (const pre of ['abcd', 'abcdefgh', 'x'.repeat(40)]) {
+    assert.ok(hasMail(scanBlob(Buffer.from(` ${pre}${gz} `))), pre);
+  }
 });
