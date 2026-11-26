@@ -73,6 +73,12 @@ export const CODES = {
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 /** Beginn eines HTML-Blocks (CommonMark Typ 1, 6, 7): ein Tag am Zeilenanfang, bis 3 Leerzeichen Einzug. */
 const HTML_START_RE = /^ {0,3}<\/?([A-Za-z][A-Za-z0-9-]*)(?=[\s/>]|$)/;
+/** HTML-Blöcke vom Typ 3 bis 5 (CommonMark): Beginn und Endmarke. */
+const HTML_SPECIAL = [
+  [/^ {0,3}<\?/, '?>'],
+  [/^ {0,3}<!\[CDATA\[/, ']]>'],
+  [/^ {0,3}<![A-Za-z]/, '>'],
+];
 /** HTML-Blöcke vom Typ 1 enden erst mit dem schließenden Tag, nicht mit einer Leerzeile. */
 const HTML_RAW_TAGS = new Set(['script', 'pre', 'style', 'textarea']);
 /** Schließender Codezaun: gleiches Zeichen, mindestens so lang wie der öffnende, danach nur Leerraum. */
@@ -113,13 +119,13 @@ export function splitBody(body) {
   const outside = [];
   const comment = { open: false };
   let fence = null;
-  // Offener HTML-Block: null, 'blank' (endet mit Leerzeile) oder der Name eines Typ-1-Tags (endet mit </tag>).
+  // Offener HTML-Block: null, 'blank' (endet mit einer Zeile nur aus Leerzeichen und Tabs) oder die Endmarke
+  // ("</pre>", "?>", "]]>", ">"), bei Typ 1 ohne Beachtung der Groß-/Kleinschreibung.
   // Sein Inhalt zeigt GitHub als HTML, nicht als Markdown: Zeilen darin zählen nicht, Zäune darin sind keine.
   let html = null;
   for (const line of lines) {
     if (html !== null) {
-      if (html === 'blank' ? line.trim() === '' : line.toLowerCase().includes(`</${html}>`))
-        html = null;
+      if (html === 'blank' ? /^[ \t]*$/.test(line) : line.toLowerCase().includes(html)) html = null;
       continue;
     }
     if (fence !== null) {
@@ -137,12 +143,19 @@ export function splitBody(body) {
     // Eine Zeile, die ein Kommentar berührt, zählt gar nicht (fail closed): Nach "-->" folgt in der Darstellung
     // roher HTML-Text, kein Häkchen und kein Zaun.
     if (wasOpen || visible !== line) continue;
+    // Typ 3 bis 5: Verarbeitungsanweisung, Deklaration, CDATA; sie enden mit ihrer Endmarke, auch in derselben Zeile.
+    const special = HTML_SPECIAL.find(([re]) => re.test(line));
+    if (special) {
+      const end = special[1];
+      if (!line.slice(line.indexOf('<') + 2).includes(end)) html = end;
+      continue;
+    }
     const tag = HTML_START_RE.exec(line);
     if (tag) {
       const name = tag[1].toLowerCase();
       const raw = HTML_RAW_TAGS.has(name) && !line.startsWith('</', line.indexOf('<'));
       // Typ 1 kann in derselben Zeile enden; sonst bleibt der Block offen.
-      if (raw && !line.toLowerCase().includes(`</${name}>`)) html = name;
+      if (raw && !line.toLowerCase().includes(`</${name}>`)) html = `</${name}>`;
       else if (!raw) html = 'blank';
       continue;
     }

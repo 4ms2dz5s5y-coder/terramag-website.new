@@ -852,3 +852,27 @@ test('splitBody: NBSP am Info-Text macht keinen Protokoll-Zaun; ASCII-Leerraum s
   assert.equal(splitBody('```review-record\u00a0\n{}\n```').blocks.length, 0);
   assert.equal(splitBody('``` \treview-record \t\n{}\n```').blocks.length, 1);
 });
+
+test('splitBody: HTML-Block endet nur mit einer Zeile aus Leerzeichen und Tabs, nicht mit NBSP', () => {
+  assert.deepEqual(splitBody('<details>\n \n```review-record\n{}\n```\n\nsichtbar'), {
+    blocks: [],
+    outside: ['sichtbar'],
+  });
+  assert.deepEqual(splitBody('<details>\n \t\nsichtbar').outside, ['sichtbar']);
+});
+
+test('splitBody: HTML-Blöcke Typ 3 bis 5 enden mit ihrer Endmarke', () => {
+  assert.deepEqual(splitBody('<?\n```review-record\n{}\n```\n?>\nsichtbar'), {
+    blocks: [],
+    outside: ['sichtbar'],
+  });
+  assert.deepEqual(splitBody('<![CDATA[\nx\n]]>\nsichtbar').outside, ['sichtbar']);
+  assert.deepEqual(splitBody('<!DOCTYPE x\ny>\nsichtbar').outside, ['sichtbar']);
+  assert.deepEqual(splitBody('<?x ?>\nsichtbar').outside, ['sichtbar']);
+  assert.deepEqual(splitBody('<pre>\na\n</PRE>\nsichtbar').outside, ['sichtbar']);
+});
+
+test('Protokoll in einem Typ-3-Block macht die Beschreibung ungültig', () => {
+  const v = check(`${okBody()}\n<?\n${rec({ lane: 'L1' })}\n?>`);
+  assert.ok(hasCode(v, CODES.malformed));
+});

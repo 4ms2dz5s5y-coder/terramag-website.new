@@ -127,6 +127,8 @@ jobs:
             cp .gitleaks.toml "$dir/config.toml"
           fi
           : > "$dir/ignore"
+          # gitleaks liest .gitleaksignore aus dem Stand trotz --gitleaks-ignore-path: jede Kopie löschen.
+          git ls-files -z -- '.gitleaksignore' '**/.gitleaksignore' | xargs -0 -r rm -f --
           curl -sSfL --proto '=https' --tlsv1.2 "$GITLEAKS_URL" -o "$dir/gitleaks.tar.gz"
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $dir/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf "$dir/gitleaks.tar.gz" -C "$dir" gitleaks
@@ -146,6 +148,7 @@ jobs:
             path="${rec#*$'\t'}"
             read -r _mode type sha <<< "$meta"
             [ "$type" = "blob" ] || continue
+            case "/$path" in */.gitleaksignore) continue ;; esac
             mkdir -p "$src/$(dirname -- "$path")"
             git cat-file blob "$sha" > "$src/$path"
           done

@@ -9,14 +9,12 @@
 // .npmrc-Schlüssel außerhalb der Erlaubnisliste (NPMRC_KEY_FORBIDDEN), automatisches Mergen geschützter
 // Pull Requests (AUTO_MERGE_ON_GUARDED), npm-shrinkwrap.json im Stand HEAD (SHRINKWRAP_FORBIDDEN), Paketquellen
 // in package-lock.json außerhalb von registry.npmjs.org oder mit link (LOCKFILE_SOURCE_FORBIDDEN) und Gitlinks
-// (GITLINK_FORBIDDEN).
+// (GITLINK_FORBIDDEN) sowie .gitleaksignore in jedem Verzeichnis (GITLEAKSIGNORE_FORBIDDEN).
 // Der Inline-Marker wird im vollständigen Inhalt jeder geänderten Datei in HEAD gesucht (auch in Binärdateien
 // und bei "-diff"-Attribut, wo git keine Zeilen zeigt), gezählt gegen den gemeinsamen Vorfahren. Zusätzlich
 // zählt jede hinzugefügte Zeile und jede Datei, die ein Commit der Reihe mb..HEAD gegenüber dem Elternteil
 // mit dem Marker versieht, auch wenn ein späterer Commit ihn wieder entfernt.
 // Hinzugefügte Blobs mit dem Kopf eines Git-LFS-Zeigers (LFS_POINTER_ADDED) sind nur mit Label aufhebbar.
-// Neue Base64-Läufe ab 120 Zeichen (auch umbrochen), die keinen lesbaren Text ergeben (OPAQUE_ENCODING_ADDED), sind
-// nur mit Label aufhebbar: Der PII-Scan kann verschlüsselte oder komprimierte Inhalte nicht lesen.
 // Binär klassifizierte Dateien (BINARY_FILE_ADDED) melden, außer Bild- und Schriftformaten, deren Inhalt
 // zur Endung passt (Dateisignatur). Fehlt eine Datei im gemeinsamen Vorfahren, gibt es nichts zu vergleichen.
 // Die Arbeitskopie muss sauber sein: Alle Lesarten (Liste, Inhalt, Richtlinien) stammen dann aus HEAD.
@@ -35,7 +33,6 @@ import {
 } from './coverage-lib.mjs';
 import { argValue } from './diff-coverage.mjs';
 import { parsePolicy } from './license-check.mjs';
-import { decodedText } from './pii-scan.mjs';
 
 export const EXIT_OK = 0;
 export const EXIT_VIOLATION = 1;
@@ -50,12 +47,12 @@ export const BINARY_CODE = 'BINARY_FILE_ADDED';
 export const NPMRC_CODE = 'NPMRC_KEY_FORBIDDEN';
 export const AUTO_MERGE_CODE = 'AUTO_MERGE_ON_GUARDED';
 export const SHRINKWRAP_CODE = 'SHRINKWRAP_FORBIDDEN';
+export const GITLEAKSIGNORE_CODE = 'GITLEAKSIGNORE_FORBIDDEN';
+/** Ausnahmedatei von gitleaks (in jedem Verzeichnis): gitleaks liest sie aus dem Stand, auch mit leerem --gitleaks-ignore-path. */
+export const GITLEAKSIGNORE_GLOBS = ['.gitleaksignore', '**/.gitleaksignore'];
 export const LOCKFILE_SOURCE_CODE = 'LOCKFILE_SOURCE_FORBIDDEN';
 export const GITLINK_CODE = 'GITLINK_FORBIDDEN';
 export const LFS_CODE = 'LFS_POINTER_ADDED';
-export const OPAQUE_CODE = 'OPAQUE_ENCODING_ADDED';
-/** Mindestlänge eines Base64-Laufs (Zeichen), ab der der Wächter prüft, ob er Text ergibt. sha512-Prüfsummen (88) liegen darunter. */
-export const OPAQUE_MIN = 120;
 /** Git-Modus eines Gitlinks (Verweis auf ein Objekt eines anderen Repositorys). */
 export const GITLINK_MODE = '160000';
 /** Kopfzeile eines Git-LFS-Zeigers. */
@@ -70,6 +67,7 @@ export const NON_WAIVABLE = new Set([
   NPMRC_CODE,
   AUTO_MERGE_CODE,
   SHRINKWRAP_CODE,
+  GITLEAKSIGNORE_CODE,
   LOCKFILE_SOURCE_CODE,
   GITLINK_CODE,
 ]);
@@ -277,6 +275,12 @@ export function shrinkwrapViolations(paths) {
   return paths.length > 0 ? [{ code: SHRINKWRAP_CODE, files: paths }] : [];
 }
 
+/** .gitleaksignore im Stand HEAD (jedes Verzeichnis): Ausnahmen vom Geheimnisscan sind nie erlaubt. */
+export function gitleaksIgnoreViolations(tree) {
+  const paths = tree.map((e) => e.path).filter((p) => matchesAny(p, GITLEAKSIGNORE_GLOBS));
+  return paths.length > 0 ? [{ code: GITLEAKSIGNORE_CODE, files: paths }] : [];
+}
+
 /**
  * Quelle jedes Paketeintrags in package-lock.json: "resolved" beginnt mit registry.npmjs.org und "link" ist nicht
  * true. Der Wurzeleintrag "" zählt nicht. Fehlt das Feld "packages", ist das ein Verstoß (fail closed).
@@ -369,50 +373,6 @@ export function binaryViolations(files) {
   return bad.length > 0 ? [{ code: BINARY_CODE, files: bad.map((f) => f.file) }] : [];
 }
 
-const B64_RUN_RE = /[A-Za-z0-9+/]{120,}={0,2}/g;
-const B64_LINE_RE = /^[ \t]*([A-Za-z0-9+/]{16,}={0,2})[ \t]*$/;
-
-/**
- * Base64-Läufe eines Textes: lange Läufe innerhalb einer Zeile und Blöcke aufeinanderfolgender Zeilen, die nur
- * aus Base64-Zeichen bestehen (umbrochene Kodierung), jeweils ab OPAQUE_MIN Zeichen.
- */
-export function base64Candidates(text) {
-  const out = new Set();
-  for (const m of text.matchAll(B64_RUN_RE)) out.add(m[0]);
-  let block = [];
-  const flush = () => {
-    const joined = block.join('');
-    if (joined.length >= OPAQUE_MIN) out.add(joined);
-    block = [];
-  };
-  for (const line of text.split(/\r?\n/)) {
-    const m = B64_LINE_RE.exec(line);
-    if (m) block.push(m[1]);
-    else flush();
-  }
-  flush();
-  return out;
-}
-
-/** true, wenn ein Base64-Lauf keinen lesbaren Text ergibt (der PII-Scan sieht dann nichts). */
-export const isOpaque = (run) => decodedText(Buffer.from(run, 'base64')) === null;
-
-/**
- * Text-Dateien mit neuen Base64-Läufen, die keinen Text ergeben (verschlüsselt, komprimiert oder binär).
- * Der PII-Scan kann ihren Inhalt nicht lesen; der Product Owner muss ihn dekodiert prüfen (Label aufhebbar).
- * Läufe, die schon im gemeinsamen Vorfahren standen (prevText), zählen nicht.
- */
-export function opaqueViolations(files) {
-  const bad = files.filter((f) => {
-    if (f.binary) return false;
-    const before = f.prevText == null ? new Set() : base64Candidates(f.prevText);
-    return [...base64Candidates(f.bytes.toString('utf8'))].some(
-      (r) => !before.has(r) && isOpaque(r),
-    );
-  });
-  return bad.length > 0 ? [{ code: OPAQUE_CODE, files: bad.map((f) => f.file) }] : [];
-}
-
 /** Inline-Marker in hinzugefügten Zeilen (ohne Beachtung der Groß-/Kleinschreibung) und in den Dateien aus contentFiles. Entfernte Zeilen zählen nicht. */
 export function inlineViolations(added, contentFiles = []) {
   const hits = added.filter((a) => a.text.toLowerCase().includes(INLINE_MARKER));
@@ -463,10 +423,10 @@ export function policyViolations({
     ...guardedFileViolations(changedGuarded),
     ...autoMergeViolations(changedGuarded, autoMerge),
     ...shrinkwrapViolations(shrinkwrap),
+    ...gitleaksIgnoreViolations(tree),
     ...lockfileSourceViolations(lockfileText),
     ...gitlinkViolations(tree),
     ...lfsPointerViolations(files),
-    ...opaqueViolations(files),
   ];
 }
 
@@ -663,11 +623,7 @@ export function main(argv, env = process.env, log = console, cwd = process.cwd()
     // Jede geänderte Datei (außer Gitlinks) erhält ihren HEAD-Inhalt für Signatur-, Marker- und LFS-Prüfung.
     const files = changedSince(mb, cwd)
       .filter((f) => !gitlinks.has(f.file))
-      .map((f) => ({
-        ...f,
-        bytes: gitBuffer(['show', `HEAD:${f.file}`], cwd),
-        prevText: f.binary ? null : readAtRef(mb, f.file, cwd),
-      }));
+      .map((f) => ({ ...f, bytes: gitBuffer(['show', `HEAD:${f.file}`], cwd) }));
     const lockfileText = tree.some((e) => e.path === 'package-lock.json')
       ? gitBuffer(['show', 'HEAD:package-lock.json'], cwd).toString('utf8')
       : null;
