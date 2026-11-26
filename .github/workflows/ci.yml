@@ -185,6 +185,18 @@ jobs:
           echo "Negativ-Selbsttest bestanden: 0 Treffer"
       - name: Bekannte Sicherheitslücken im gesamten Abhängigkeitsbaum (ab high)
         run: npm audit --audit-level=high
+      - name: osv-scanner (bekannte Sicherheitslücken laut OSV-Datenbank, package-lock.json)
+        env:
+          OSV_URL: https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/osv"
+          mkdir -p "$dir"
+          curl -sSfL --proto '=https' --tlsv1.2 "$OSV_URL" -o "$dir/osv-scanner"
+          echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $dir/osv-scanner" | sha256sum -c -
+          chmod +x "$dir/osv-scanner"
+          # Ausnahmen nur in osv-scanner.toml (geschützter Pfad), jede mit Ablaufdatum und Begründung.
+          "$dir/osv-scanner" scan source --config osv-scanner.toml --lockfile package-lock.json
       - name: Herkunft der Pakete (npm-Signaturen)
         run: npm audit signatures
       - name: Lizenzprüfung
@@ -215,29 +227,25 @@ jobs:
             [ -n "$listed" ]
           }
           have=0
-          missing=0
           for f in policy-guard.mjs pii-scan.mjs; do
-            if in_base "$f"; then have=$((have + 1)); else missing=$((missing + 1)); fi
+            if in_base "$f"; then have=$((have + 1)); fi
           done
-          if [ "$have" -eq 2 ]; then
-            git archive "origin/$BASE_REF" scripts | tar -x -C "$base"
-            echo "PRUEFSKRIPTE=$base/scripts" >> "$GITHUB_ENV"
-          elif [ "$missing" -eq 2 ] && [ "$BASE_REF" = "main" ]; then
-            # P-CI-04 entfernt diese Ausweichlösung, sobald main die Prüfskripte enthält.
-            echo "::warning::Bootstrap: Die Basis main enthält policy-guard.mjs und pii-scan.mjs noch nicht; verwendet werden die Kopien aus diesem PR."
-            echo "PRUEFSKRIPTE=$GITHUB_WORKSPACE/scripts" >> "$GITHUB_ENV"
-          else
+          # Keine Ausweichlösung mehr (P-CI-04): Fehlt ein Prüfskript in der Basis, bricht die CI ab.
+          if [ "$have" -ne 2 ]; then
             echo "::error::Die Basis origin/$BASE_REF enthält nicht beide Prüfskripte (policy-guard.mjs, pii-scan.mjs); Abbruch."
             exit 1
           fi
+          git archive "origin/$BASE_REF" scripts | tar -x -C "$base"
+          echo "PRUEFSKRIPTE=$base/scripts" >> "$GITHUB_ENV"
       - name: Richtlinien-Wächter (keine Abschwächung, geschützte Pfade, nur Pull Requests)
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           PR_AUTO_MERGE: ${{ github.event.pull_request.auto_merge != null }}
-        run: node "${PRUEFSKRIPTE:-$GITHUB_WORKSPACE/scripts}/policy-guard.mjs" --base "origin/$BASE_REF"
+        run: node "$PRUEFSKRIPTE/policy-guard.mjs" --base "origin/$BASE_REF"
       - name: PII-Scan der Historie ab HEAD
+        # Bei Pull Requests die Kopie aus der Basis, bei Pushes auf main die Skripte des Stands selbst.
         run: node "${PRUEFSKRIPTE:-$GITHUB_WORKSPACE/scripts}/pii-scan.mjs"
       - name: PII-Scan der Pull-Request-Metadaten (Titel, Beschreibung, Branch-Namen; nur Pull Requests)
         if: github.event_name == 'pull_request'
@@ -246,7 +254,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: node "${PRUEFSKRIPTE:-$GITHUB_WORKSPACE/scripts}/pii-scan.mjs" --pr-meta
+        run: node "$PRUEFSKRIPTE/pii-scan.mjs" --pr-meta
       - name: SBOM erzeugen (CycloneDX)
         run: npm sbom --sbom-format cyclonedx > sbom.cdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -255,11 +263,53 @@ jobs:
           path: sbom.cdx.json
           retention-days: 30
 
+  review-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Prüfprotokolle L1 und L2 (nur Pull Requests; Prüflogik aus der Basis)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          set -euo pipefail
+          command -v jq >/dev/null || { echo "jq fehlt"; exit 1; }
+          if ! git cat-file -e "origin/$BASE_REF^{tree}"; then
+            echo "::error::Der Baum von origin/$BASE_REF ist nicht lesbar; Abbruch."
+            exit 1
+          fi
+          script="$(git ls-tree --name-only "origin/$BASE_REF" -- scripts/review-record-check.mjs)"
+          prompts="$(git ls-tree --name-only "origin/$BASE_REF" -- .review/prompts/L1.md .review/prompts/L2.md | wc -l)"
+          if [ -n "$script" ] && [ "$prompts" -eq 2 ]; then
+            base="$RUNNER_TEMP/review-base"
+            rm -rf "$base"
+            mkdir -p "$base"
+            git archive "origin/$BASE_REF" scripts .review | tar -x -C "$base"
+            node "$base/scripts/review-record-check.mjs" --base "origin/$BASE_REF" --review-dir "$base/.review"
+          elif printf '%s' "$PR_LABELS" | jq -e 'index("policy-exception") != null' >/dev/null; then
+            # Nur der Pull Request, der das Gate einführt: Kopie aus dem PR, und nur mit Label des Product Owners.
+            echo "::warning::Bootstrap: Die Basis enthält das Review-Gate noch nicht; verwendet wird die Kopie aus diesem PR."
+            node scripts/review-record-check.mjs --base "origin/$BASE_REF" --review-dir .review
+          else
+            echo "::error::Die Basis origin/$BASE_REF enthält das Review-Gate nicht, und das Label policy-exception fehlt; Abbruch."
+            exit 1
+          fi
+
   # Einziger Pflicht-Check im Ruleset. Spätere Jobs (typecheck, build, contract, e2e)
   # kommen in "needs" dazu, ohne dass sich der Name des Pflicht-Checks ändert.
   ci:
     if: always()
-    needs: [lint, pin-check, unit, security]
+    needs: [lint, pin-check, unit, security, review-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

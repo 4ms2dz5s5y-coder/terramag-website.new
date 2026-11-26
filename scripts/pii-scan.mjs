@@ -7,7 +7,9 @@
 // Leerzeichen). Gefundene Base64-Läufe (auch in data:-URIs) werden zusätzlich dekodiert, wenn das Ergebnis
 // gültiges UTF-8 oder UTF-16 und überwiegend druckbar ist; je Blob höchstens 1 MB dekodierte Bytes.
 // Die Regeln entsprechen sinngemäß .gitleaks.toml, laufen aber auf dem normalisierten Text.
-// Blobs über 5 MB werden nicht gelesen und melden PII_SCAN_SKIPPED_LARGE (fail closed).
+// Blobs über 5 MB werden nicht gelesen und melden PII_SCAN_SKIPPED_LARGE (fail closed). Ausnahme: Der Blob-SHA steht in
+// pii-large-blobs.json im Stand HEAD (vom Product Owner geprüfte Datei, geschützter Pfad); dann meldet der Scan
+// PII_SCAN_LARGE_ALLOWED als Hinweis. Eine ungültige Liste ist ein Eingabefehler.
 //
 // Geltungsbereich: Die Scanner fangen versehentliche und leicht verschleierte personenbezogene Daten. Absichtliche
 // Kodierungen, die oben nicht genannt sind, liegen außerhalb der automatischen Garantie und werden durch die
@@ -32,6 +34,8 @@ export const MAX_BLOB_BYTES = 5 * 1024 * 1024;
 /** Obergrenze dekodierter Base64-Bytes je Blob (über alle Lesarten zusammen). */
 export const MAX_DECODED_BYTES = 1024 * 1024;
 const GIT_MAX = 512 * 1024 * 1024;
+/** Liste geprüfter großer Blobs (im Stand HEAD). */
+export const LARGE_ALLOWLIST_FILE = 'pii-large-blobs.json';
 
 /**
  * Benannte Entitäten für Leerräume, Wortverbinder, das At-Zeichen und den Zeilenumbruch (Schlüssel klein
@@ -517,8 +521,48 @@ export function scanMetadata(cwd, revs) {
   return { findings, commits: commits.length };
 }
 
+/**
+ * Prüft die Liste geprüfter großer Blobs: { "version": 1, "blobs": [{ "sha": "<40 hex>", "reason": "<Text>" }] }.
+ * Gibt die Menge der SHAs zurück; wirft bei jeder Abweichung (fail closed).
+ */
+export function parseLargeAllowlist(text) {
+  const v = JSON.parse(text);
+  const ok =
+    typeof v === 'object' &&
+    v !== null &&
+    !Array.isArray(v) &&
+    Object.keys(v).length === 2 &&
+    v.version === 1 &&
+    Array.isArray(v.blobs);
+  if (!ok) throw new Error(`${LARGE_ALLOWLIST_FILE}: erwartet { version: 1, blobs: [...] }`);
+  const out = new Set();
+  for (const b of v.blobs) {
+    const entryOk =
+      typeof b === 'object' &&
+      b !== null &&
+      !Array.isArray(b) &&
+      Object.keys(b).length === 2 &&
+      typeof b.sha === 'string' &&
+      /^[0-9a-f]{40}$/.test(b.sha) &&
+      typeof b.reason === 'string' &&
+      b.reason.trim().length >= 3;
+    if (!entryOk)
+      throw new Error(`${LARGE_ALLOWLIST_FILE}: ungültiger Eintrag ${JSON.stringify(b)}`);
+    out.add(b.sha);
+  }
+  return out;
+}
+
+/** Liest die Liste geprüfter großer Blobs aus HEAD (nicht aus der Arbeitskopie). Fehlt sie, ist sie leer. */
+export function loadLargeAllowlist(cwd) {
+  const listed = git(['ls-tree', 'HEAD', '--', LARGE_ALLOWLIST_FILE], cwd).toString('utf8').trim();
+  if (listed === '') return new Set();
+  return parseLargeAllowlist(git(['show', `HEAD:${LARGE_ALLOWLIST_FILE}`], cwd).toString('utf8'));
+}
+
 /** Scannt alle Blobs und Commit-Metadaten, die von revs (Standard: HEAD) erreichbar sind. Gibt Treffer, übergroße Blobs und Zählungen zurück. */
 export function scanRepo(cwd, revs = ['HEAD']) {
+  const allowLarge = loadLargeAllowlist(cwd);
   const paths = objectPaths(git(['rev-list', '--objects', ...revs], cwd).toString('utf8'));
   const ids = [...paths.keys()].map((id) => `${id}\n`).join('');
   const objects = parseBatchCheck(
@@ -538,13 +582,16 @@ export function scanRepo(cwd, revs = ['HEAD']) {
     }
   }
   const skipped = [];
+  const allowed = [];
   for (const o of large) {
-    for (const path of paths.get(o.sha)) skipped.push({ path, size: o.size });
+    const target = allowLarge.has(o.sha) ? allowed : skipped;
+    for (const path of paths.get(o.sha)) target.push({ path, size: o.size, sha: o.sha });
   }
   const meta = scanMetadata(cwd, revs);
   return {
     findings: [...findings, ...meta.findings],
     skipped,
+    allowed,
     scanned: blobs.length,
     commits: meta.commits,
   };
@@ -559,7 +606,12 @@ export function main(log = console, cwd = process.cwd(), revs = ['HEAD']) {
     log.error(`EINGABE_UNGUELTIG: ${err.message}`);
     return EXIT_INPUT;
   }
-  const { findings, skipped, scanned, commits } = result;
+  const { findings, skipped, allowed, scanned, commits } = result;
+  for (const a of allowed) {
+    log.log(
+      `PII_SCAN_LARGE_ALLOWED: ${JSON.stringify(a.path)} (${a.size} Bytes, Blob ${a.sha}, geprüft laut ${LARGE_ALLOWLIST_FILE})`,
+    );
+  }
   for (const s of skipped) {
     log.error(
       `PII_SCAN_SKIPPED_LARGE: ${JSON.stringify(s.path)} (${s.size} Bytes, Grenze ${MAX_BLOB_BYTES} Bytes)`,

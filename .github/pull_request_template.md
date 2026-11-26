@@ -35,14 +35,16 @@ Ja / Nein. Falls ja, welche Dateien:
 
 ## Unabhängige Prüfung
 
-| Prüfung                       | Geprüfter Stand (head SHA) | Befund-Kommentar | Offene P0/P1 |
-| ----------------------------- | -------------------------- | ---------------- | ------------ |
-| L1 Korrektheit                |                            |                  |              |
-| L2 Sicherheit und Architektur |                            |                  |              |
+<!-- Je Prüfung (L1, L2) ein Codeblock mit der Sprachangabe review-record, Schema .review/schema-v1.json
+     (CONTRIBUTING.md, „Review-Gate“). Der Agent trägt die Protokolle der Prüf-Agenten unverändert ein.
+     Nach jedem neuen Push laufen beide Prüfungen erneut. -->
 
-- [ ] Beide Prüfungen beziehen sich auf den **aktuellen** head SHA (nach jedem neuen Push neu prüfen)
-- [ ] Merge nur, wenn beide Tabellenzeilen exakt den aktuellen head SHA nennen (auch nach „Update branch“ oder Rebase)
-- [ ] P2-Befunde entschieden (Befund-ID: annehmen, ablehnen oder verschieben, mit Begründung)
+## Nur Product Owner: Entscheidungen und CI-Änderungen
+
+<!-- Diesen Abschnitt bearbeitet nur der Product Owner, nie der Agent.
+     Je offenem P2 eine Zeile: /disposition L1-1 accept|reject|defer Begründung -->
+
+- [ ] CI-Änderung vom Product Owner geprüft
 
 ## Nur für Releases (`main` → `production`)
 

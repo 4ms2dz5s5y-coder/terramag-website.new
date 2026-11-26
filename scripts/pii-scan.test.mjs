@@ -10,6 +10,7 @@ import {
   EXIT_INPUT,
   EXIT_OK,
   EXIT_VIOLATION,
+  LARGE_ALLOWLIST_FILE,
   MAX_BLOB_BYTES,
   base64Texts,
   cliMain,
@@ -17,6 +18,7 @@ import {
   codePoints,
   utf16Structured,
   isBinary,
+  loadLargeAllowlist,
   lossyText,
   LOSSY_HEAD,
   findHits,
@@ -26,6 +28,7 @@ import {
   normalize,
   objectPaths,
   parseBatchCheck,
+  parseLargeAllowlist,
   parseCatFileBatch,
   parseCommitMeta,
   redact,
@@ -933,4 +936,118 @@ test('Kombinations- und Formatzeichen zählen als Text (Emoji-Folgen, NFD)', () 
     assert.equal(isBinary(buf), false);
     assert.ok(scanBlob(buf).some((h) => h.rule === 'street-address'));
   }
+});
+
+// ---------- Liste großer Blobs (pii-large-blobs.json) ----------
+
+/** Blob-SHA eines Inhalts (wie git hash-object, ohne Schreiben in ein Repository). */
+const blobSha = (data) =>
+  execFileSync('git', ['hash-object', '--stdin'], {
+    cwd: tmpdir(),
+    input: data,
+    encoding: 'utf8',
+  }).trim();
+
+const largeList = (blobs) => JSON.stringify({ version: 1, blobs });
+const GROSS = Buffer.alloc(MAX_BLOB_BYTES + 1, 0x61); // zur Laufzeit erzeugt, nie als Fixture committet
+const GROSS_ENTRY = { sha: blobSha(GROSS), reason: 'Testdatei, vom Product Owner geprüft' };
+
+test('parseLargeAllowlist: gültige Liste liefert die SHAs als Menge', () => {
+  const set = parseLargeAllowlist(largeList([GROSS_ENTRY]));
+  assert.deepEqual([...set], [GROSS_ENTRY.sha]);
+  assert.equal(parseLargeAllowlist(largeList([])).size, 0);
+});
+
+const rejects = (name, text) =>
+  test(`parseLargeAllowlist lehnt ab: ${name}`, () => {
+    assert.throws(() => parseLargeAllowlist(text), /pii-large-blobs\.json/);
+  });
+
+rejects('Zeichenkette auf oberster Ebene', '"text"');
+rejects('Zahl auf oberster Ebene', '5');
+rejects('null', 'null');
+rejects('Array statt Objekt', '[]');
+rejects('zusätzlicher Schlüssel auf oberster Ebene', '{"version":1,"blobs":[],"extra":1}');
+rejects('version 2', '{"version":2,"blobs":[]}');
+rejects('blobs ist kein Array', '{"version":1,"blobs":{}}');
+rejects('Eintrag ist eine Zeichenkette', '{"version":1,"blobs":["x"]}');
+rejects('Eintrag ist null', '{"version":1,"blobs":[null]}');
+rejects('Eintrag ist ein Array', '{"version":1,"blobs":[[]]}');
+rejects('Eintrag mit zusätzlichem Schlüssel', largeList([{ ...GROSS_ENTRY, extra: 1 }]));
+rejects('Eintrag ohne sha', largeList([{ reason: 'Testdatei, geprüft' }]));
+rejects('sha kein String', largeList([{ sha: 1, reason: 'Testdatei, geprüft' }]));
+rejects('sha in Großbuchstaben', largeList([{ ...GROSS_ENTRY, sha: 'A'.repeat(40) }]));
+rejects('sha zu kurz', largeList([{ ...GROSS_ENTRY, sha: 'a'.repeat(39) }]));
+rejects('Begründung zu kurz', largeList([{ ...GROSS_ENTRY, reason: 'ab' }]));
+rejects('Begründung nur Leerraum', largeList([{ ...GROSS_ENTRY, reason: '  a  ' }]));
+rejects('Begründung kein String', largeList([{ ...GROSS_ENTRY, reason: 42 }]));
+
+test('parseLargeAllowlist: ungültiges JSON wirft den JSON-Fehler', () => {
+  assert.throws(() => parseLargeAllowlist('{'), SyntaxError);
+});
+
+test('loadLargeAllowlist: committete Liste wird aus HEAD gelesen', (t) => {
+  const { dir } = repo({
+    'gross.bin': 'klein\n',
+    [LARGE_ALLOWLIST_FILE]: largeList([GROSS_ENTRY]),
+  });
+  rm(t, dir);
+  assert.deepEqual([...loadLargeAllowlist(dir)], [GROSS_ENTRY.sha]);
+});
+
+test('loadLargeAllowlist: fehlende Liste in HEAD ergibt eine leere Menge', (t) => {
+  const { dir } = repo({ 'a.txt': 'klein\n' });
+  rm(t, dir);
+  assert.equal(loadLargeAllowlist(dir).size, 0);
+});
+
+test('großer Blob ohne Liste: Exit 1 mit PII_SCAN_SKIPPED_LARGE', (t) => {
+  const { dir } = repo({ 'gross.bin': GROSS });
+  rm(t, dir);
+  const r = scan(dir);
+  assert.equal(r.code, EXIT_VIOLATION);
+  assert.ok(r.error.some((l) => l.startsWith('PII_SCAN_SKIPPED_LARGE: "gross.bin"')));
+  assert.ok(!r.log.some((l) => l.startsWith('PII_SCAN_LARGE_ALLOWED')));
+});
+
+test('großer Blob mit SHA in committeter Liste: Exit 0 mit PII_SCAN_LARGE_ALLOWED', (t) => {
+  const { dir } = repo({ 'gross.bin': GROSS, [LARGE_ALLOWLIST_FILE]: largeList([GROSS_ENTRY]) });
+  rm(t, dir);
+  const r = scan(dir);
+  assert.equal(r.code, EXIT_OK);
+  assert.deepEqual(r.error, []);
+  const line = r.log.find((l) => l.startsWith('PII_SCAN_LARGE_ALLOWED'));
+  assert.ok(line, 'Hinweis fehlt');
+  assert.ok(line.startsWith('PII_SCAN_LARGE_ALLOWED: "gross.bin"'));
+  assert.ok(line.includes(GROSS_ENTRY.sha));
+  assert.ok(line.includes(LARGE_ALLOWLIST_FILE));
+});
+
+test('großer Blob, dessen SHA nicht in der Liste steht: bleibt ein Fehler', (t) => {
+  const other = blobSha(Buffer.from('anderer Inhalt'));
+  const { dir } = repo({
+    'gross.bin': GROSS,
+    [LARGE_ALLOWLIST_FILE]: largeList([{ sha: other, reason: 'Testdatei, geprüft' }]),
+  });
+  rm(t, dir);
+  const r = scan(dir);
+  assert.equal(r.code, EXIT_VIOLATION);
+  assert.ok(r.error.some((l) => l.startsWith('PII_SCAN_SKIPPED_LARGE: "gross.bin"')));
+});
+
+test('Liste nur in der Arbeitskopie, nicht committet: wird ignoriert', (t) => {
+  const { dir } = repo({ 'gross.bin': GROSS });
+  rm(t, dir);
+  writeFileSync(join(dir, LARGE_ALLOWLIST_FILE), largeList([GROSS_ENTRY]));
+  const r = scan(dir);
+  assert.equal(r.code, EXIT_VIOLATION);
+  assert.ok(r.error.some((l) => l.startsWith('PII_SCAN_SKIPPED_LARGE: "gross.bin"')));
+});
+
+test('ungültige Liste in HEAD: Exit 2 (Eingabefehler)', (t) => {
+  const { dir } = repo({ 'gross.bin': GROSS, [LARGE_ALLOWLIST_FILE]: '{"version":2,"blobs":[]}' });
+  rm(t, dir);
+  const r = scan(dir);
+  assert.equal(r.code, EXIT_INPUT);
+  assert.ok(r.error[0].startsWith('EINGABE_UNGUELTIG: pii-large-blobs.json'));
 });
