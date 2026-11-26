@@ -325,7 +325,7 @@ test('reviewViolations: falscher Prompt-Hash meldet PROMPT_MISMATCH', () => {
 test('reviewViolations: ungültiges JSON meldet RECORD_MALFORMED, das Protokoll zählt nicht', () => {
   const body = ['```review-record', '{nicht json', '```', rec({ lane: 'L2' })].join('\n');
   assert.deepEqual(check(body), [
-    { code: CODES.malformed, index: 0, detail: 'kein gültiges JSON' },
+    { code: CODES.malformed, index: 0, detail: 'kein gültiges JSON oder doppelter Schlüssel' },
     { code: CODES.missing, lane: 'L1' },
   ]);
 });
@@ -397,7 +397,7 @@ test('reviewViolations: Kästchen in einem Codeblock zählt nicht', () => {
 });
 
 test('reviewViolations: geänderte Datei außerhalb der Globs löst keinen CI-Verstoß aus', () => {
-  assert.deepEqual(check(okBody(), { files: ['scripts/other.mjs'] }), []);
+  assert.deepEqual(check(okBody(), { files: ['src/pages/other.astro'] }), []);
 });
 
 // ---------- promptHash ----------
@@ -662,4 +662,147 @@ test('main: ohne GITHUB_STEP_SUMMARY bleibt der CI-Verstoß im Log, Exit 1', (t)
   const log = fakeLog();
   assert.equal(main(ARGS(rd), { PR_HEAD_SHA: head }, log, dir), EXIT_VIOLATION);
   assert.ok(log.errors.some((l) => l.startsWith(`${CODES.ci}:`)));
+});
+
+// CommonMark-Zäune und HTML-Kommentare (L1-1): Nur sichtbarer Inhalt zählt.
+const CI_FILES = { files: ['.github/workflows/ci.yml'] };
+const hasCode = (v, code) => v.some((x) => x.code === code);
+
+test('splitBody: Häkchen in einem Tilden-Codeblock zählt nicht', () => {
+  assert.ok(hasCode(check(`${okBody()}\n~~~\n${CI_BOX}\n~~~`, CI_FILES), CODES.ci));
+});
+
+test('splitBody: Protokoll in einem Vier-Backtick-Codeblock zählt nicht, auch mit innerem Drei-Backtick-Zaun', () => {
+  const body = `\`\`\`\`text\n${rec({ lane: 'L1' })}\n\`\`\`\`\n${rec({ lane: 'L2' })}`;
+  assert.ok(hasCode(check(body), CODES.missing));
+  assert.deepEqual(splitBody(body).blocks.length, 1);
+});
+
+test('splitBody: kürzerer oder fremder Zaun schließt nicht; längerer schließt', () => {
+  assert.throws(() => splitBody('````\n```\n'), /nicht geschlossen/);
+  assert.throws(() => splitBody('~~~\n```\n'), /nicht geschlossen/);
+  assert.deepEqual(splitBody('```\nx\n`````\nsichtbar'), { blocks: [], outside: ['sichtbar'] });
+});
+
+test('splitBody: Backtick-Zaun mit Backtick im Info-Text ist kein Zaun', () => {
+  assert.deepEqual(splitBody('```a`b\nsichtbar').outside, ['```a`b', 'sichtbar']);
+});
+
+test('splitBody: Zaun mit 4 Leerzeichen Einzug ist eingerückter Code, kein Zaun', () => {
+  assert.deepEqual(splitBody('    ```review-record\n{}').blocks, []);
+});
+
+test('splitBody: Protokoll nur mit genau drei Backticks und Info "review-record"', () => {
+  const json = JSON.stringify({});
+  assert.equal(splitBody(`~~~review-record\n${json}\n~~~`).blocks.length, 0);
+  assert.equal(splitBody(`\`\`\`\`review-record\n${json}\n\`\`\`\``).blocks.length, 0);
+  assert.equal(splitBody(`\`\`\`review-recordx\n${json}\n\`\`\``).blocks.length, 0);
+  assert.equal(splitBody(`  \`\`\`review-record  \n${json}\n\`\`\``).blocks.length, 1);
+});
+
+test('splitBody: Häkchen, Entscheidung und Protokoll in HTML-Kommentaren zählen nicht', () => {
+  const p2 = rec({ lane: 'L1', findings: [finding('L1-1', 'P2')] });
+  const body = [
+    p2,
+    rec({ lane: 'L2' }),
+    '<!--',
+    CI_BOX,
+    '/disposition L1-1 accept Begründung hier',
+    '-->',
+    `<!-- ${CI_BOX} -->`,
+  ].join('\n');
+  const v = check(body, CI_FILES);
+  assert.ok(hasCode(v, CODES.ci));
+  assert.ok(hasCode(v, CODES.p2));
+  assert.equal(splitBody('<!--\n```review-record\n{}\n```\n-->').blocks.length, 0);
+});
+
+test('splitBody: Zeile mit Kommentar zählt nicht, auch der Text nach "-->"', () => {
+  assert.deepEqual(splitBody(`<!-- x --> ${CI_BOX}\na <!-- b\nc --> ${CI_BOX}\nd`).outside, ['d']);
+});
+
+test('splitBody: nie geschlossener Kommentar verbirgt den Rest', () => {
+  assert.deepEqual(splitBody(`a\n<!-- offen\n${CI_BOX}`).outside, ['a']);
+});
+
+test('splitBody: mehrere Kommentare in einer Zeile werden erkannt', () => {
+  assert.deepEqual(splitBody('<!-- a --> b <!-- c --> d\ne').outside, ['e']);
+});
+
+test('Häkchen und Entscheidung mit 4 Leerzeichen Einzug (eingerückter Code) zählen nicht', () => {
+  const body = [
+    rec({ lane: 'L1', findings: [finding('L1-1', 'P2')] }),
+    rec({ lane: 'L2' }),
+    `    ${CI_BOX}`,
+    '    /disposition L1-1 accept Begründung hier',
+  ].join('\n');
+  const v = check(body, CI_FILES);
+  assert.ok(hasCode(v, CODES.ci));
+  assert.ok(hasCode(v, CODES.p2));
+  assert.ok(!hasCode(check(`${okBody()}\n   ${CI_BOX}`, CI_FILES), CODES.ci));
+});
+
+test('schemaError: Titelgrenze zählt Codepunkte wie das Schema (Emoji)', () => {
+  const emoji = '\u{1F50D}';
+  const body = (n) =>
+    fence({
+      schema_version: 1,
+      lane: 'L1',
+      head_sha: HEAD,
+      prompt_sha256: H.L1,
+      verdict: 'approve',
+      findings: [finding('L1-1', 'P3', 'open', emoji.repeat(n))],
+    });
+  assert.equal(schemaError(JSON.parse(splitBody(body(MAX_TITLE)).blocks[0])), null);
+  assert.match(schemaError(JSON.parse(splitBody(body(MAX_TITLE + 1)).blocks[0])), /Titel/);
+});
+
+test('Protokoll mit doppeltem Schlüssel ist RECORD_MALFORMED', () => {
+  const dup =
+    '```review-record\n{"schema_version":1,"lane":"L2","lane":"L1","head_sha":"' +
+    HEAD +
+    '","prompt_sha256":"' +
+    H.L1 +
+    '","verdict":"approve","findings":[]}\n```';
+  assert.ok(hasCode(check(`${dup}\n${rec({ lane: 'L2' })}`), CODES.malformed));
+});
+
+test('verdächtiger Protokoll-Zaun außerhalb der gültigen Form ist RECORD_MALFORMED', () => {
+  for (const extra of [
+    '~~~review-record\n{}\n~~~',
+    '<!--\n```review-record\n-->',
+    '\u00a0```review-record',
+  ]) {
+    assert.ok(hasCode(check(`${okBody()}\n${extra}`), CODES.malformed), JSON.stringify(extra));
+  }
+  assert.deepEqual(check(`${okBody()}\nProtokoll als Codeblock mit \`review-record\``), []);
+});
+
+test('eingerückte Backticks öffnen keinen Codeblock: ein sichtbares Block-Protokoll bleibt sichtbar', () => {
+  const visibleBlock = rec({ lane: 'L1', verdict: 'block', findings: [finding('L1-1', 'P1')] });
+  const v = check(`${okBody()}\n    \`\`\`\n${visibleBlock}`);
+  assert.ok(hasCode(v, CODES.duplicate));
+});
+
+test('CI-Häkchen gilt für alle Prüfpfade', () => {
+  for (const f of [
+    'scripts/pii-scan.mjs',
+    '.gitleaks.toml',
+    'osv-scanner.toml',
+    'pii-large-blobs.json',
+    'license-policy.json',
+    'coverage-policy.json',
+    'coverage-baseline.json',
+  ]) {
+    assert.ok(hasCode(check(okBody(), { files: [f] }), CODES.ci), f);
+  }
+  assert.ok(!hasCode(check(okBody(), { files: ['src/pages/index.astro'] }), CODES.ci));
+});
+
+test('htmlEscape: Markdown- und HTML-Zeichen werden maskiert', async () => {
+  const { htmlEscape } = await import('./review-record-check.mjs');
+  assert.equal(
+    htmlEscape('a`b<c>&*_[]\\|"\''),
+    'a&#96;b&#60;c&#62;&#38;&#42;&#95;&#91;&#93;&#92;&#124;&#34;&#39;',
+  );
 });

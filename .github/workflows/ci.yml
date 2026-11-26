@@ -188,19 +188,68 @@ jobs:
       - name: osv-scanner (bekannte Sicherheitslücken laut OSV-Datenbank, package-lock.json)
         env:
           OSV_URL: https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           set -euo pipefail
+          # Ausnahmen kommen bei Pull Requests aus der Basis: Ein PR kann seine eigene Lücke nicht ausnehmen.
+          # Fehlt die Datei in der Basis (nur der PR, der sie einführt), gilt die PR-Kopie nur mit Label.
+          cfg="$RUNNER_TEMP/osv-scanner.toml"
+          if [ -z "$BASE_REF" ]; then
+            cp osv-scanner.toml "$cfg"
+          elif [ -n "$(git ls-tree --name-only "origin/$BASE_REF" -- osv-scanner.toml)" ]; then
+            git show "origin/$BASE_REF:osv-scanner.toml" > "$cfg"
+          elif printf '%s' "$PR_LABELS" | jq -e 'index("policy-exception") != null' >/dev/null; then
+            echo "::warning::Bootstrap: Die Basis enthält osv-scanner.toml noch nicht; verwendet wird die Kopie aus diesem PR."
+            cp osv-scanner.toml "$cfg"
+          else
+            : > "$cfg"
+          fi
           dir="$RUNNER_TEMP/osv"
           mkdir -p "$dir"
           curl -sSfL --proto '=https' --tlsv1.2 "$OSV_URL" -o "$dir/osv-scanner"
           echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $dir/osv-scanner" | sha256sum -c -
           chmod +x "$dir/osv-scanner"
           # Ausnahmen nur in osv-scanner.toml (geschützter Pfad), jede mit Ablaufdatum und Begründung.
-          "$dir/osv-scanner" scan source --config osv-scanner.toml --lockfile package-lock.json
+          "$dir/osv-scanner" scan source --config "$cfg" --lockfile package-lock.json
       - name: Herkunft der Pakete (npm-Signaturen)
         run: npm audit signatures
       - name: Lizenzprüfung
         run: npm run license-check
+      - name: SBOM erzeugen (CycloneDX)
+        run: npm sbom --sbom-format cyclonedx > sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          retention-days: 30
+
+  # Wächter in einem eigenen Job, der keinen Code aus dem PR ausführt (kein npm ci, keine npm-Skripte, Node-Version
+  # aus der Basis). So kann PR-Code weder über $GITHUB_ENV noch über lokale Git-Refs die Wächter umlenken.
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Node-Version aus der Basis (nie aus dem PR)
+        id: node
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          ref="HEAD"
+          if [ -n "$BASE_REF" ]; then ref="origin/$BASE_REF"; fi
+          v="$(git show "$ref:.nvmrc" | tr -d '[:space:]')"
+          case "$v" in
+            ''|*[!0-9.]*) echo "::error::.nvmrc in $ref ist ungültig: '$v'"; exit 1 ;;
+          esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
       - name: Basis-Kopie der Prüfskripte (nur Pull Requests)
         if: github.event_name == 'pull_request'
         env:
@@ -246,6 +295,9 @@ jobs:
         run: node "$PRUEFSKRIPTE/policy-guard.mjs" --base "origin/$BASE_REF"
       - name: PII-Scan der Historie ab HEAD
         # Bei Pull Requests die Kopie aus der Basis, bei Pushes auf main die Skripte des Stands selbst.
+        # Die Liste geprüfter großer Blobs gilt bei Pull Requests nur aus der Basis.
+        env:
+          PII_ALLOWLIST_REF: ${{ github.base_ref && format('origin/{0}', github.base_ref) || '' }}
         run: node "${PRUEFSKRIPTE:-$GITHUB_WORKSPACE/scripts}/pii-scan.mjs"
       - name: PII-Scan der Pull-Request-Metadaten (Titel, Beschreibung, Branch-Namen; nur Pull Requests)
         if: github.event_name == 'pull_request'
@@ -255,13 +307,6 @@ jobs:
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: node "$PRUEFSKRIPTE/pii-scan.mjs" --pr-meta
-      - name: SBOM erzeugen (CycloneDX)
-        run: npm sbom --sbom-format cyclonedx > sbom.cdx.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sbom-cyclonedx
-          path: sbom.cdx.json
-          retention-days: 30
 
   review-gate:
     runs-on: ubuntu-24.04
@@ -271,9 +316,22 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Node-Version aus der Basis (nie aus dem PR)
+        id: node
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          ref="HEAD"
+          if [ -n "$BASE_REF" ]; then ref="origin/$BASE_REF"; fi
+          v="$(git show "$ref:.nvmrc" | tr -d '[:space:]')"
+          case "$v" in
+            ''|*[!0-9.]*) echo "::error::.nvmrc in $ref ist ungültig: '$v'"; exit 1 ;;
+          esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: .nvmrc
+          node-version: ${{ steps.node.outputs.version }}
       - name: Prüfprotokolle L1 und L2 (nur Pull Requests; Prüflogik aus der Basis)
         if: github.event_name == 'pull_request'
         env:
@@ -288,20 +346,20 @@ jobs:
             echo "::error::Der Baum von origin/$BASE_REF ist nicht lesbar; Abbruch."
             exit 1
           fi
-          script="$(git ls-tree --name-only "origin/$BASE_REF" -- scripts/review-record-check.mjs)"
-          prompts="$(git ls-tree --name-only "origin/$BASE_REF" -- .review/prompts/L1.md .review/prompts/L2.md | wc -l)"
-          if [ -n "$script" ] && [ "$prompts" -eq 2 ]; then
+          # Drei Dateien des Gates in der Basis: alle da, alle fehlend (Bootstrap) oder teilweise (Abbruch).
+          present="$(git ls-tree --name-only "origin/$BASE_REF" -- scripts/review-record-check.mjs .review/prompts/L1.md .review/prompts/L2.md | wc -l)"
+          if [ "$present" -eq 3 ]; then
             base="$RUNNER_TEMP/review-base"
             rm -rf "$base"
             mkdir -p "$base"
             git archive "origin/$BASE_REF" scripts .review | tar -x -C "$base"
             node "$base/scripts/review-record-check.mjs" --base "origin/$BASE_REF" --review-dir "$base/.review"
-          elif printf '%s' "$PR_LABELS" | jq -e 'index("policy-exception") != null' >/dev/null; then
+          elif [ "$present" -eq 0 ] && printf '%s' "$PR_LABELS" | jq -e 'index("policy-exception") != null' >/dev/null; then
             # Nur der Pull Request, der das Gate einführt: Kopie aus dem PR, und nur mit Label des Product Owners.
             echo "::warning::Bootstrap: Die Basis enthält das Review-Gate noch nicht; verwendet wird die Kopie aus diesem PR."
             node scripts/review-record-check.mjs --base "origin/$BASE_REF" --review-dir .review
           else
-            echo "::error::Die Basis origin/$BASE_REF enthält das Review-Gate nicht, und das Label policy-exception fehlt; Abbruch."
+            echo "::error::Die Basis origin/$BASE_REF enthält das Review-Gate nicht vollständig ($present von 3 Dateien), oder das Label policy-exception fehlt; Abbruch."
             exit 1
           fi
 
@@ -309,7 +367,7 @@ jobs:
   # kommen in "needs" dazu, ohne dass sich der Name des Pflicht-Checks ändert.
   ci:
     if: always()
-    needs: [lint, pin-check, unit, security, review-gate]
+    needs: [lint, pin-check, unit, security, guard, review-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

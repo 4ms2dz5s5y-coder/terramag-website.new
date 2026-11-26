@@ -41,15 +41,21 @@ Der Job `review-gate` (Teil des Pflicht-Checks `ci`) prüft die PR-Beschreibung 
 }
 ```
 
+Gezählt wird nur, was GitHub sichtbar darstellt: Codeblöcke (Backticks oder Tilden, jede Länge) und HTML-Kommentare werden erkannt; eine Zeile, die einen Kommentar enthält, zählt nicht. Ein Protokoll ist nur ein Codeblock aus genau drei Backticks mit `review-record`. Häkchen und `/disposition`-Zeilen dürfen höchstens 3 Leerzeichen eingerückt sein.
+
+Protokolle werden streng gelesen: ein doppelter JSON-Schlüssel macht ein Protokoll ungültig. Jede Zeile, die wie ein Protokoll-Zaun aussieht, aber nicht in der gültigen Form steht (eingerückt, mit Tilden, in einem Kommentar), macht die Beschreibung ungültig (`RECORD_MALFORMED`). Der Status `fixed` bedeutet: Die Prüfung hat auf genau diesem head SHA bestätigt, dass ein Befund einer früheren Runde behoben ist.
+
 Bestanden nur, wenn für L1 und L2 je **genau ein** gültiges Protokoll auf dem aktuellen head SHA steht, mit dem Prompt-Hash der Basis, Urteil `approve`, ohne offene P0/P1, und jeder offene P2 eine Entscheidung des Product Owners hat: eine eigene Zeile `/disposition L1-1 accept|reject|defer <Begründung>`. Protokolle älterer Stände zählen nicht. Fehlercodes: `RECORD_MISSING`, `RECORD_STALE`, `RECORD_MALFORMED` (auch: Beschreibung über 64 KB, kein gültiges JSON, Codeblock nicht geschlossen), `RECORD_DUPLICATE`, `PROMPT_MISMATCH`, `REVIEW_BLOCKED`, `P0P1_OPEN`, `P2_UNDISPOSITIONED`, `CI_CHANGE_UNCONFIRMED`.
 
-Ändert ein Pull Request `.github/**`, `.review/**` oder `scripts/review-*`, schreibt der Job eine Warnung in die Job-Zusammenfassung und bleibt rot, bis der Product Owner in der Beschreibung das Häkchen `- [x] CI-Änderung vom Product Owner geprüft` setzt. Das Ändern der Beschreibung startet die CI neu (Ereignis `edited`).
+Ändert ein Pull Request `.github/**`, `.review/**`, `scripts/**`, `.gitleaks.toml`, `osv-scanner.toml`, `pii-large-blobs.json`, `license-policy.json`, `coverage-policy.json` oder `coverage-baseline.json`, schreibt der Job eine Warnung in die Job-Zusammenfassung und bleibt rot, bis der Product Owner in der Beschreibung das Häkchen `- [x] CI-Änderung vom Product Owner geprüft` setzt. Das Ändern der Beschreibung startet die CI neu (Ereignis `edited`).
 
 **Nur der Product Owner** setzt das Häkchen und schreibt `/disposition`-Zeilen, nie der Agent. Die Prüf-Agenten haben nur Lesezugriff; der Agent trägt ihre Protokolle unverändert ein.
 
 **Grenzen (OD-28).** Agent und Product Owner teilen ein Konto. Das Gate stellt Vollständigkeit und Aktualität fest, nicht, wer ein Protokoll oder eine Entscheidung geschrieben hat. Das verwendete Modell der Prüf-Agenten steht nicht im Repository; gepinnt sind Schema-Version und Prompt-Hash. Ein Rückbau des Gates sperrt alle Merges (fail closed) und braucht eine dokumentierte Umgehung durch den Product Owner.
 
-**Bootstrap.** Fehlt `scripts/review-record-check.mjs` oder `.review/` in der Basis (nur der Pull Request, der das Gate einführt), läuft die Kopie aus dem Pull Request, und zwar nur mit dem Label `policy-exception`. Die Prüfskripte `policy-guard.mjs` und `pii-scan.mjs` müssen immer in der Basis liegen; sonst bricht die CI ab.
+**Getrennte Jobs.** Richtlinien-Wächter und PII-Scan laufen im Job `guard`, das Review-Gate im Job `review-gate`. Beide führen keinen Code aus dem Pull Request aus: kein `npm ci`, keine npm-Skripte, Node-Version aus der `.nvmrc` der Basis. So kann PR-Code die Wächter weder über `$GITHUB_ENV` noch über lokale Git-Refs umlenken. Empfohlen: `guard` und `review-gate` zusätzlich zu `ci` als Pflicht-Checks im Ruleset eintragen. Dann blockiert auch ein PR, der die Jobs aus dem Workflow entfernt.
+
+**Bootstrap.** Fehlen `scripts/review-record-check.mjs`, `.review/prompts/L1.md` und `.review/prompts/L2.md` alle drei in der Basis (nur der Pull Request, der das Gate einführt), läuft die Kopie aus dem Pull Request, und zwar nur mit dem Label `policy-exception`. Fehlt nur ein Teil, bricht die CI ab. Die Prüfskripte `policy-guard.mjs` und `pii-scan.mjs` müssen immer in der Basis liegen; sonst bricht die CI ab.
 
 **Bewertungskorpus.** `.review/eval/` enthält die Fälle E-01 bis E-06 mit eingebauten Fehlern und den erwarteten Befunden (`cases.json`). Jede Änderung an den Prompts läuft den Korpus zweimal; die Ergebnisse stehen im Planungs-Repository.
 
@@ -111,9 +117,9 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 
 **Automatisches Mergen.** Ein Pull Request mit geschützten Dateien darf nicht automatisch gemergt werden. Ist Auto-Merge aktiv (`PR_AUTO_MERGE`), meldet der Wächter `AUTO_MERGE_ON_GUARDED`: der Product Owner muss geschützte Pull Requests nach dem Lesen manuell mergen. Dieser Verstoß lässt sich durch kein Label aufheben.
 
-**Große Dateien im PII-Scan.** Blobs über 5 MB liest der PII-Scan nicht und meldet sie als `PII_SCAN_SKIPPED_LARGE` (rot). Hat der Product Owner eine solche Datei geprüft, trägt er ihren Blob-SHA mit Begründung in `pii-large-blobs.json` ein (`{ "version": 1, "blobs": [{ "sha": "<40 Hex>", "reason": "<Text>" }] }`). Die Ausnahme gilt nur für genau diesen Inhalt; jede Änderung der Datei ergibt einen neuen SHA. Die Liste ist ein geschützter Pfad.
+**Große Dateien im PII-Scan.** Blobs über 5 MB liest der PII-Scan nicht und meldet sie als `PII_SCAN_SKIPPED_LARGE` (rot). Hat der Product Owner eine solche Datei geprüft, trägt er ihren Blob-SHA (`git hash-object <Datei>`) mit Begründung in `pii-large-blobs.json` ein (`{ "version": 1, "blobs": [{ "sha": "<40 Hex>", "reason": "<Text>" }] }`). Die Ausnahme gilt nur für genau diesen Inhalt. In Pull Requests gilt die Liste nur aus der Basis (`PII_ALLOWLIST_REF`): erst den Eintrag in einem eigenen Pull Request mergen, dann die Datei. Die Liste ist ein geschützter Pfad.
 
-**Schwachstellen (osv-scanner).** Neben `npm audit` (ab high) prüft osv-scanner `package-lock.json` gegen die OSV-Datenbank, ohne Schwellwert. Ausnahmen stehen nur in `osv-scanner.toml`, jede mit `ignoreUntil` (Ablaufdatum) und `reason`.
+**Schwachstellen (osv-scanner).** Neben `npm audit` (ab high) prüft osv-scanner `package-lock.json` gegen die OSV-Datenbank, ohne Schwellwert. Ausnahmen stehen nur in `osv-scanner.toml`, jede mit `ignoreUntil` (Ablaufdatum) und `reason`. In Pull Requests gilt die Datei aus der Basis; fehlt sie dort, gilt die Kopie aus dem Pull Request nur mit dem Label `policy-exception`, sonst keine Ausnahme.
 
 **Größe der Git-Ausgabe.** Der Wächter liest die Ausgabe von git-Aufrufen bis 512 MiB (`GIT_MAX`). Ein größerer Stand bricht mit einem Fehler (ENOBUFS) ab und gilt als Eingabefehler (Exit-Code 2). Die Grenze anzuheben ist eine Änderung an `scripts/policy-guard.mjs` und läuft als eigener Pull Request mit Lesen durch den Product Owner.
 

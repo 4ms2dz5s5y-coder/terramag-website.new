@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1050,4 +1050,66 @@ test('ungültige Liste in HEAD: Exit 2 (Eingabefehler)', (t) => {
   const r = scan(dir);
   assert.equal(r.code, EXIT_INPUT);
   assert.ok(r.error[0].startsWith('EINGABE_UNGUELTIG: pii-large-blobs.json'));
+});
+
+test('PII_ALLOWLIST_REF: Eintrag nur im PR-Stand, nicht in der Basis, gibt den Blob nicht frei', (t) => {
+  const { dir, git } = repo({ 'a.txt': 'klein\n' });
+  rm(t, dir);
+  git('branch', 'basis');
+  writeFileSync(join(dir, 'gross.bin'), GROSS);
+  writeFileSync(join(dir, LARGE_ALLOWLIST_FILE), largeList([GROSS_ENTRY]));
+  git('add', '-A');
+  git('commit', '-qm', 'pr');
+  const out = { log: [], error: [] };
+  const log = { log: (m) => out.log.push(m), error: (m) => out.error.push(m) };
+  assert.equal(main(log, dir, ['HEAD'], { PII_ALLOWLIST_REF: 'basis' }), EXIT_VIOLATION);
+  assert.ok(out.error.some((l) => l.startsWith('PII_SCAN_SKIPPED_LARGE: "gross.bin"')));
+  // Ohne Variable gilt HEAD (Push auf main nach dem Merge): dort ist der Eintrag geprüft und gemergt.
+  assert.equal(main({ log() {}, error() {} }, dir, ['HEAD'], {}), EXIT_OK);
+});
+
+test('PII_ALLOWLIST_REF: Eintrag in der Basis gibt den Blob im PR frei', (t) => {
+  const { dir, git } = repo({ [LARGE_ALLOWLIST_FILE]: largeList([GROSS_ENTRY]) });
+  rm(t, dir);
+  git('branch', 'basis');
+  writeFileSync(join(dir, 'gross.bin'), GROSS);
+  git('add', '-A');
+  git('commit', '-qm', 'pr');
+  assert.equal(
+    main({ log() {}, error() {} }, dir, ['HEAD'], { PII_ALLOWLIST_REF: 'basis' }),
+    EXIT_OK,
+  );
+});
+
+test('PII_ALLOWLIST_REF: ungültiger oder als Option lesbarer Wert ist ein Eingabefehler', (t) => {
+  const { dir } = repo({ 'a.txt': 'klein\n' });
+  rm(t, dir);
+  for (const ref of ['--output=x', '-x', 'a b', 'a:b']) {
+    assert.throws(() => loadLargeAllowlist(dir, ref), /PII_ALLOWLIST_REF ungültig/);
+    assert.equal(
+      main({ log() {}, error() {} }, dir, ['HEAD'], { PII_ALLOWLIST_REF: ref }),
+      EXIT_INPUT,
+    );
+  }
+});
+
+test('pii-large-blobs.json mit doppeltem Schlüssel ist ungültig', () => {
+  assert.throws(
+    () => parseLargeAllowlist('{"version":1,"blobs":[],"blobs":[]}'),
+    /doppelter Schlüssel/,
+  );
+});
+
+test('freigegebener großer Blob steht in der Job-Zusammenfassung (nur SHA und Größe)', (t) => {
+  const { dir } = repo({ 'gross.bin': GROSS, [LARGE_ALLOWLIST_FILE]: largeList([GROSS_ENTRY]) });
+  rm(t, dir);
+  const summary = join(dir, '..', `summary-${process.pid}-${Date.now()}.md`);
+  t.after(() => rmSync(summary, { force: true }));
+  assert.equal(
+    main({ log() {}, error() {} }, dir, ['HEAD'], { GITHUB_STEP_SUMMARY: summary }),
+    EXIT_OK,
+  );
+  const text = readFileSync(summary, 'utf8');
+  assert.ok(text.includes(GROSS_ENTRY.sha));
+  assert.ok(!text.includes('gross.bin'));
 });

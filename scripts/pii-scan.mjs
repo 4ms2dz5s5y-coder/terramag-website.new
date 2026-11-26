@@ -8,7 +8,8 @@
 // gültiges UTF-8 oder UTF-16 und überwiegend druckbar ist; je Blob höchstens 1 MB dekodierte Bytes.
 // Die Regeln entsprechen sinngemäß .gitleaks.toml, laufen aber auf dem normalisierten Text.
 // Blobs über 5 MB werden nicht gelesen und melden PII_SCAN_SKIPPED_LARGE (fail closed). Ausnahme: Der Blob-SHA steht in
-// pii-large-blobs.json im Stand HEAD (vom Product Owner geprüfte Datei, geschützter Pfad); dann meldet der Scan
+// pii-large-blobs.json im Stand PII_ALLOWLIST_REF (Standard HEAD; in Pull Requests die Basis; vom Product Owner
+// geprüfte Datei, geschützter Pfad); dann meldet der Scan
 // PII_SCAN_LARGE_ALLOWED als Hinweis. Eine ungültige Liste ist ein Eingabefehler.
 //
 // Geltungsbereich: Die Scanner fangen versehentliche und leicht verschleierte personenbezogene Daten. Absichtliche
@@ -25,7 +26,9 @@
 // Exit-Codes: 0 kein Treffer, 1 Treffer oder übergroßer Blob, 2 Eingabe- oder Git-Fehler.
 // Treffer werden gekürzt ausgegeben: zwei Zeichen, dann "…".
 import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
 import { isEntrypoint } from './coverage-lib.mjs';
+import { parseStrict } from './strict-json.mjs';
 
 export const EXIT_OK = 0;
 export const EXIT_VIOLATION = 1;
@@ -526,7 +529,7 @@ export function scanMetadata(cwd, revs) {
  * Gibt die Menge der SHAs zurück; wirft bei jeder Abweichung (fail closed).
  */
 export function parseLargeAllowlist(text) {
-  const v = JSON.parse(text);
+  const v = parseStrict(text);
   const ok =
     typeof v === 'object' &&
     v !== null &&
@@ -553,16 +556,24 @@ export function parseLargeAllowlist(text) {
   return out;
 }
 
-/** Liest die Liste geprüfter großer Blobs aus HEAD (nicht aus der Arbeitskopie). Fehlt sie, ist sie leer. */
-export function loadLargeAllowlist(cwd) {
-  const listed = git(['ls-tree', 'HEAD', '--', LARGE_ALLOWLIST_FILE], cwd).toString('utf8').trim();
+/**
+ * Liest die Liste geprüfter großer Blobs aus einem Commit (Standard HEAD, nie aus der Arbeitskopie). In Pull
+ * Requests setzt die CI PII_ALLOWLIST_REF auf die Basis: Ein PR kann seinen eigenen großen Blob nicht freigeben,
+ * der Eintrag muss vorher gemergt sein. Fehlt die Liste, ist sie leer.
+ */
+export function loadLargeAllowlist(cwd, ref = 'HEAD') {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(ref))
+    throw new Error(`PII_ALLOWLIST_REF ungültig: ${JSON.stringify(ref)}`);
+  const listed = git(['ls-tree', '--end-of-options', ref, '--', LARGE_ALLOWLIST_FILE], cwd)
+    .toString('utf8')
+    .trim();
   if (listed === '') return new Set();
-  return parseLargeAllowlist(git(['show', `HEAD:${LARGE_ALLOWLIST_FILE}`], cwd).toString('utf8'));
+  return parseLargeAllowlist(git(['show', `${ref}:${LARGE_ALLOWLIST_FILE}`], cwd).toString('utf8'));
 }
 
 /** Scannt alle Blobs und Commit-Metadaten, die von revs (Standard: HEAD) erreichbar sind. Gibt Treffer, übergroße Blobs und Zählungen zurück. */
-export function scanRepo(cwd, revs = ['HEAD']) {
-  const allowLarge = loadLargeAllowlist(cwd);
+export function scanRepo(cwd, revs = ['HEAD'], allowlistRef = 'HEAD') {
+  const allowLarge = loadLargeAllowlist(cwd, allowlistRef);
   const paths = objectPaths(git(['rev-list', '--objects', ...revs], cwd).toString('utf8'));
   const ids = [...paths.keys()].map((id) => `${id}\n`).join('');
   const objects = parseBatchCheck(
@@ -598,15 +609,24 @@ export function scanRepo(cwd, revs = ['HEAD']) {
 }
 
 /** CLI-Lauf im Repository cwd. Gibt den Exit-Code zurück; Meldungen gehen an log. */
-export function main(log = console, cwd = process.cwd(), revs = ['HEAD']) {
+export function main(log = console, cwd = process.cwd(), revs = ['HEAD'], env = process.env) {
   let result;
   try {
-    result = scanRepo(cwd, revs);
+    result = scanRepo(cwd, revs, env.PII_ALLOWLIST_REF || 'HEAD');
   } catch (err) {
     log.error(`EINGABE_UNGUELTIG: ${err.message}`);
     return EXIT_INPUT;
   }
   const { findings, skipped, allowed, scanned, commits } = result;
+  // Freigegebene große Blobs sind ungeprüft: Sie stehen zusätzlich sichtbar in der Job-Zusammenfassung.
+  if (allowed.length > 0 && env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(
+      env.GITHUB_STEP_SUMMARY,
+      `## Ungeprüfte große Dateien (${LARGE_ALLOWLIST_FILE})\n\n${allowed
+        .map((a) => `- Blob ${a.sha}, ${a.size} Bytes`)
+        .join('\n')}\n`,
+    );
+  }
   for (const a of allowed) {
     log.log(
       `PII_SCAN_LARGE_ALLOWED: ${JSON.stringify(a.path)} (${a.size} Bytes, Blob ${a.sha}, geprüft laut ${LARGE_ALLOWLIST_FILE})`,
@@ -666,7 +686,7 @@ export function cliMain(argv, env = process.env, log = console, cwd = process.cw
     log.error(`EINGABE_UNGUELTIG: unbekannte Argumente ${JSON.stringify(argv)}`);
     return EXIT_INPUT;
   }
-  return argv.length === 1 ? mainPrMeta(log, env) : main(log, cwd);
+  return argv.length === 1 ? mainPrMeta(log, env) : main(log, cwd, ['HEAD'], env);
 }
 
 if (isEntrypoint(import.meta.url)) process.exit(cliMain(process.argv.slice(2)));

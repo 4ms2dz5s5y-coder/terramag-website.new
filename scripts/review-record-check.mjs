@@ -15,6 +15,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { changedPaths, isEntrypoint, matchesAny, mergeBase } from './coverage-lib.mjs';
 import { argValue } from './diff-coverage.mjs';
+import { parseStrict } from './strict-json.mjs';
 
 export const EXIT_OK = 0;
 export const EXIT_VIOLATION = 1;
@@ -38,11 +39,23 @@ export const FINDING_KEYS = ['id', 'severity', 'title', 'status'];
 export const MAX_BODY_BYTES = 64 * 1024;
 export const MAX_FINDINGS = 200;
 export const MAX_TITLE = 300;
-export const FENCE_OPEN = '```review-record';
 /** Pfade, deren Änderung das Häkchen des Product Owners verlangt. */
-export const CI_CHANGE_GLOBS = ['.github/**', '.review/**', 'scripts/review-*'];
-export const CI_BOX_RE = /^\s*[-*] \[[xX]\] CI-Änderung vom Product Owner geprüft\s*$/;
-export const DISPOSITION_RE = /^\s*\/disposition (L[12]-\d{1,3}) (accept|reject|defer) (\S.{2,})$/;
+export const CI_CHANGE_GLOBS = [
+  '.github/**',
+  '.review/**',
+  'scripts/**',
+  '.gitleaks.toml',
+  'osv-scanner.toml',
+  'pii-large-blobs.json',
+  'license-policy.json',
+  'coverage-policy.json',
+  'coverage-baseline.json',
+];
+/** Jede Zeile, die wie ein öffnender Protokoll-Zaun aussieht (auch eingerückt, mit Tilden oder NBSP). */
+export const LOOSE_FENCE_RE = /(`{3,}|~{3,})\s*review-record/;
+export const CI_BOX_RE = /^ {0,3}[-*] \[[xX]\] CI-Änderung vom Product Owner geprüft\s*$/;
+export const DISPOSITION_RE =
+  /^ {0,3}\/disposition (L[12]-\d{1,3}) (accept|reject|defer) (\S.{2,})$/;
 
 export const CODES = {
   missing: 'RECORD_MISSING',
@@ -56,31 +69,68 @@ export const CODES = {
   ci: 'CI_CHANGE_UNCONFIRMED',
 };
 
+/** Öffnender Codezaun nach CommonMark: bis 3 Leerzeichen Einzug, mindestens 3 Backticks oder Tilden, Info-Text. */
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+/** Schließender Codezaun: gleiches Zeichen, mindestens so lang wie der öffnende, danach nur Leerraum. */
+const CLOSE_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+
 /**
- * Zerlegt die Beschreibung in Protokollblöcke (Rohtext) und Zeilen außerhalb von Codeblöcken.
+ * Entfernt HTML-Kommentare aus einer Zeile außerhalb von Codeblöcken. state.open: ein Kommentar aus einer
+ * früheren Zeile ist noch offen. Ein nie geschlossener Kommentar verbirgt den Rest (wie in der Darstellung).
+ */
+function stripComments(line, state) {
+  let out = '';
+  let rest = line;
+  for (;;) {
+    if (state.open) {
+      const end = rest.indexOf('-->');
+      if (end === -1) return out;
+      rest = rest.slice(end + 3);
+      state.open = false;
+    }
+    const start = rest.indexOf('<!--');
+    if (start === -1) return out + rest;
+    out += rest.slice(0, start);
+    rest = rest.slice(start + 4);
+    state.open = true;
+  }
+}
+
+/**
+ * Zerlegt die Beschreibung in Protokollblöcke (Rohtext) und sichtbare Zeilen außerhalb von Codeblöcken, wie
+ * GitHub sie darstellt: Codezäune mit Backticks oder Tilden beliebiger Länge, HTML-Kommentare werden entfernt.
+ * Protokoll ist nur ein Zaun aus genau drei Backticks mit dem Info-Text "review-record". Zeilen mit 4 oder mehr
+ * Leerzeichen Einzug sind eingerückter Code; die Muster für Häkchen und Entscheidungen erlauben höchstens 3.
  * Ein nicht geschlossener Codeblock wirft (fail closed).
  */
 export function splitBody(body) {
   const lines = body.replace(/\r\n?/g, '\n').split('\n');
   const blocks = [];
   const outside = [];
+  const comment = { open: false };
   let fence = null;
-  let buf = [];
   for (const line of lines) {
-    if (fence === null) {
-      if (line.trim() === FENCE_OPEN) {
-        fence = 'record';
-        buf = [];
-      } else if (line.trimStart().startsWith('```')) {
-        fence = 'other';
-      } else {
-        outside.push(line);
+    if (fence !== null) {
+      const c = CLOSE_RE.exec(line);
+      if (c && c[1][0] === fence.char && c[1].length >= fence.len) {
+        if (fence.record) blocks.push(fence.buf.join('\n'));
+        fence = null;
+      } else if (fence.record) {
+        fence.buf.push(line);
       }
-    } else if (line.trim() === '```') {
-      if (fence === 'record') blocks.push(buf.join('\n'));
-      fence = null;
-    } else if (fence === 'record') {
-      buf.push(line);
+      continue;
+    }
+    const wasOpen = comment.open;
+    const visible = stripComments(line, comment);
+    // Eine Zeile, die ein Kommentar berührt, zählt gar nicht (fail closed): Nach "-->" folgt in der Darstellung
+    // roher HTML-Text, kein Häkchen und kein Zaun.
+    if (wasOpen || visible !== line) continue;
+    const m = FENCE_RE.exec(line);
+    if (m && !(m[1][0] === '`' && m[2].includes('`'))) {
+      const record = m[1] === '```' && m[2].trim() === 'review-record';
+      fence = { char: m[1][0], len: m[1].length, record, buf: [] };
+    } else {
+      outside.push(line);
     }
   }
   if (fence !== null) throw new Error('Codeblock nicht geschlossen');
@@ -113,7 +163,7 @@ export function schemaError(r) {
     ids.add(f.id);
     if (!SEVERITIES.includes(f.severity)) return `Schweregrad ungültig: ${f.id}`;
     if (!STATUSES.includes(f.status)) return `Status ungültig: ${f.id}`;
-    if (typeof f.title !== 'string' || f.title.trim() === '' || f.title.length > MAX_TITLE) {
+    if (typeof f.title !== 'string' || f.title.trim() === '' || [...f.title].length > MAX_TITLE) {
       return `Titel ungültig: ${f.id}`;
     }
   }
@@ -145,13 +195,26 @@ export function reviewViolations({ body, headSha, promptHashes, changedFiles }) 
   } catch (err) {
     return [{ code: CODES.malformed, detail: err.message }];
   }
+  // Fail closed: Sieht eine Zeile wie ein Protokoll-Zaun aus, zählt aber nicht als Protokoll (Einzug, Tilden,
+  // Kommentar, anderer Codeblock), weichen Gate und Darstellung womöglich voneinander ab.
+  const loose = body.split(/\r\n?|\n/).filter((line) => LOOSE_FENCE_RE.test(line)).length;
+  if (loose !== parts.blocks.length) {
+    v.push({
+      code: CODES.malformed,
+      detail: `${loose} Protokoll-Zäune, davon ${parts.blocks.length} gültig gesetzt`,
+    });
+  }
   const records = [];
   parts.blocks.forEach((text, index) => {
     let r;
     try {
-      r = JSON.parse(text);
+      r = parseStrict(text);
     } catch {
-      v.push({ code: CODES.malformed, index, detail: 'kein gültiges JSON' });
+      v.push({
+        code: CODES.malformed,
+        index,
+        detail: 'kein gültiges JSON oder doppelter Schlüssel',
+      });
       return;
     }
     const err = schemaError(r);
@@ -187,6 +250,9 @@ export function reviewViolations({ body, headSha, promptHashes, changedFiles }) 
   return v;
 }
 
+/** Maskiert Zeichen, die in der Job-Zusammenfassung als Markdown oder HTML wirken könnten. */
+export const htmlEscape = (t) => t.replace(/[&<>"'`*_[\]\\|]/g, (c) => `&#${c.codePointAt(0)};`);
+
 /** SHA-256 (hex) der Prompt-Datei einer Prüfung. */
 export function promptHash(reviewDir, lane) {
   return createHash('sha256')
@@ -217,9 +283,7 @@ export function main(argv, env = process.env, log = console, cwd = process.cwd()
   if (ciFiles.length > 0 && env.GITHUB_STEP_SUMMARY) {
     appendFileSync(
       env.GITHUB_STEP_SUMMARY,
-      `## ⚠️ CI-Änderung\n\nDieser PR ändert Prüfkette oder Review-Verfahren. Der Product Owner liest jede Zeile:\n\n${ciFiles
-        .map((f) => `- \`${JSON.stringify(f)}\``)
-        .join('\n')}\n`,
+      `## ⚠️ CI-Änderung\n\nDieser PR ändert Prüfkette oder Review-Verfahren. Der Product Owner liest jede Zeile:\n\n${ciFiles.map((f) => `- <code>${htmlEscape(JSON.stringify(f))}</code>`).join('\n')}\n`,
     );
   }
   if (violations.length === 0) {
