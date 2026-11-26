@@ -308,7 +308,7 @@ export function base64Runs(text) {
 const B64_MAGIC = ['H4sI', 'JVBERi0', 'iVBORw0KGgo', '/9j/', 'UEsDB'];
 
 /** Köpfe der Formate, die der Scan erkennt (entpackt, roh liest oder als nicht lesbar meldet). */
-const KNOWN_MAGIC = ['1f8b', '255044462d', '89504e470d0a1a0a', 'ffd8ff'];
+const KNOWN_MAGIC = ['1f8b08', '255044462d', '89504e470d0a1a0a', 'ffd8ff'];
 const hasKnownMagic = (buf) =>
   [...KNOWN_MAGIC, ...UNREADABLE_MAGIC.map(([, hex]) => hex)].some((hex) =>
     startsWithHex(buf, hex),
@@ -323,14 +323,14 @@ const hasKnownMagic = (buf) =>
  * vorkommt (budget.seen). overflow: das Budget reichte nicht für alle Läufe; der Scan meldet das (fail closed).
  */
 export function base64Payloads(text, budget, depth = 0) {
-  const out = { texts: [], binaries: [], overflow: false };
+  const out = { texts: [], lossy: [], binaries: [], overflow: false };
   budget.seen ??= new Map();
   for (const run0 of base64Runs(text)) {
     // Derselbe Lauf zählt nur einmal, außer er kommt flacher vor als beim ersten Mal (dort reicht die Tiefe weiter).
     if (budget.seen.has(run0) && budget.seen.get(run0) <= depth) continue;
     budget.seen.set(run0, depth);
     // Das Budget zählt je Lauf einmal die Länge der Nutzlast, aber nur für Läufe, die Text oder Binärdaten zum
-    // Weiterlesen liefern (Bezeichner, Pfade und kurze Hashes kosten nichts). Das Dekodieren selbst bleibt linear.
+    // Weiterlesen liefern (Bezeichner, Pfade und Hashes unter 64 Zeichen kosten nichts). Das Dekodieren selbst bleibt linear.
     const size = Math.ceil((run0.length * 3) / 4);
     const charge = () => {
       if (budget.used + size > MAX_DECODED_BYTES) {
@@ -351,10 +351,15 @@ export function base64Payloads(text, budget, depth = 0) {
         const buf = Buffer.from(run, enc);
         // Text mit Müll nur am Rand (Präfix, Rest) und zusätzlich gültiger Text als Ganzes, etwa UTF-16.
         // Müllbytes können zufällig gültiges UTF-16 ergeben, daher reicht dieses allein nicht.
-        for (const t of [lossyText(buf), decodedText(buf)]) {
+        // Nur verschoben (mit Müll am Rand) lesbarer Text gilt als unsicher: Er bekommt die strengen Regeln, sonst
+        // ergeben Zufallsbytes (etwa sha512-Prüfsummen) Fehlalarme.
+        for (const [t, list] of [
+          [lossyText(buf), out.lossy],
+          [decodedText(buf), out.texts],
+        ]) {
           if (t !== null) {
             if (!found && !charge()) return out;
-            out.texts.push(t);
+            list.push(t);
             found = true;
           }
         }
@@ -374,13 +379,16 @@ export function base64Payloads(text, budget, depth = 0) {
 }
 
 /** Nur die Textlesarten der Base64-Läufe (siehe base64Payloads). */
-export const base64Texts = (text, budget) => base64Payloads(text, budget).texts;
+export const base64Texts = (text, budget) => {
+  const p = base64Payloads(text, budget);
+  return [...p.lossy, ...p.texts];
+};
 
 /** Bis zu so vielen Bytes Vorspann darf vor dem PDF-Kopf stehen. */
 export const PDF_HEADER_WINDOW = 1024;
-/** Filter, deren Daten roh gelesen werden (Bilder, Text-Kodierungen): nur wenn kein anderer Filter genannt ist. */
-const PDF_RAW_FILTER_RE =
-  /\/Filter\s*\[?\s*\/(?:DCTDecode|DCT|JPXDecode|CCITTFaxDecode|CCF|JBIG2Decode|RunLengthDecode|RL)\s*\]?\s*(?:\/(?!Filter)|>>|$)/;
+/** zlib-Kopf (RFC 1950): Methode 8 (deflate), Fenster bis 32 KB, Prüfbits. */
+export const isZlibHeader = (b) =>
+  b.length >= 2 && (b[0] & 0x0f) === 8 && b[0] >> 4 <= 7 && (b[0] * 256 + b[1]) % 31 === 0;
 
 /** Höchstzahl der Datenströme einer PDF, die der Scan liest; mehr ist nicht lesbar. */
 export const MAX_PDF_STREAMS = 1000;
@@ -452,42 +460,38 @@ function pngTexts(buf, budget) {
 export function expandBinary(buf, budget) {
   const unreadable = UNREADABLE_MAGIC.find(([, hex]) => startsWithHex(buf, hex));
   if (unreadable) return { parts: [], unreadable: unreadable[0] };
-  if (startsWithHex(buf, '1f8b')) {
+  // gzip: Kopf 1f 8b, Methode 8 (deflate), reservierte Bits im Flag-Byte null.
+  if (startsWithHex(buf, '1f8b08') && buf.length > 3 && (buf[3] & 0xe0) === 0) {
     const out = inflateBounded(gunzipSync, buf, budget);
     return typeof out === 'string'
       ? { parts: [], unreadable: 'gzip' }
       : { parts: [out], unreadable: null };
   }
+  // Formatköpfe an Byte 0 zuerst: eine PNG mit "%PDF-" in einem Textblock bleibt eine PNG.
+  if (startsWithHex(buf, '89504e470d0a1a0a')) {
+    const parts = pngTexts(buf, budget);
+    return parts === null ? { parts: [], unreadable: 'png-ztxt' } : { parts, unreadable: null };
+  }
   // Der PDF-Kopf darf nach bis zu 1024 Bytes stehen (Leser dulden Vorspann wie BOM oder Zeilenumbruch).
-  const pdfAt = buf.subarray(0, PDF_HEADER_WINDOW + 5).indexOf('%PDF-');
-  if (pdfAt !== -1) {
+  if (buf.subarray(0, PDF_HEADER_WINDOW + 5).indexOf('%PDF-') !== -1) {
     const parts = [];
     const text = buf.toString('latin1');
-    // Objektanfänge ("<n> <g> obj") einmal sammeln; der Zeiger läuft mit, die Laufzeit bleibt linear.
-    const objs = [...text.matchAll(/\d+\s+\d+\s+obj\b/g)].map((m) => m.index);
-    let o = -1;
     let count = 0;
+    // Das Wörterbuch wird nicht ausgewertet (Escapes, Zeichenketten und Filterketten machen es unzuverlässig):
+    // Jeder Strom mit zlib-Kopf wird entpackt; gelingt das nicht, ist er nicht lesbar (fail closed). Ströme ohne
+    // zlib-Kopf (Bilder, roher Inhalt, andere Filter) werden mit dem Blob roh gelesen und kosten kein Budget.
     for (const m of text.matchAll(/(?<![A-Za-z])stream\r?\n/g)) {
       const start = m.index + m[0].length;
       const end = text.indexOf('endstream', start);
       if (end === -1) break;
       if (++count > MAX_PDF_STREAMS) return { parts, unreadable: 'pdf-streams' };
-      while (o + 1 < objs.length && objs[o + 1] < m.index) o += 1;
-      const dict = text.slice(o === -1 ? pdfAt : objs[o], m.index);
-      // Ohne Filter (roher Inhalt) oder mit einem bekannten Bildfilter wird der Strom mit dem Blob roh gelesen und
-      // nicht entpackt (kostet kein Budget). Jeder andere Filter (Flate, abgekürzt, indirekt, unbekannt), der sich
-      // nicht entpacken lässt, ist nicht lesbar (fail closed).
-      if (!dict.includes('/Filter') || PDF_RAW_FILTER_RE.test(dict)) continue;
-      const out = inflateBounded(inflateSync, buf.subarray(start, end), budget);
+      const data = buf.subarray(start, end);
+      if (!isZlibHeader(data)) continue;
+      const out = inflateBounded(inflateSync, data, budget);
       if (typeof out !== 'string') parts.push(out);
-      else if (out === 'budget') return { parts, unreadable: 'pdf-budget' };
-      else return { parts, unreadable: 'pdf-stream' };
+      else return { parts, unreadable: out === 'budget' ? 'pdf-budget' : 'pdf-stream' };
     }
     return { parts, unreadable: null };
-  }
-  if (startsWithHex(buf, '89504e470d0a1a0a')) {
-    const parts = pngTexts(buf, budget);
-    return parts === null ? { parts: [], unreadable: 'png-ztxt' } : { parts, unreadable: null };
   }
   return { parts: [], unreadable: null };
 }
@@ -618,9 +622,15 @@ export function findHits(text, strict = false) {
 /** Höchste Schachtelung beim Scannen dekodierter oder entpackter Inhalte (Base64 in Text, gzip in Base64 …). */
 export const MAX_DEPTH = 4;
 
+/** true, wenn ein Text noch Base64 mit Text- oder Binärlesart enthält (Prüfung an der Tiefengrenze). */
+const hasMorePayload = (text) => {
+  const p = base64Payloads(text, { used: 0 }, 0);
+  return p.texts.length + p.lossy.length + p.binaries.length > 0;
+};
+
 /** Formate, die der Scan zum Lesen entpacken müsste (gzip, PDF, PNG und die nicht lesbaren). */
 const isContainer = (buf) =>
-  ['1f8b', '255044462d', '89504e470d0a1a0a', ...UNREADABLE_MAGIC.map(([, hex]) => hex)].some(
+  ['1f8b08', '255044462d', '89504e470d0a1a0a', ...UNREADABLE_MAGIC.map(([, hex]) => hex)].some(
     (hex) => startsWithHex(buf, hex),
   );
 
@@ -653,11 +663,14 @@ export function scanBlob(buf, budget = { used: 0 }, depth = 0) {
       const p = base64Payloads(t, budget, d);
       overflow ||= p.overflow;
       binaries.push(...p.binaries.map((b) => ({ b, d })));
-      for (const x of p.texts) {
-        for (const h of findHits(x, strict)) add(h);
+      for (const [x, xs] of [
+        ...p.texts.map((x) => [x, strict]),
+        ...p.lossy.map((x) => [x, true]),
+      ]) {
+        for (const h of findHits(x, xs)) add(h);
         if (d + 1 < MAX_DEPTH) next.push({ t: x, d: d + 1 });
         // An der Tiefengrenze: enthält der Text noch Base64 mit Textlesart, ist er nicht vollständig gelesen.
-        else if (base64Payloads(x, { used: 0 }, 0).texts.length > 0) {
+        else if (hasMorePayload(x)) {
           add({ rule: UNREADABLE_RULE, line: 1, value: 'depth' });
         }
       }

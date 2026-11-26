@@ -46,6 +46,7 @@ import {
   base64Runs,
   MAX_PDF_STREAMS,
   PDF_HEADER_WINDOW,
+  isZlibHeader,
 } from './pii-scan.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./pii-scan.mjs', import.meta.url));
@@ -1383,22 +1384,23 @@ test('base64Payloads: derselbe Lauf in mehreren Lesarten kostet das Budget nur e
   );
 });
 
-test('expandBinary: Flate-Strom, der sich nicht entpacken lässt, ist nicht lesbar (L1-13, L2-21)', () => {
-  assert.deepEqual(expandBinary(pdfObj(Buffer.from('kein-flate')), { used: 0 }), {
-    parts: [],
-    unreadable: 'pdf-stream',
-  });
-  assert.equal(
-    expandBinary(pdfObj(Buffer.from('x'), '<< /Filter /Fl >>'), { used: 0 }).unreadable,
-    'pdf-stream',
-  );
+test('expandBinary: zlib-Strom, der sich nicht entpacken lässt, ist nicht lesbar (L1-13, L2-21)', () => {
+  const bad = Buffer.from(deflateSync(`(${MAIL})`));
+  bad[bad.length - 1] ^= 0xff; // falsche Prüfsumme
+  const truncated = deflateSync(Buffer.alloc(5000, 0x41)).subarray(0, 20);
+  for (const data of [bad, truncated]) {
+    assert.deepEqual(expandBinary(pdfObj(data), { used: 0 }), {
+      parts: [],
+      unreadable: 'pdf-stream',
+    });
+  }
   const big = pdfObj(deflateSync(Buffer.alloc(MAX_DECODED_BYTES + 10, 0x20)));
   assert.equal(expandBinary(big, { used: 0 }).unreadable, 'pdf-budget');
   assert.equal(
     expandBinary(pdfObj(deflateSync('x')), { used: MAX_DECODED_BYTES }).unreadable,
     'pdf-budget',
   );
-  // Kein Flate laut Wörterbuch: roh, kein Fehler.
+  // Ohne zlib-Kopf (Bild, roher Inhalt): roh gelesen, kein Fehler, kein Budget.
   assert.deepEqual(
     expandBinary(pdfObj(Buffer.from('jpeg'), '<< /Filter /DCTDecode >>'), { used: 0 }),
     {
@@ -1485,36 +1487,67 @@ test('expandBinary: PDF-Kopf nach Vorspann (BOM, Zeilenumbruch, bis 1024 Bytes) 
   );
 });
 
-test('expandBinary: indirekter, abgekürzter oder unbekannter Filter, der sich nicht entpacken lässt, ist nicht lesbar (L2-21)', () => {
+test('expandBinary: Wörterbuch zählt nicht; jeder zlib-Strom wird gelesen, auch mit Escapes, Zeichenketten, Ketten (L1-25, L1-26, L2-21, L2-33)', () => {
+  const good = deflateSync(`(${MAIL})`);
   for (const dict of [
+    '<< /Fil#74er /FlateDecode >>',
+    '<< /F#69lter /FlateDecode >>',
+    '<< /Title (/Filter /DCTDecode >>) /Filter /FlateDecode >>',
+    '<< /Filter [/DCTDecode /FlateDecode] >>',
     '<< /Filter 5 0 R >>',
-    '<< /Filter/Fl/Length 9 >>',
-    '<< /Filter/FlateDecode/N(obj) >>',
-    '<< /Filter /Neu >>',
+    '<< /Length 9 >>',
   ]) {
-    assert.equal(
-      expandBinary(pdfObj(Buffer.from('defekt'), dict), { used: 0 }).unreadable,
-      'pdf-stream',
-      dict,
-    );
+    assert.ok(hasMail(scanBlob(pdfObj(good, dict))), dict);
   }
-  for (const dict of [
-    '<< /Length 6 >>',
-    '<< /Filter /DCTDecode >>',
-    '<< /Filter [/JPXDecode] /Length 6 >>',
-  ]) {
+  // Daten ohne zlib-Kopf werden nie als nicht lesbar gemeldet, gleich welcher Filter genannt ist.
+  for (const dict of ['<< /Filter /FlateDecode >>', '<< /Filter 5 0 R >>', '<< /Filter /Neu >>']) {
     assert.equal(
       expandBinary(pdfObj(Buffer.from('rohinh'), dict), { used: 0 }).unreadable,
       null,
       dict,
     );
   }
-  // Bildfilter zusammen mit Flate: Flate muss gelingen.
-  assert.equal(
-    expandBinary(pdfObj(Buffer.from('x'), '<< /Filter [/FlateDecode /DCTDecode] >>'), { used: 0 })
-      .unreadable,
-    'pdf-stream',
-  );
+});
+
+test('isZlibHeader: Methode 8, Fenster bis 32 KB, Prüfbits', () => {
+  assert.equal(isZlibHeader(deflateSync('x')), true);
+  assert.equal(isZlibHeader(Buffer.from([0x78])), false);
+  assert.equal(isZlibHeader(Buffer.from([0x79, 0x9c])), false);
+  assert.equal(isZlibHeader(Buffer.from([0x88, 0x1c])), false);
+  assert.equal(isZlibHeader(Buffer.from([0x78, 0x00])), false);
+});
+
+test('expandBinary: PNG mit "%PDF-" im Textblock bleibt eine PNG (L1-27)', () => {
+  const image = png(chunk('tEXt', Buffer.from('Note\0%PDF-1.7', 'latin1')), ztxt(MAIL));
+  assert.ok(hasMail(scanBlob(image)));
+});
+
+test('scanBlob: Binärdaten an der Tiefengrenze melden "depth" (L2-23)', () => {
+  let t = Buffer.concat([
+    Buffer.alloc(8, 0),
+    Buffer.from(` ${MAIL} `),
+    Buffer.alloc(80, 0),
+  ]).toString('base64');
+  for (let i = 0; i < MAX_DEPTH; i++) t = `a ${b64(t)} b`;
+  assert.ok(rules(scanBlob(Buffer.from(t))).includes(`${UNREADABLE_RULE}:depth`));
+});
+
+test('expandBinary: zufälliges "1f 8b" ohne gültigen gzip-Kopf ist kein gzip (L2-32)', () => {
+  assert.deepEqual(expandBinary(Buffer.from('1f8b00ff', 'hex'), { used: 0 }), {
+    parts: [],
+    unreadable: null,
+  });
+  assert.deepEqual(expandBinary(Buffer.from('1f8b08ff00', 'hex'), { used: 0 }), {
+    parts: [],
+    unreadable: null,
+  });
+});
+
+test('PDF: lange Ziffernfolgen laufen linear (L2-30)', () => {
+  const doc = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(1024 * 1024, 0x30)]);
+  const t0 = Date.now();
+  scanBlob(doc);
+  assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
 });
 
 test('expandBinary: gültige PDF mit mehreren Objekten meldet nichts; "endstream" ist kein Strombeginn', () => {
