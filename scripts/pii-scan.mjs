@@ -165,17 +165,50 @@ const LATIN_RE = /[\t\n\r\u0020-\u024f]/g;
 export function decodedText(buf) {
   // Ohne Ausnahmen (schneller bei vielen ungültigen Läufen): ungültige Folgen werden zu U+FFFD und verwerfen.
   // Erst UTF-8, dann UTF-16LE: UTF-16-Text ist meist auch gültiges UTF-8 (mit NUL-Zeichen), aber nicht druckbar.
-  // Zufällige Bytes ergeben als UTF-16 oft "Buchstaben" (etwa CJK); daher zählt UTF-16 nur mit mindestens 60 %
-  // lateinischen Zeichen (unter U+0250), wie bei deutschem oder englischem Text.
+  // Zufällige Bytes ergeben als UTF-16 oft "Buchstaben" (etwa CJK). UTF-16 zählt daher nur mit mindestens 60 %
+  // lateinischen Zeichen oder mit der Struktur von UTF-16 (NUL-Bytes fast nur an jeder zweiten Stelle, siehe
+  // utf16Structured): so bleibt auch chinesischer oder russischer UTF-16-Text Text.
   const candidates = [[UTF8_LOSSY_WHOLE.decode(buf), 0]];
-  if (buf.length % 2 === 0) candidates.push([UTF16LE_LOSSY.decode(buf), 0.6]);
+  if (buf.length % 2 === 0)
+    candidates.push([UTF16LE_LOSSY.decode(buf), utf16Structured(buf) ? 0 : 0.6]);
   for (const [text, minLatin] of candidates) {
     if (text.length === 0 || text.includes('\uFFFD')) continue;
+    // Anteile je Codepunkt: ein Emoji ist ein Zeichen, auch wenn es zwei UTF-16-Einheiten belegt.
+    const n = codePoints(text);
     const printable = (text.match(PRINTABLE_RE) ?? []).length;
     const latin = (text.match(LATIN_RE) ?? []).length;
-    if (printable / text.length >= 0.9 && latin / text.length >= minLatin) return text;
+    if (printable / n >= 0.9 && latin / n >= minLatin) return text;
   }
   return null;
+}
+
+/** Anzahl der Codepunkte (Ersatzpaare zählen einmal). */
+export function codePoints(text) {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0xdc00 || c > 0xdfff) n++;
+  }
+  return n;
+}
+
+/**
+ * UTF-16-Struktur: mindestens zwei NUL-Bytes (ASCII-Zeichen, Ziffern, Leerzeichen in UTF-16), und mindestens
+ * 75 % davon liegen auf derselben Bytestelle (gerade oder ungerade; Zeichen wie U+4E00 tragen ein NUL auf der
+ * anderen Stelle). Bei zufälligen Bytes sind NUL etwa gleich verteilt;
+ * kurze Zufallsdaten, die das zufällig erfüllen, scheitern an der Prüfung auf druckbaren Text in decodedText.
+ */
+export function utf16Structured(buf) {
+  let even = 0;
+  let odd = 0;
+  for (let i = 0; i < buf.length; i++) {
+    if (buf[i] === 0) {
+      if (i % 2 === 0) even++;
+      else odd++;
+    }
+  }
+  const nuls = even + odd;
+  return nuls >= 2 && Math.max(even, odd) >= 0.75 * nuls;
 }
 
 /** Base64-Läufe ab 16 Zeichen (auch in data:-URIs). Standard- und URL-Alphabet. */

@@ -14,6 +14,8 @@ import {
   base64Texts,
   cliMain,
   decodedText,
+  codePoints,
+  utf16Structured,
   isBinary,
   lossyText,
   LOSSY_HEAD,
@@ -894,4 +896,30 @@ test('Binär-Blobs: zufällige Bytes ergeben keine Treffer, echte Adressen im Bi
   assert.equal(isBinary(u16), false);
   assert.equal(isBinary(Buffer.from(u16).swap16()), false);
   assert.ok(scanBlob(u16).some((h) => h.rule === 'personal-email'));
+});
+
+test('Nicht-lateinischer UTF-16-Text und Text mit vielen Emoji bleiben Text (weite Regeln)', () => {
+  const street = j('Ri', 'ng 4');
+  const zh = `${'中文测试文本，这是一个句子。'.repeat(40)}\n${street}\n`;
+  const ru = `${'Это тестовый текст на русском языке. '.repeat(30)}\n${street}\n`;
+  for (const text of [zh, ru]) {
+    const le = Buffer.from(text, 'utf16le');
+    for (const buf of [le, Buffer.from(le).swap16()]) {
+      assert.equal(isBinary(buf), false);
+      assert.ok(scanBlob(buf).some((h) => h.rule === 'street-address'));
+    }
+  }
+  const emoji = `${'Grüße 😀 aus 🎉 Köln '.repeat(60)}\n${street}\n`;
+  const utf8 = Buffer.from(emoji);
+  assert.equal(isBinary(utf8), false);
+  assert.ok(scanBlob(utf8).some((h) => h.rule === 'street-address'));
+});
+
+test('codePoints und utf16Structured', () => {
+  assert.equal(codePoints('a😀b'), 3);
+  assert.equal(codePoints(''), 0);
+  assert.equal(utf16Structured(Buffer.from('abc', 'utf16le')), true);
+  assert.equal(utf16Structured(Buffer.from('abcdef')), false); // keine NUL-Bytes
+  assert.equal(utf16Structured(Buffer.from([0, 0, 0, 0])), false); // NUL gleich verteilt
+  assert.equal(utf16Structured(Buffer.from([0, 0x41])), false); // nur ein NUL-Byte
 });
