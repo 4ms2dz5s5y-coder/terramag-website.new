@@ -1384,23 +1384,24 @@ test('base64Payloads: derselbe Lauf in mehreren Lesarten kostet das Budget nur e
   );
 });
 
-test('expandBinary: zlib-Strom, der sich nicht entpacken lässt, ist nicht lesbar (L1-13, L2-21)', () => {
+test('expandBinary: beschädigter zlib-Strom wird so weit gelesen, wie er sich entpacken lässt (L1-13, L1-34, L2-35)', () => {
   const bad = Buffer.from(deflateSync(`(${MAIL})`));
   bad[bad.length - 1] ^= 0xff; // falsche Prüfsumme
-  const truncated = deflateSync(Buffer.alloc(5000, 0x41)).subarray(0, 20);
-  for (const data of [bad, truncated]) {
-    assert.deepEqual(expandBinary(pdfObj(data), { used: 0 }), {
-      parts: [],
-      unreadable: 'pdf-stream',
-    });
-  }
+  assert.ok(hasMail(scanBlob(pdfObj(bad))));
+  const truncated = deflateSync(`(${MAIL}) ${'x'.repeat(5000)}`).subarray(0, 60);
+  assert.ok(hasMail(scanBlob(pdfObj(truncated))));
+  // Zufällige Rohdaten mit zlib-ähnlichem Kopf: kein Fehlalarm.
+  const fake = Buffer.concat([
+    Buffer.from([0x78, 0x9c]),
+    Buffer.from('kein deflate, nur roher Inhalt'),
+  ]);
+  assert.deepEqual(rules(scanBlob(pdfObj(fake, '<< /Length 9 >>'))), []);
   const big = pdfObj(deflateSync(Buffer.alloc(MAX_DECODED_BYTES + 10, 0x20)));
   assert.equal(expandBinary(big, { used: 0 }).unreadable, 'pdf-budget');
   assert.equal(
     expandBinary(pdfObj(deflateSync('x')), { used: MAX_DECODED_BYTES }).unreadable,
     'pdf-budget',
   );
-  // Ohne zlib-Kopf (Bild, roher Inhalt): roh gelesen, kein Fehler, kein Budget.
   assert.deepEqual(
     expandBinary(pdfObj(Buffer.from('jpeg'), '<< /Filter /DCTDecode >>'), { used: 0 }),
     {
@@ -1408,6 +1409,40 @@ test('expandBinary: zlib-Strom, der sich nicht entpacken lässt, ist nicht lesba
       unreadable: null,
     },
   );
+});
+
+test('expandBinary: "stream" mit CR, Leerraum vor dem zlib-Kopf, fehlendes "endstream" (L2-34, L1-35)', () => {
+  const z = deflateSync(`(${MAIL})`);
+  const head = Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\n', 'latin1');
+  const tail = Buffer.from('\nendstream\n', 'latin1');
+  assert.ok(hasMail(scanBlob(Buffer.concat([head, Buffer.from('stream\r'), z, tail]))));
+  assert.ok(hasMail(scanBlob(Buffer.concat([head, Buffer.from('stream\n\n'), z, tail]))));
+  assert.ok(hasMail(scanBlob(Buffer.concat([head, Buffer.from('stream\r\n'), z]))));
+});
+
+test('expandBinary: PNG-PDF-Polyglott: beide Teile werden gelesen (L2-36)', () => {
+  const image = png(chunk('tEXt', Buffer.from('Note\0%PDF-1.7', 'latin1')));
+  assert.ok(
+    hasMail(scanBlob(Buffer.concat([image, pdfObj(deflateSync(`(${MAIL})`)).subarray(9)]))),
+  );
+  const badPng = png(chunk('zTXt', Buffer.from('Comment\0\0kein-deflate', 'latin1')));
+  assert.equal(expandBinary(badPng, { used: 0 }).unreadable, 'png-ztxt');
+  const overBudget = Buffer.concat([
+    Buffer.from('%PDF-1.7\n'),
+    pdfObj(deflateSync(Buffer.alloc(MAX_DECODED_BYTES + 10, 0x20))).subarray(9),
+  ]);
+  assert.equal(expandBinary(overBudget, { used: 0 }).unreadable, 'pdf-budget');
+});
+
+test('scanBlob: Base64 in Binärdaten ohne Format an der Tiefengrenze meldet "depth" (L1-32, L2-23)', () => {
+  const inner = Buffer.concat([
+    Buffer.alloc(96, 0),
+    Buffer.from(` ${b64(`Kontakt ${MAIL} bitte`)} `),
+    Buffer.alloc(96, 0),
+  ]);
+  let t = inner.toString('base64');
+  for (let i = 0; i < MAX_DEPTH - 1; i++) t = b64(t);
+  assert.ok(rules(scanBlob(Buffer.from(t))).includes(`${UNREADABLE_RULE}:depth`));
 });
 
 test('expandBinary: mehr als MAX_PDF_STREAMS Datenströme sind nicht lesbar', () => {

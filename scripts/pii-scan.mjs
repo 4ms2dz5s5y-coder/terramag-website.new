@@ -31,7 +31,7 @@
 // Treffer werden gekürzt ausgegeben: zwei Zeichen, dann "…".
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { gunzipSync, inflateSync } from 'node:zlib';
+import { constants as zlibConstants, gunzipSync, inflateSync } from 'node:zlib';
 import { isEntrypoint } from './coverage-lib.mjs';
 import { parseStrict } from './strict-json.mjs';
 
@@ -467,33 +467,53 @@ export function expandBinary(buf, budget) {
       ? { parts: [], unreadable: 'gzip' }
       : { parts: [out], unreadable: null };
   }
-  // Formatköpfe an Byte 0 zuerst: eine PNG mit "%PDF-" in einem Textblock bleibt eine PNG.
+  // PNG an Byte 0 und eine PDF im Kopffenster werden beide gelesen (auch eine PNG-PDF-Polyglott-Datei).
+  const parts = [];
   if (startsWithHex(buf, '89504e470d0a1a0a')) {
-    const parts = pngTexts(buf, budget);
-    return parts === null ? { parts: [], unreadable: 'png-ztxt' } : { parts, unreadable: null };
+    const texts = pngTexts(buf, budget);
+    if (texts === null) return { parts: [], unreadable: 'png-ztxt' };
+    parts.push(...texts);
   }
   // Der PDF-Kopf darf nach bis zu 1024 Bytes stehen (Leser dulden Vorspann wie BOM oder Zeilenumbruch).
   if (buf.subarray(0, PDF_HEADER_WINDOW + 5).indexOf('%PDF-') !== -1) {
-    const parts = [];
-    const text = buf.toString('latin1');
-    let count = 0;
-    // Das Wörterbuch wird nicht ausgewertet (Escapes, Zeichenketten und Filterketten machen es unzuverlässig):
-    // Jeder Strom mit zlib-Kopf wird entpackt; gelingt das nicht, ist er nicht lesbar (fail closed). Ströme ohne
-    // zlib-Kopf (Bilder, roher Inhalt, andere Filter) werden mit dem Blob roh gelesen und kosten kein Budget.
-    for (const m of text.matchAll(/(?<![A-Za-z])stream\r?\n/g)) {
-      const start = m.index + m[0].length;
-      const end = text.indexOf('endstream', start);
-      if (end === -1) break;
-      if (++count > MAX_PDF_STREAMS) return { parts, unreadable: 'pdf-streams' };
-      const data = buf.subarray(start, end);
-      if (!isZlibHeader(data)) continue;
-      const out = inflateBounded(inflateSync, data, budget);
-      if (typeof out !== 'string') parts.push(out);
-      else return { parts, unreadable: out === 'budget' ? 'pdf-budget' : 'pdf-stream' };
-    }
-    return { parts, unreadable: null };
+    const pdf = pdfStreams(buf, budget);
+    parts.push(...pdf.parts);
+    if (pdf.unreadable) return { parts, unreadable: pdf.unreadable };
   }
-  return { parts: [], unreadable: null };
+  return { parts, unreadable: null };
+}
+
+/**
+ * Datenströme einer PDF. Das Wörterbuch wird nicht ausgewertet (Escapes, Zeichenketten und Filterketten machen es
+ * unzuverlässig): Jeder Strom mit zlib-Kopf (nach höchstens 2 Leerraum-Bytes) wird entpackt. Ein beschädigter Strom
+ * wird so weit gelesen, wie er sich entpacken lässt; Leser lehnen ihn ohnehin ab, ein roter Scan wäre dort nur ein
+ * Fehlalarm (zufällige Rohdaten mit zlib-ähnlichem Kopf). Ströme ohne zlib-Kopf (Bilder, roher Inhalt, andere
+ * Filter) werden mit dem Blob roh gelesen und kosten kein Budget. "stream" darf mit CR, LF oder CRLF enden; fehlt
+ * "endstream", reicht der letzte Strom bis zum Ende. Die Laufzeit ist begrenzt (höchstens MAX_PDF_STREAMS Ströme).
+ */
+function pdfStreams(buf, budget) {
+  const parts = [];
+  const text = buf.toString('latin1');
+  let count = 0;
+  for (const m of text.matchAll(/(?<![A-Za-z])stream(?:\r\n|\r|\n)/g)) {
+    let start = m.index + m[0].length;
+    const endAt = text.indexOf('endstream', start);
+    const end = endAt === -1 ? buf.length : endAt;
+    if (++count > MAX_PDF_STREAMS) return { parts, unreadable: 'pdf-streams' };
+    for (let k = 0; k < 2 && /[\r\n \t]/.test(text[start] ?? ''); k++) start += 1;
+    const data = buf.subarray(start, end);
+    if (isZlibHeader(data)) {
+      let out = inflateBounded(inflateSync, data, budget);
+      // Beschädigt: ohne Abschluss entpacken, notfalls ohne die Prüfsumme (letzte 4 Bytes).
+      const partial = (d, o) => inflateSync(d, { ...o, finishFlush: zlibConstants.Z_SYNC_FLUSH });
+      if (out === 'corrupt') out = inflateBounded(partial, data, budget);
+      if (out === 'corrupt') out = inflateBounded(partial, data.subarray(0, -4), budget);
+      if (out === 'budget') return { parts, unreadable: 'pdf-budget' };
+      if (typeof out !== 'string') parts.push(out);
+    }
+    if (endAt === -1) break;
+  }
+  return { parts, unreadable: null };
 }
 
 /** Regel für Inhalte, die der Scan nicht lesen kann; freigeben nur über pii-large-blobs.json (Blob-SHA). */
@@ -683,8 +703,11 @@ export function scanBlob(buf, budget = { used: 0 }, depth = 0) {
     if (d + 1 < MAX_DEPTH) {
       for (const h of scanBlob(b, budget, d + 1)) add(h);
     } else {
-      for (const text of variants(b)) for (const h of findHits(text, true)) add(h);
-      if (isContainer(b)) add({ rule: UNREADABLE_RULE, line: 1, value: 'depth' });
+      const bv = variants(b);
+      for (const text of bv) for (const h of findHits(text, true)) add(h);
+      // Ein Format oder weiteres Base64 jenseits der Tiefe wäre noch zu lesen: nicht lesbar (fail closed).
+      if (isContainer(b) || bv.some(hasMorePayload))
+        add({ rule: UNREADABLE_RULE, line: 1, value: 'depth' });
     }
   }
   return [...found.values()];
