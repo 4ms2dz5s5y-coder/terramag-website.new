@@ -15,7 +15,9 @@
       "scripts/policy-guard.mjs",
       "scripts/pii-scan.mjs",
       "scripts/review-record-check.mjs",
-      "scripts/strict-json.mjs"
+      "scripts/strict-json.mjs",
+      "scripts/headers.mjs",
+      "scripts/serve-dist.mjs"
     ],
     "lines": 100,
     "branches": 95

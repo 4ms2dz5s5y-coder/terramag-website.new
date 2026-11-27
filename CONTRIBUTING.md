@@ -153,6 +153,19 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 - Die Erlaubnisliste der Metadaten enthält außerdem die Relay-Domain des Dienstes Apple („privaterelay.appleid.com“). Adressen dort sind nur für Commits des Product Owners gedacht.
 - Team- und Impressumsdaten kommen ausschließlich aus den Produktions-Umgebungsvariablen `TM_TEAM_JSON` und `TM_IMPRESSUM_JSON`. In der ersten Version erscheinen nur Namen: keine Fotos, Rollen oder Lebensläufe.
 
+## Seitengerüst (Astro)
+
+- Build: `npm run build` erzeugt die statische Seite in `dist/`. Tests: `npm run test` (Einheiten), `npm run test:coverage` (mit Abdeckung), `npm run test:e2e` (Browser-Tests gegen `dist/`; zuerst `npm run build`). Für lokale Browser-Tests kann `PLAYWRIGHT_CHROMIUM_EXECUTABLE` auf einen vorhandenen Chromium zeigen.
+- Content-Security-Policy: Die Seite darf keine Inline-Stile (`style=""`, `<style>`) und keine Inline-Skripte enthalten und keine externen Hosts laden. Alle Stile liegen in `src/styles/`, Schriften und Bilder unter `public/`. Die Regeln stehen in `public/_headers`. `scripts/headers-policy.test.mjs` prüft die Datei gegen die Vorgaben der Architektur (§9); die E2E-Tests prüfen, dass der Testserver sie auf Seiten, 404-Antworten und Schriften anwendet. Die Permissions-Policy schaltet jede Funktion ab, die der Test-Browser kennt (Liste in `scripts/permissions-policy-features.json`, gelesen mit `document.featurePolicy.features()`); der E2E-Test verlangt, dass `document.featurePolicy.allowedFeatures()` leer ist, und meldet so neue Funktionen nach einem Playwright-Update. Cloudflare begrenzt einen Header-Wert auf 2000 Zeichen. Wie Cloudflare die Datei auswertet, lässt sich nur nach der Bereitstellung prüfen.
+- Schriften liegen selbst gehostet in `public/fonts/` unter der SIL Open Font License (Lizenztexte `OFL-Inter.txt` und `OFL-SpaceGrotesk.txt`). Quelle: Dateien `files/*-latin-wght-normal.woff2` und `files/*-latin-ext-wght-normal.woff2` aus den npm-Paketen `@fontsource-variable/inter` und `@fontsource-variable/space-grotesk`, jeweils Version 5.3.0 (die Pakete sind keine Abhängigkeit, die Dateien liegen im Repository). SHA-256:
+  - `inter-latin-wght-normal.woff2`: `3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62`
+  - `inter-latin-ext-wght-normal.woff2`: `34b9c504cab7a73e37b746343a449132e56cf7b5481af2cb81dc74dcff25c956`
+  - `space-grotesk-latin-wght-normal.woff2`: `0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d`
+  - `space-grotesk-latin-ext-wght-normal.woff2`: `952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166`
+- `sharp` ist per Override in `package.json` durch `empty-npm-package@1.0.0` (ISC, ohne Inhalt und ohne Skripte) ersetzt, weil seine libvips-Binärpakete unter LGPL-3.0 stehen (Entscheidung des Product Owners, 2026-11-27). Die Bild-Optimierung von Astro wird deshalb nicht genutzt (`passthroughImageService`).
+- Lizenz MPL-2.0 ist erlaubt (Entscheidung des Product Owners, 2026-11-27). Betroffen sind nur Bau- und Testwerkzeuge: `lightningcss` (feste Abhängigkeit von Vite, das Astro nutzt) und `axe-core` mit `@axe-core/playwright`. Keines davon wird mit der Website ausgeliefert; Pflichten aus der MPL entstehen nur bei geänderten MPL-Dateien.
+- `.astro`-Dateien formatiert Prettier mit `prettier-plugin-astro`.
+
 ## Veröffentlichung
 
 Veröffentlicht wird nur über einen Pull Request von `main` nach `production`, mit vollständig ausgefüllter Release-Checkliste in der Vorlage.
