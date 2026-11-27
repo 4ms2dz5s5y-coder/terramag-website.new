@@ -18,7 +18,8 @@ Für `main` und `production`:
 
 - Pull Request erforderlich, 0 Freigaben (OD-28: Prüfung über die Protokolle L1 und L2).
 - Pflicht-Check `ci` auf dem aktuellen head SHA. `ci` hängt an `lint`, `pin-check`, `unit`, `security`, `guard` und
-  `review-gate`; zusätzlich `guard` und `review-gate` direkt als Pflicht-Checks eintragen.
+  `review-gate` (ab P-SITE-01 auch `e2e`); zusätzlich `guard`, `review-gate` und `e2e` direkt als Pflicht-Checks
+  eintragen.
 - Kein Force-Push, kein Löschen.
 - Bypass-Liste leer.
 
