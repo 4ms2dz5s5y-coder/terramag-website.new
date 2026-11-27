@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deflateSync, gzipSync } from 'node:zlib';
+import { deflateRawSync, deflateSync, gzipSync, inflateSync } from 'node:zlib';
 import {
   EXIT_INPUT,
   EXIT_OK,
@@ -45,6 +45,7 @@ import {
   variants,
   base64Runs,
   MAX_PDF_STREAMS,
+  MAX_PDF_WALK_BYTES,
   PDF_HEADER_WINDOW,
   isZlibHeader,
 } from './pii-scan.mjs';
@@ -1676,6 +1677,39 @@ test('pdfStreams: fehlgeschlagenes Entpacken kostet nur die Stromlänge, nicht d
   const doc = Buffer.concat([pdfObj(fake), pdfObj(fake).subarray(9), pdfObj(fake).subarray(9)]);
   assert.equal(expandBinary(doc, { used: 0 }).unreadable, null);
   assert.deepEqual(rules(scanBlob(doc)), []);
+});
+
+test('pdfStreams: defekte Prüfsumme und wörtliches "endstream" verbergen die Adresse nicht (L2-42)', () => {
+  // zlib-Kopf, nicht letzter stored-Block mit "endstream", dann die Adresse komprimiert, dann falsche Prüfsumme.
+  const p1 = Buffer.from('pad endstream pad ');
+  const stored = Buffer.from([0x00, p1.length, 0x00, ~p1.length & 0xff, 0xff]);
+  const z = Buffer.concat([
+    Buffer.from([0x78, 0x9c]),
+    stored,
+    p1,
+    deflateRawSync(`(${MAIL}) Ende`),
+    Buffer.alloc(4),
+  ]);
+  assert.ok(!z.toString('latin1').includes(MAIL));
+  assert.throws(() => inflateSync(z));
+  assert.ok(hasMail(scanBlob(pdfObj(z))));
+});
+
+test('pdfStreams: das Lesen über "endstream" hinaus ist je Blob begrenzt (L2-41)', () => {
+  // Jeder Strom scheitert bis "endstream" und wird bis zum Blobende gelesen; 200 KB Füllung je Strom.
+  const opener = Buffer.concat([
+    Buffer.from([0x78, 0x9c, 0x00, 0x09, 0x00, 0xf6, 0xff]),
+    Buffer.from('endstream'),
+  ]);
+  const fill = Buffer.alloc(200 * 1024, 0x20);
+  const one = Buffer.concat([Buffer.from('\nstream\n'), opener, fill]);
+  const n = Math.ceil(Math.sqrt((2 * MAX_PDF_WALK_BYTES) / fill.length)) + 2;
+  const doc = Buffer.concat([Buffer.from('%PDF-1.7\n'), ...Array(n).fill(one)]);
+  assert.equal(expandBinary(doc, { used: 0 }).unreadable, 'pdf-budget');
+  assert.equal(
+    expandBinary(Buffer.concat([Buffer.from('%PDF-1.7\n'), one, one]), { used: 0 }).unreadable,
+    null,
+  );
 });
 
 test('pdfStreams: ein defekter Strom wird nur einmal belegt, auch bei drei Entpackversuchen (L1-41)', () => {

@@ -17,7 +17,8 @@
 // Prüfung des Product Owners abgedeckt. Bekannte Grenzen:
 // - entpackt werden nur gzip, zlib-Datenströme in PDF (nach Inhalt, beschädigte so weit wie möglich) und
 //   komprimierte PNG-Textblöcke; zip, 7z, xz, bzip2, zstd und rar meldet der Scan als nicht lesbar
-//   (unreadable-encoding), ebenso mehr als MAX_PDF_STREAMS Datenströme, Daten über dem Budget von 1 MB je Blob und
+//   (unreadable-encoding), ebenso mehr als MAX_PDF_STREAMS Datenströme, mehr als MAX_PDF_WALK_BYTES Lesestrecke
+//   über "endstream" hinaus, Daten über dem Budget von 1 MB je Blob und
 //   ein Format oder Base64, das jenseits von MAX_DEPTH noch zu lesen wäre. Freigabe nach Prüfung nur über
 //   pii-large-blobs.json (Blob-SHA);
 // - ein zlib-Strom, der gleich am Anfang beschädigt ist, ergibt nichts und bleibt still (Leser öffnen ihn nicht);
@@ -33,7 +34,7 @@
 // Treffer werden gekürzt ausgegeben: zwei Zeichen, dann "…".
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { constants as zlibConstants, gunzipSync, inflateSync } from 'node:zlib';
+import { constants as zlibConstants, gunzipSync, inflateRawSync, inflateSync } from 'node:zlib';
 import { isEntrypoint } from './coverage-lib.mjs';
 import { parseStrict } from './strict-json.mjs';
 
@@ -394,6 +395,8 @@ export const isZlibHeader = (b) =>
 
 /** Höchstzahl der Datenströme einer PDF, die der Scan liest; mehr ist nicht lesbar. */
 export const MAX_PDF_STREAMS = 1000;
+/** Höchstens so viele Eingabe-Bytes liest der Scan je Blob über das erste "endstream" eines Stroms hinaus. */
+export const MAX_PDF_WALK_BYTES = 16 * 1024 * 1024;
 
 /** Kopf komprimierter oder verpackter Formate, deren Inhalt der Scan nicht entpacken kann. */
 export const UNREADABLE_MAGIC = [
@@ -509,13 +512,23 @@ function pdfStreams(buf, budget) {
     for (let k = 0; k < 2 && /[\r\n \t]/.test(text[start] ?? ''); k++) start += 1;
     const data = buf.subarray(start, end);
     if (isZlibHeader(data)) {
-      // zlib endet an seinem eigenen Ende und übergeht, was folgt. Deshalb bis zum Ende des Blobs entpacken: Der Text
-      // "endstream" mitten in den komprimierten Daten schneidet den Strom so nicht ab.
-      // Ein Fehlschlag kostet einmal die Länge des Stroms bis "endstream", nicht den Rest des Blobs.
-      let out = inflateBounded(inflateSync, buf.subarray(start), budget, data.length);
-      // Beschädigt: ohne Abschluss entpacken, notfalls ohne die Prüfsumme (letzte 4 Bytes). Die Wiederholungen kosten
-      // bei Fehlschlag nichts mehr (der Strom ist schon belegt); ihre Arbeit ist durch die Stromlänge begrenzt.
+      // Zuerst nur bis "endstream" entpacken: Das reicht für gewöhnliche Ströme und kostet bei Fehlschlag einmal die
+      // Stromlänge. Scheitert das, steht vielleicht ein wörtliches "endstream" mitten in den komprimierten Daten. Dann
+      // bis zum Ende des Blobs lesen (zlib endet an seinem eigenen Ende): streng, dann roh ohne Prüfsumme und ohne
+      // Abschluss. Diese Läufe kosten bei Fehlschlag kein Budget mehr, ihre Eingabe zählt aber gegen
+      // MAX_PDF_WALK_BYTES (darüber: pdf-budget). Zuletzt die Teilentpackung bis "endstream", notfalls ohne die letzten
+      // 4 Bytes (Prüfsumme).
       const partial = (d, o) => inflateSync(d, { ...o, finishFlush: zlibConstants.Z_SYNC_FLUSH });
+      const rawPartial = (d, o) =>
+        inflateRawSync(d, { ...o, finishFlush: zlibConstants.Z_SYNC_FLUSH });
+      let out = inflateBounded(inflateSync, data, budget);
+      if (out === 'corrupt' && endAt !== -1) {
+        const tail = buf.subarray(start);
+        budget.walk = (budget.walk ?? 0) + tail.length;
+        if (budget.walk > MAX_PDF_WALK_BYTES) return { parts, unreadable: 'pdf-budget' };
+        out = inflateBounded(inflateSync, tail, budget, 0);
+        if (out === 'corrupt') out = inflateBounded(rawPartial, tail.subarray(2), budget, 0);
+      }
       if (out === 'corrupt') out = inflateBounded(partial, data, budget, 0);
       if (out === 'corrupt') out = inflateBounded(partial, data.subarray(0, -4), budget, 0);
       if (out === 'budget') return { parts, unreadable: 'pdf-budget' };
