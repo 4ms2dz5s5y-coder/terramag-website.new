@@ -8,9 +8,17 @@ const PUBLIC_HEADERS = fileURLToPath(new URL('../public/_headers', import.meta.u
 
 test('parseHeaders liest Blöcke, Kopfzeilen und überspringt Kommentare und Leerzeilen', () => {
   const rules = parseHeaders(
-    ['# Kommentar', '', '/*', '  X-A: eins', '  # eingerückter Kommentar', '', '/fonts/*', '  X-B: zwei', ''].join(
-      '\r\n',
-    ),
+    [
+      '# Kommentar',
+      '',
+      '/*',
+      '  X-A: eins',
+      '  # eingerückter Kommentar',
+      '',
+      '/fonts/*',
+      '  X-B: zwei',
+      '',
+    ].join('\r\n'),
   );
   assert.equal(rules.length, 2);
   assert.equal(rules[0].pattern, '/*');
@@ -20,7 +28,7 @@ test('parseHeaders liest Blöcke, Kopfzeilen und überspringt Kommentare und Lee
 });
 
 test('parseHeaders behält Wert mit Doppelpunkten und Leerzeichen', () => {
-  const [rule] = parseHeaders('/\n  Content-Security-Policy: default-src \'self\'; a:b\n');
+  const [rule] = parseHeaders("/\n  Content-Security-Policy: default-src 'self'; a:b\n");
   assert.equal(rule.headers.get('Content-Security-Policy'), "default-src 'self'; a:b");
 });
 

@@ -3,3 +3,6 @@ package-lock.json
 coverage/
 dist/
 .astro/
+*.astro
+test-results/
+playwright-report/

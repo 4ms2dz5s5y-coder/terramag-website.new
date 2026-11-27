@@ -153,6 +153,14 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 - Die Erlaubnisliste der Metadaten enthält außerdem die Relay-Domain des Dienstes Apple („privaterelay.appleid.com“). Adressen dort sind nur für Commits des Product Owners gedacht.
 - Team- und Impressumsdaten kommen ausschließlich aus den Produktions-Umgebungsvariablen `TM_TEAM_JSON` und `TM_IMPRESSUM_JSON`. In der ersten Version erscheinen nur Namen: keine Fotos, Rollen oder Lebensläufe.
 
+## Seitengerüst (Astro)
+
+- Build: `npm run build` erzeugt die statische Seite in `dist/`. Tests: `npm run test` (Einheiten), `npm run test:coverage` (mit Abdeckung), `npm run test:e2e` (Browser-Tests gegen `dist/`; zuerst `npm run build`). Für lokale Browser-Tests kann `PLAYWRIGHT_CHROMIUM_EXECUTABLE` auf einen vorhandenen Chromium zeigen.
+- Content-Security-Policy: Die Seite darf keine Inline-Stile (`style=""`, `<style>`) und keine Inline-Skripte enthalten und keine externen Hosts laden. Alle Stile liegen in `src/styles/`, Schriften und Bilder unter `public/`. Die Regeln stehen in `public/_headers`; die E2E-Tests prüfen sie.
+- Schriften liegen selbst gehostet in `public/fonts/` unter der SIL Open Font License (Lizenztexte `OFL-Inter.txt` und `OFL-SpaceGrotesk.txt`). Quellpakete: `@fontsource-variable/inter` und `@fontsource-variable/space-grotesk`, jeweils Version 5.3.0.
+- `sharp` ist per Override in `package.json` ausgeschlossen. Die Bild-Optimierung von Astro wird deshalb nicht genutzt (`passthroughImageService`).
+- `.astro`-Dateien werden nicht von Prettier formatiert (kein Astro-Plugin installiert; `.prettierignore`).
+
 ## Veröffentlichung
 
 Veröffentlicht wird nur über einen Pull Request von `main` nach `production`, mit vollständig ausgefüllter Release-Checkliste in der Vorlage.

@@ -67,7 +67,14 @@ async function handle(req, res, ctx) {
     return send(req, res, 400, headers, TEXT, Buffer.from('Ungültige Anfrage'));
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    return send(req, res, 405, { ...headers, allow: 'GET, HEAD' }, TEXT, Buffer.from('Methode nicht erlaubt'));
+    return send(
+      req,
+      res,
+      405,
+      { ...headers, allow: 'GET, HEAD' },
+      TEXT,
+      Buffer.from('Methode nicht erlaubt'),
+    );
   }
   const fixture = pathname.startsWith(FIXTURE_PREFIX);
   const found = fixture
@@ -80,7 +87,14 @@ async function handle(req, res, ctx) {
     return send(req, res, 404, headers, TEXT, Buffer.from('Nicht gefunden'));
   }
   const body = await readFile(found);
-  return send(req, res, 200, headers, MIME_TYPES[extname(found).toLowerCase()] ?? DEFAULT_MIME, body);
+  return send(
+    req,
+    res,
+    200,
+    headers,
+    MIME_TYPES[extname(found).toLowerCase()] ?? DEFAULT_MIME,
+    body,
+  );
 }
 
 /**
@@ -103,9 +117,6 @@ export function createServer(options = {}) {
   });
 }
 
-/** Der Server aus dem Einstieg (nur gesetzt, wenn dieses Modul direkt als Skript läuft). */
-export let entryServer = null;
-
 /** Startet einen Server auf 127.0.0.1; Port aus env.PORT (Standard 4321). */
 export function startFromEnv(env = process.env) {
   const server = createServer();
@@ -113,6 +124,5 @@ export function startFromEnv(env = process.env) {
   return server;
 }
 
-if (isEntrypoint(import.meta.url)) {
-  entryServer = startFromEnv();
-}
+// Nur wenn dieses Modul direkt als Skript läuft (etwa über "node scripts/serve-dist.mjs"), startet es den Server.
+export const entryServer = isEntrypoint(import.meta.url) ? startFromEnv() : null;

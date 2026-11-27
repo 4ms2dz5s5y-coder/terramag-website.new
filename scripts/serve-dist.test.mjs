@@ -1,16 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer, startFromEnv } from './serve-dist.mjs';
 
-const SERVE = fileURLToPath(new URL('./serve-dist.mjs', import.meta.url));
 const PUBLIC_HEADERS = fileURLToPath(new URL('../public/_headers', import.meta.url));
+const SERVE = fileURLToPath(new URL('./serve-dist.mjs', import.meta.url));
 
 /** Legt eine Testumgebung mit dist-, Fixture- und Kopfzeilen-Datei in einem temporären Ordner an. */
-function setup(headerText = '/*\n  X-Test: ja\n  Cache-Control: no-store\n/fonts/*\n  Cache-Control: immutable\n') {
+function setup(
+  headerText = '/*\n  X-Test: ja\n  Cache-Control: no-store\n/fonts/*\n  Cache-Control: immutable\n',
+) {
   const dir = mkdtempSync(join(tmpdir(), 'serve-'));
   const root = join(dir, 'dist');
   const fixtures = join(dir, 'fixtures');
@@ -203,18 +207,34 @@ test('startFromEnv ohne PORT nimmt 4321', async () => {
   await new Promise((done) => server.close(done));
 });
 
-test('läuft das Modul als Skript, startet es den Server aus der Umgebung', async () => {
-  const originalArgv = process.argv[1];
-  const originalPort = process.env.PORT;
-  process.argv[1] = SERVE;
-  process.env.PORT = '0';
+/** Ein freier TCP-Port auf 127.0.0.1 (kurz belegt und sofort wieder frei gegeben). */
+function freePort() {
+  return new Promise((done, fail) => {
+    const probe = createNetServer();
+    probe.once('error', fail);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => done(port));
+    });
+  });
+}
+
+test('als Skript gestartet antwortet der Server auf PORT mit den Kopfzeilen', async () => {
+  const port = await freePort();
+  // Ohne NODE_V8_COVERAGE: Der Kindprozess soll die Abdeckungsdaten nicht überschreiben.
+  const env = { ...process.env, PORT: String(port) };
+  delete env.NODE_V8_COVERAGE;
+  const child = spawn(process.execPath, [SERVE], { env, stdio: 'ignore' });
   try {
-    const mod = await import(`./serve-dist.mjs?einstieg=${Date.now()}`);
-    assert.ok(mod.entryServer.listening);
-    await new Promise((done) => mod.entryServer.close(done));
+    let res = null;
+    for (let versuch = 0; versuch < 50 && res === null; versuch++) {
+      res = await fetch(`http://127.0.0.1:${port}/gibt-es-nicht`).catch(() => null);
+      if (res === null) await new Promise((done) => setTimeout(done, 100));
+    }
+    assert.ok(res, 'Server antwortet nicht');
+    assert.equal(res.status, 404);
+    assert.match(res.headers.get('x-frame-options'), /DENY/);
   } finally {
-    process.argv[1] = originalArgv;
-    if (originalPort === undefined) delete process.env.PORT;
-    else process.env.PORT = originalPort;
+    child.kill();
   }
 });
