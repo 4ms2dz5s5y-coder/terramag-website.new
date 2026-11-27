@@ -18,10 +18,11 @@
 // - entpackt werden nur gzip, zlib-Datenströme in PDF (nach Inhalt, beschädigte so weit wie möglich) und
 //   komprimierte PNG-Textblöcke; zip, 7z, xz, bzip2, zstd und rar meldet der Scan als nicht lesbar
 //   (unreadable-encoding), ebenso mehr als MAX_PDF_STREAMS Datenströme, mehr als MAX_PDF_WALK_BYTES Lesestrecke
-//   über "endstream" hinaus, Daten über dem Budget von 1 MB je Blob und
+//   für Ströme, die bis "endstream" nicht entpackbar sind, Daten über dem Budget von 1 MB je Blob und
 //   ein Format oder Base64, das jenseits von MAX_DEPTH noch zu lesen wäre. Freigabe nach Prüfung nur über
 //   pii-large-blobs.json (Blob-SHA);
-// - ein zlib-Strom, der gleich am Anfang beschädigt ist, ergibt nichts und bleibt still (Leser öffnen ihn nicht);
+// - ein zlib-Strom, der gleich am Anfang beschädigt ist oder ein Wörterbuch verlangt (FDICT), ergibt nichts und
+//   bleibt still (Leser öffnen ihn nicht);
 // - Base64-Läufe, die keinen Text ergeben, werden als Binärdaten gelesen (strenge Regeln, etwa ein Bild als data-URI);
 // - Polyglott-Dateien: gelesen werden PNG an Byte 0 und PDF im Kopffenster; andere Formate nur als Blob mit Text;
 // - Adressen in der Platzhalter-Domain .invalid gelten als Platzhalter und werden nicht gemeldet;
@@ -395,7 +396,10 @@ export const isZlibHeader = (b) =>
 
 /** Höchstzahl der Datenströme einer PDF, die der Scan liest; mehr ist nicht lesbar. */
 export const MAX_PDF_STREAMS = 1000;
-/** Höchstens so viele Eingabe-Bytes liest der Scan je Blob über das erste "endstream" eines Stroms hinaus. */
+/**
+ * Höchstens so viele Eingabe-Bytes liest der Scan je Blob für Ströme, die sich bis "endstream" nicht entpacken lassen
+ * und deshalb ab ihrem Anfang bis zum Blobende gelesen werden (gezählt wird je Strom die Länge ab Stromanfang).
+ */
 export const MAX_PDF_WALK_BYTES = 16 * 1024 * 1024;
 
 /** Kopf komprimierter oder verpackter Formate, deren Inhalt der Scan nicht entpacken kann. */
@@ -494,7 +498,7 @@ export function expandBinary(buf, budget) {
  * wird so weit gelesen, wie er sich entpacken lässt; Leser lehnen ihn ohnehin ab, ein roter Scan wäre dort nur ein
  * Fehlalarm (zufällige Rohdaten mit zlib-ähnlichem Kopf). Ströme ohne zlib-Kopf (Bilder, roher Inhalt, andere
  * Filter) werden mit dem Blob roh gelesen und kosten kein Budget. "stream" darf mit CR, LF oder CRLF enden; fehlt
- * "endstream", reicht der letzte Strom bis zum Ende. Die Laufzeit ist begrenzt (höchstens MAX_PDF_STREAMS Ströme).
+ * "endstream", reicht ein Strom bis zum Ende des Blobs, und die Suche nach weiteren Strömen geht weiter. Die Laufzeit ist begrenzt (höchstens MAX_PDF_STREAMS Ströme).
  */
 function pdfStreams(buf, budget) {
   const parts = [];
@@ -516,8 +520,8 @@ function pdfStreams(buf, budget) {
       // Stromlänge. Scheitert das, steht vielleicht ein wörtliches "endstream" mitten in den komprimierten Daten. Dann
       // bis zum Ende des Blobs lesen (zlib endet an seinem eigenen Ende): streng, dann roh ohne Prüfsumme und ohne
       // Abschluss. Diese Läufe kosten bei Fehlschlag kein Budget mehr, ihre Eingabe zählt aber gegen
-      // MAX_PDF_WALK_BYTES (darüber: pdf-budget). Zuletzt die Teilentpackung bis "endstream", notfalls ohne die letzten
-      // 4 Bytes (Prüfsumme).
+      // MAX_PDF_WALK_BYTES (darüber: pdf-budget). Zuletzt die Teilentpackung bis "endstream"; scheitert auch sie an
+      // einem Datenfehler, das längste Anfangsstück, das sich noch entpacken lässt (Node verwirft sonst alles).
       const partial = (d, o) => inflateSync(d, { ...o, finishFlush: zlibConstants.Z_SYNC_FLUSH });
       const rawPartial = (d, o) =>
         inflateRawSync(d, { ...o, finishFlush: zlibConstants.Z_SYNC_FLUSH });
@@ -530,13 +534,36 @@ function pdfStreams(buf, budget) {
         if (out === 'corrupt') out = inflateBounded(rawPartial, tail.subarray(2), budget, 0);
       }
       if (out === 'corrupt') out = inflateBounded(partial, data, budget, 0);
-      if (out === 'corrupt') out = inflateBounded(partial, data.subarray(0, -4), budget, 0);
+      if (out === 'corrupt')
+        out = inflateBounded(partial, readablePrefix(partial, data, budget), budget, 0);
       if (out === 'budget') return { parts, unreadable: 'pdf-budget' };
       if (typeof out !== 'string') parts.push(out);
     }
-    if (endAt === -1) break;
   }
   return { parts, unreadable: null };
+}
+
+/**
+ * Längstes Anfangsstück von data, das sich ohne Fehler teilweise entpacken lässt (Binärsuche, höchstens etwa
+ * log2(Länge) Versuche, je durch das Restbudget begrenzt). Ein Anfangsstück vor einem Datenfehler entpackt fehlerfrei,
+ * jedes längere ab dem Fehler nicht. Erreicht ein Versuch das Budget, zählt das als lesbar: Der Aufrufer meldet dann
+ * pdf-budget. Die Versuche selbst kosten kein Budget.
+ */
+function readablePrefix(fn, data, budget) {
+  const left = Math.max(MAX_DECODED_BYTES - budget.used, 1);
+  let lo = 0;
+  let hi = data.length;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >>> 1;
+    try {
+      fn(data.subarray(0, mid), { maxOutputLength: left });
+      lo = mid;
+    } catch (err) {
+      if (err?.code === 'ERR_BUFFER_TOO_LARGE' || err instanceof RangeError) lo = mid;
+      else hi = mid;
+    }
+  }
+  return data.subarray(0, lo);
 }
 
 /** Regel für Inhalte, die der Scan nicht lesen kann; freigeben nur über pii-large-blobs.json (Blob-SHA). */

@@ -6,7 +6,13 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deflateRawSync, deflateSync, gzipSync, inflateSync } from 'node:zlib';
+import {
+  constants as zlibConstants,
+  deflateRawSync,
+  deflateSync,
+  gzipSync,
+  inflateSync,
+} from 'node:zlib';
 import {
   EXIT_INPUT,
   EXIT_OK,
@@ -1710,6 +1716,31 @@ test('pdfStreams: das Lesen über "endstream" hinaus ist je Blob begrenzt (L2-41
     expandBinary(Buffer.concat([Buffer.from('%PDF-1.7\n'), one, one]), { used: 0 }).unreadable,
     null,
   );
+});
+
+test('pdfStreams: Datenfehler mitten im Strom verwirft den lesbaren Anfang nicht (L2-43)', () => {
+  let seed = 7;
+  const noise = Buffer.alloc(30 * 1024);
+  for (let k = 0; k < noise.length; k++)
+    noise[k] = 97 + ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 20);
+  const z = Buffer.from(
+    deflateSync(Buffer.concat([Buffer.from(`Kopf (${MAIL}) `), noise]), { level: 9 }),
+  );
+  z[Math.floor(z.length * 0.3)] ^= 0x55;
+  assert.ok(!z.toString('latin1').includes(MAIL));
+  assert.throws(() => inflateSync(z, { finishFlush: zlibConstants.Z_SYNC_FLUSH }));
+  assert.ok(hasMail(scanBlob(pdfObj(z))));
+});
+
+test('pdfStreams: mehrere Ströme ohne "endstream" werden alle gelesen (L2-44)', () => {
+  const doc = Buffer.concat([
+    Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\nstream\n'),
+    deflateSync('harmlos'),
+    Buffer.from('\nendobj\n2 0 obj\n<< >>\nstream\n'),
+    deflateSync(`(${MAIL}) zwei`),
+    Buffer.from('\nendobj\n'),
+  ]);
+  assert.ok(hasMail(scanBlob(doc)));
 });
 
 test('pdfStreams: ein defekter Strom wird nur einmal belegt, auch bei drei Entpackversuchen (L1-41)', () => {
