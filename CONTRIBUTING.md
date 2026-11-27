@@ -19,12 +19,45 @@ Namen von Personen stehen nicht in diesem Repository. Die Zuordnung der Rollen l
    - **L1 Korrektheit:** Logik, Tests, Vollständigkeit gegenüber dem Paket, Richtigkeit der Aussagen.
    - **L2 Sicherheit und Architektur:** Sicherheitsheader, Datenschutz, personenbezogene Daten, Drittanbieter, Rechtsrisiken.
 
-   Jede Prüfung nennt den **geprüften Commit (head SHA)**. Die Befunde werden als Kommentar mit den Stufen P0 bis P3 angehängt. **P0 und P1 blockieren den Merge.** Bei P2 entscheidet der Product Owner und hält die Entscheidung pro Befund-ID fest. **Wird nach einer Prüfung noch etwas gepusht, laufen beide Prüfungen erneut auf dem neuen Stand.**
+   Jede Prüfung nennt den **geprüften Commit (head SHA)** und steht als Prüfprotokoll in der PR-Beschreibung (siehe „Review-Gate“). **P0 und P1 blockieren den Merge.** Bei P2 entscheidet der Product Owner und hält die Entscheidung pro Befund-ID fest. **Wird nach einer Prüfung noch etwas gepusht, laufen beide Prüfungen erneut auf dem neuen Stand.**
 
 5. Die automatischen Prüfungen (CI) müssen grün sein.
 6. **Der Product Owner liest die Änderung und mergt sie selbst.**
 
 **Übergangsphase:** Bis die automatischen Prüfungen vollständig stehen (Pakete P-REPO-01 bis P-CI-04), fehlen Teile der CI. Der Product Owner prüft dann selbst, und die Prüf-Agenten laufen manuell.
+
+## Review-Gate
+
+Der Job `review-gate` (Teil des Pflicht-Checks `ci`) prüft die PR-Beschreibung mit `scripts/review-record-check.mjs` aus der **Basis**. Jede Prüfung trägt ihr Protokoll als eigenen Codeblock mit der Sprachangabe `review-record` ein, strenges JSON nach `.review/schema-v1.json`:
+
+```json
+{
+  "schema_version": 1,
+  "lane": "L1",
+  "head_sha": "<40 Hex-Zeichen, aktueller head SHA>",
+  "prompt_sha256": "<SHA-256 von .review/prompts/L1.md in der Basis>",
+  "verdict": "approve",
+  "findings": [{ "id": "L1-1", "severity": "P2", "title": "…", "status": "open" }]
+}
+```
+
+Gezählt wird nur, was GitHub sichtbar darstellt: Codeblöcke (Backticks oder Tilden, jede Länge) und HTML-Kommentare werden erkannt; eine Zeile, die einen Kommentar enthält, zählt nicht. Ein Protokoll ist nur ein Codeblock aus genau drei Backticks mit `review-record`. Häkchen und `/disposition`-Zeilen dürfen höchstens 3 Leerzeichen eingerückt sein.
+
+Protokolle werden streng gelesen: ein doppelter JSON-Schlüssel macht ein Protokoll ungültig. Jede Zeile, die wie ein Protokoll-Zaun aussieht, aber nicht in der gültigen Form steht (eingerückt, mit Tilden, in einem Kommentar), macht die Beschreibung ungültig (`RECORD_MALFORMED`). Der Status `fixed` bedeutet: Die Prüfung hat auf genau diesem head SHA bestätigt, dass ein Befund einer früheren Runde behoben ist.
+
+Bestanden nur, wenn für L1 und L2 je **genau ein** gültiges Protokoll auf dem aktuellen head SHA steht, mit dem Prompt-Hash der Basis, Urteil `approve`, ohne offene P0/P1, und jeder offene P2 eine Entscheidung des Product Owners hat: eine eigene Zeile `/disposition L1-1 accept|reject|defer <Begründung>`. Protokolle älterer Stände zählen nicht. Fehlercodes: `RECORD_MISSING`, `RECORD_STALE`, `RECORD_MALFORMED` (auch: Beschreibung über 64 KB, kein gültiges JSON, Codeblock nicht geschlossen), `RECORD_DUPLICATE`, `PROMPT_MISMATCH`, `REVIEW_BLOCKED`, `P0P1_OPEN`, `P2_UNDISPOSITIONED`, `CI_CHANGE_UNCONFIRMED`.
+
+Ändert ein Pull Request `.github/**`, `.review/**`, `scripts/**`, `.gitleaks.toml`, `osv-scanner.toml`, `pii-large-blobs.json`, `license-policy.json`, `coverage-policy.json` oder `coverage-baseline.json`, schreibt der Job eine Warnung in die Job-Zusammenfassung und bleibt rot, bis der Product Owner in der Beschreibung das Häkchen `- [x] CI-Änderung vom Product Owner geprüft` setzt. Das Ändern der Beschreibung startet die CI neu (Ereignis `edited`).
+
+**Nur der Product Owner** setzt das Häkchen und schreibt `/disposition`-Zeilen, nie der Agent. Die Prüf-Agenten haben nur Lesezugriff; der Agent trägt ihre Protokolle unverändert ein.
+
+**Grenzen (OD-28).** Agent und Product Owner teilen ein Konto. Das Gate stellt Vollständigkeit und Aktualität fest, nicht, wer ein Protokoll oder eine Entscheidung geschrieben hat. Das verwendete Modell der Prüf-Agenten steht nicht im Repository; gepinnt sind Schema-Version und Prompt-Hash. Ein Rückbau des Gates sperrt alle Merges (fail closed) und braucht eine dokumentierte Umgehung durch den Product Owner.
+
+**Getrennte Jobs.** Richtlinien-Wächter und PII-Scan laufen im Job `guard`, das Review-Gate im Job `review-gate`. Beide führen keinen Code aus dem Pull Request aus: kein `npm ci`, keine npm-Skripte, Node-Version aus der `.nvmrc` der Basis. So kann PR-Code die Wächter weder über `$GITHUB_ENV` noch über lokale Git-Refs umlenken. Empfohlen: `guard` und `review-gate` zusätzlich zu `ci` als Pflicht-Checks im Ruleset eintragen. Dann blockiert auch ein PR, der die Jobs aus dem Workflow entfernt.
+
+**Bootstrap.** Fehlen `scripts/review-record-check.mjs`, `.review/prompts/L1.md` und `.review/prompts/L2.md` alle drei in der Basis (nur der Pull Request, der das Gate einführt), läuft die Kopie aus dem Pull Request, und zwar nur mit dem Label `policy-exception`. Fehlt nur ein Teil, bricht die CI ab. Die Prüfskripte `policy-guard.mjs` und `pii-scan.mjs` müssen immer in der Basis liegen; sonst bricht die CI ab.
+
+**Bewertungskorpus.** `.review/eval/` enthält die Fälle E-01 bis E-06 mit eingebauten Fehlern und den erwarteten Befunden (`cases.json`). Jede Änderung an den Prompts läuft den Korpus zweimal; die Ergebnisse stehen im Planungs-Repository.
 
 **Hinweis zu Rulesets:** Code-Owner-Freigaben dürfen nicht verpflichtend sein. Der Product Owner ist selbst Autor der Pull Requests und kann sie nicht freigeben.
 
@@ -37,9 +70,10 @@ Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verän
 - `tests/**` (Browser- und Integrationstests, sobald vorhanden)
 - `package.json`, `package-lock.json`, `**/npm-shrinkwrap.json`, `.npmrc`, `.nvmrc`
 - `.gitignore`, `.gitattributes`, `**/.gitattributes`
-- `.gitleaks.toml`, `.gitleaksignore` (Geheimnis-Prüfung)
+- `.gitleaks.toml`, `.gitleaksignore` (Geheimnis-Prüfung; die Ausnahmedatei ist zusätzlich nie erlaubt, siehe „Nie per Label aufhebbar“)
 - `.prettierrc`, `.prettierignore`, `.editorconfig`, `eslint.config.*`, `*.config.*`
 - `coverage-policy.json`, `coverage-baseline.json`, `license-policy.json` (Abdeckung und Lizenz)
+- `pii-large-blobs.json` (geprüfte große Dateien), `osv-scanner.toml` (Ausnahmen der Schwachstellenprüfung), `.review/**` (Prüfverfahren: Schema, Prompts, Bewertungskorpus)
 - `public/_headers`, `public/_redirects`
 - `astro.config.*`, `functions/**`, `wrangler.*`
 - `**/*.test.*`, `**/*-test.*`, `**/*_test.*`, `**/test-*.*`, `**/test.*`, `**/test/**` (Testdateien, auch in Unterordnern)
@@ -77,11 +111,23 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 
 **.npmrc.** Der Wächter prüft jede `.npmrc` im Stand HEAD. Erlaubt sind nur die Schlüssel `registry`, `save-exact`, `engine-strict`, `fund`, `audit`, `package-lock`, `ignore-scripts` und `audit-level` (ohne Beachtung der Groß-/Kleinschreibung). Jeder andere Schlüssel, etwa `node-options`, `script-shell`, `scope:registry` oder `replace-registry-host`, meldet `NPMRC_KEY_FORBIDDEN`. Der Schlüssel `registry` ist nur mit dem Wert `https://registry.npmjs.org/` erlaubt (der abschließende Schrägstrich ist optional); jeder andere Wert meldet ebenfalls `NPMRC_KEY_FORBIDDEN`. Jede `.npmrc` im Stand HEAD muss den Modus 100644 oder 100755 haben: ein symbolischer Link (120000) oder ein Gitlink (160000) meldet ebenfalls `NPMRC_KEY_FORBIDDEN`. Dieser Verstoß lässt sich durch kein Label aufheben.
 
-**Nie per Label aufhebbar** sind außerdem: `npm-shrinkwrap.json` im Stand HEAD (`SHRINKWRAP_FORBIDDEN`; npm ci liest sie vor `package-lock.json`), Paketeinträge in `package-lock.json` mit einer anderen Quelle als `https://registry.npmjs.org/` oder mit `link: true` (`LOCKFILE_SOURCE_FORBIDDEN`) und Gitlinks (Modus `160000`, `GITLINK_FORBIDDEN`).
+**Nie per Label aufhebbar** sind außerdem: `.gitleaksignore` in jedem Verzeichnis (`GITLEAKSIGNORE_FORBIDDEN`; gitleaks liest sie aus dem Stand), `npm-shrinkwrap.json` im Stand HEAD (`SHRINKWRAP_FORBIDDEN`; npm ci liest sie vor `package-lock.json`), Paketeinträge in `package-lock.json` mit einer anderen Quelle als `https://registry.npmjs.org/` oder mit `link: true` (`LOCKFILE_SOURCE_FORBIDDEN`) und Gitlinks (Modus `160000`, `GITLINK_FORBIDDEN`).
+
+**gitleaks.** In Pull Requests gelten die Regeln aus `.gitleaks.toml` der Basis. Jede `.gitleaksignore` im Stand wird vor dem Scan gelöscht und fehlt im Export; der Wächter meldet sie zusätzlich. Der Export des Arbeitsbaums liest jeden Blob von HEAD direkt (nicht `git archive`, das `export-ignore` beachtet).
 
 **Git-LFS-Zeiger.** Ein hinzugefügter Blob, der mit dem Kopf `version https://git-lfs.github.com/spec/v1` beginnt, meldet der Wächter als `LFS_POINTER_ADDED`. Das Label `policy-exception` hebt es auf; es setzt nur der Product Owner.
 
 **Automatisches Mergen.** Ein Pull Request mit geschützten Dateien darf nicht automatisch gemergt werden. Ist Auto-Merge aktiv (`PR_AUTO_MERGE`), meldet der Wächter `AUTO_MERGE_ON_GUARDED`: der Product Owner muss geschützte Pull Requests nach dem Lesen manuell mergen. Dieser Verstoß lässt sich durch kein Label aufheben.
+
+**Große und nicht lesbare Dateien im PII-Scan.** Der PII-Scan liest auch Base64-Läufe, die keinen Text ergeben, als Binärdaten (etwa ein Bild oder eine PDF als data-URI) und entpackt gzip, Flate-Datenströme in PDF und komprimierte PNG-Textblöcke. Umbrochenes Base64 (MIME, PEM) wird zusammengefügt; Base64 in Base64 wird ebenfalls dekodiert. In PDF-Datenströmen entscheidet der Inhalt, nicht das Wörterbuch: Jeder Strom mit zlib-Kopf wird entpackt, ein beschädigter so weit wie möglich, jeder andere roh gelesen.
+
+**Diese Fälle machen den Scan rot:** Blobs über 5 MB (`PII_SCAN_SKIPPED_LARGE`) und Inhalte, die er nicht lesen kann (Regel `unreadable-encoding`): zip, 7z, xz, bzip2, zstd, rar; mehr als 1000 PDF-Datenströme; mehr als 16 MB Lesestrecke je Blob für Ströme, die sich bis "endstream" nicht entpacken lassen und deshalb ab ihrem Anfang bis zum Blobende gelesen werden; dekodierte und entpackte Daten über dem Budget von 1 MB je Blob; zu tiefe Schachtelung.
+
+**Diese Fälle übersieht der Scan still (bekannte Grenzen, kein roter Scan):** umbrochenes Base64 mit einem Präfix oder Zeichen an jeder Zeile (etwa `> ` in zitierten E-Mails) oder mit Leerzeilen im Block (wird zeilenweise gelesen); ein Formatkopf, der in einem Base64-Lauf erst nach 64 Zeichen beginnt; E-Mail-Adressen in Binärdaten und in Base64-Text, der nur verschoben lesbar ist (Müll am Rand), mit einer Endung außerhalb der Liste gängiger Endungen; eine PDF, deren Kopf erst nach 1024 Bytes steht; ein zlib-Strom einer PDF, der gleich am Anfang beschädigt ist (PDF-Leser öffnen ihn ebenfalls nicht), dessen Kopf ungültige Prüfbits hat, der ein voreingestelltes Wörterbuch verlangt (FDICT) oder dem mehr als zwei Leerraum-Bytes vorangehen; PDF-Ströme mit anderen Kodierungen als zlib (etwa ASCII85, LZW). Solche Inhalte liest der Product Owner selbst.
+
+**Freigabe.** Hat der Product Owner eine solche Datei selbst geprüft, trägt er ihren Blob-SHA (`git hash-object <Datei>`) mit Begründung in `pii-large-blobs.json` ein (`{ "version": 1, "blobs": [{ "sha": "<40 Hex>", "reason": "<Text>" }] }`). Die Freigabe gilt nur für genau diesen Inhalt und nie für echte Treffer (E-Mail, Straße). In Pull Requests gilt die Liste nur aus der Basis (`PII_ALLOWLIST_REF`): erst den Eintrag in einem eigenen Pull Request mergen, dann die Datei. Die Liste ist ein geschützter Pfad.
+
+**Schwachstellen (osv-scanner).** Neben `npm audit` (ab high) prüft osv-scanner `package-lock.json` gegen die OSV-Datenbank, ohne Schwellwert. Ausnahmen stehen nur in `osv-scanner.toml`, jede mit `ignoreUntil` (Ablaufdatum) und `reason`. In Pull Requests gilt die Datei aus der Basis; fehlt sie dort, gilt die Kopie aus dem Pull Request nur mit dem Label `policy-exception`, sonst keine Ausnahme.
 
 **Größe der Git-Ausgabe.** Der Wächter liest die Ausgabe von git-Aufrufen bis 512 MiB (`GIT_MAX`). Ein größerer Stand bricht mit einem Fehler (ENOBUFS) ab und gilt als Eingabefehler (Exit-Code 2). Die Grenze anzuheben ist eine Änderung an `scripts/policy-guard.mjs` und läuft als eigener Pull Request mit Lesen durch den Product Owner.
 
@@ -90,6 +136,8 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 **Binärdateien.** Der Wächter meldet jede neue oder geänderte Datei, die git als binär klassifiziert (`BINARY_FILE_ADDED`). Ausgenommen sind nur Bild- und Schriftformate, deren Inhalt zur Endung passt: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.ico`, `.woff2` (Dateisignatur, also die ersten Bytes der Datei). Eine Datei mit falscher Signatur wird gemeldet. Das Label `policy-exception` hebt die Meldung auf; es setzt nur der Product Owner.
 
 **Verbleibendes Risiko (OD-28).** Ein Pull Request kann den Wächter (`scripts/policy-guard.mjs`), die Prüfkette (`.github/workflows/`) und die Prüfskripte selbst ändern. Der Wächter kann sich also nicht gegen eine Änderung seiner eigenen Datei oder des Workflows absichern. Deshalb liest der Product Owner jede Änderung an diesen Dateien Zeile für Zeile. Der Wächter sorgt dafür, dass solche Änderungen als roter Check sichtbar werden, solange das Label fehlt. Das Label setzt nur der Product Owner, nie der Agent. Jede Ausnahme in `license-policy.json` nennt zusätzlich eine prüfende Person im Feld `reviewer`.
+
+**Absichtliche Umgehung der Scanner (Rest zu OD-28).** PII-Scan und gitleaks fangen versehentliche und leicht verschleierte personenbezogene Daten und Geheimnisse, auch in Base64, in Bildern als data-URI und in den oben genannten komprimierten Formaten; was sie nicht lesen können, melden sie. Absichtlich kodierte Inhalte (verschlüsselt, in Base64, Hex oder anderen Alphabeten, in kurze Stücke zerlegt, in Bild- oder Schriftdateien versteckt) erkennt kein Scanner zuverlässig. Wer so etwas absichtlich tut, könnte ebenso den Workflow ändern; beides deckt nur das zeilenweise Lesen durch den Product Owner ab. Lange Kodierungen in einem Diff sind deshalb immer zu dekodieren und zu lesen, bevor das Label gesetzt wird. Eine Regel, die Kodierungen pauschal meldet, wurde geprüft und verworfen: Sie war mit einfachen Mitteln zu umgehen und meldete gewöhnliche Inhalte (Bilder als data-URI, öffentliche Schlüssel).
 
 **L2-03 (Rest zu OD-28).** Auto-Merge kann einen veralteten, aber grünen Pull Request mergen, wenn Auto-Merge erst nach einem grünen Lauf aktiviert wird. Das ist nur mit dem Label `policy-exception` möglich, das der Product Owner erst nach dem Lesen setzt. Deshalb aktiviert der Product Owner Auto-Merge auf geschützten Pull Requests nie.
 
