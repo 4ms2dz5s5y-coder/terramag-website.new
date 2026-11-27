@@ -1732,6 +1732,22 @@ test('pdfStreams: Datenfehler mitten im Strom verwirft den lesbaren Anfang nicht
   assert.ok(hasMail(scanBlob(pdfObj(z))));
 });
 
+test('pdfStreams: wörtliches "endstream" und späterer Datenfehler verbergen den lesbaren Teil nicht (L1-44, L2-46)', () => {
+  // zlib-Kopf, stored-Block mit "endstream", Block mit der Adresse (sync-flush), dann ungültiger Blocktyp.
+  const p1 = Buffer.from('pad endstream pad ');
+  const stored = Buffer.from([0x00, p1.length, 0x00, ~p1.length & 0xff, 0xff]);
+  const mid = deflateRawSync(`(${MAIL}) Ende`, { finishFlush: zlibConstants.Z_SYNC_FLUSH });
+  const z = Buffer.concat([
+    Buffer.from([0x78, 0x9c]),
+    stored,
+    p1,
+    mid,
+    Buffer.from([0x07, 0xff, 0xff]),
+  ]);
+  assert.ok(!z.toString('latin1').includes(MAIL));
+  assert.ok(hasMail(scanBlob(pdfObj(z))));
+});
+
 test('pdfStreams: mehrere Ströme ohne "endstream" werden alle gelesen (L2-44)', () => {
   const doc = Buffer.concat([
     Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\nstream\n'),

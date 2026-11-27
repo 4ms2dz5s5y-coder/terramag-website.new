@@ -498,7 +498,8 @@ export function expandBinary(buf, budget) {
  * wird so weit gelesen, wie er sich entpacken lässt; Leser lehnen ihn ohnehin ab, ein roter Scan wäre dort nur ein
  * Fehlalarm (zufällige Rohdaten mit zlib-ähnlichem Kopf). Ströme ohne zlib-Kopf (Bilder, roher Inhalt, andere
  * Filter) werden mit dem Blob roh gelesen und kosten kein Budget. "stream" darf mit CR, LF oder CRLF enden; fehlt
- * "endstream", reicht ein Strom bis zum Ende des Blobs, und die Suche nach weiteren Strömen geht weiter. Die Laufzeit ist begrenzt (höchstens MAX_PDF_STREAMS Ströme).
+ * "endstream", reicht ein Strom bis zum Ende des Blobs, und die Suche nach weiteren Strömen geht weiter. Die Laufzeit ist begrenzt durch MAX_PDF_STREAMS Ströme,
+ * das Budget der Ausgabe (MAX_DECODED_BYTES) und die Lesestrecke (MAX_PDF_WALK_BYTES).
  */
 function pdfStreams(buf, budget) {
   const parts = [];
@@ -520,22 +521,25 @@ function pdfStreams(buf, budget) {
       // Stromlänge. Scheitert das, steht vielleicht ein wörtliches "endstream" mitten in den komprimierten Daten. Dann
       // bis zum Ende des Blobs lesen (zlib endet an seinem eigenen Ende): streng, dann roh ohne Prüfsumme und ohne
       // Abschluss. Diese Läufe kosten bei Fehlschlag kein Budget mehr, ihre Eingabe zählt aber gegen
-      // MAX_PDF_WALK_BYTES (darüber: pdf-budget). Zuletzt die Teilentpackung bis "endstream"; scheitert auch sie an
-      // einem Datenfehler, das längste Anfangsstück, das sich noch entpacken lässt (Node verwirft sonst alles).
+      // MAX_PDF_WALK_BYTES (darüber: pdf-budget). Zuletzt die Teilentpackung derselben Quelle (bis
+      // "endstream" oder bis zum Blobende); scheitert sie an einem Datenfehler, das längste Anfangsstück, das sich noch
+      // entpacken lässt (Node verwirft sonst alles).
       const partial = (d, o) => inflateSync(d, { ...o, finishFlush: zlibConstants.Z_SYNC_FLUSH });
       const rawPartial = (d, o) =>
         inflateRawSync(d, { ...o, finishFlush: zlibConstants.Z_SYNC_FLUSH });
       let out = inflateBounded(inflateSync, data, budget);
+      // Quelle der Teilentpackung: bis "endstream", oder nach gescheitertem Versuch bis zum Blobende.
+      let src = data;
       if (out === 'corrupt' && endAt !== -1) {
-        const tail = buf.subarray(start);
-        budget.walk = (budget.walk ?? 0) + tail.length;
+        src = buf.subarray(start);
+        budget.walk = (budget.walk ?? 0) + src.length;
         if (budget.walk > MAX_PDF_WALK_BYTES) return { parts, unreadable: 'pdf-budget' };
-        out = inflateBounded(inflateSync, tail, budget, 0);
-        if (out === 'corrupt') out = inflateBounded(rawPartial, tail.subarray(2), budget, 0);
+        out = inflateBounded(inflateSync, src, budget, 0);
+        if (out === 'corrupt') out = inflateBounded(rawPartial, src.subarray(2), budget, 0);
       }
-      if (out === 'corrupt') out = inflateBounded(partial, data, budget, 0);
+      if (out === 'corrupt') out = inflateBounded(partial, src, budget, 0);
       if (out === 'corrupt')
-        out = inflateBounded(partial, readablePrefix(partial, data, budget), budget, 0);
+        out = inflateBounded(partial, readablePrefix(partial, src, budget), budget, 0);
       if (out === 'budget') return { parts, unreadable: 'pdf-budget' };
       if (typeof out !== 'string') parts.push(out);
     }
