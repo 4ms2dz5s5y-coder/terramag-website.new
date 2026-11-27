@@ -1670,3 +1670,10 @@ test('pdfStreams: Leerzeichen nach "stream" vor dem Zeilenende (L1-38)', () => {
   ]);
   assert.ok(hasMail(scanBlob(doc)));
 });
+
+test('pdfStreams: fehlgeschlagenes Entpacken kostet nur die Stromlänge, nicht den Rest des Blobs (L1-40)', () => {
+  const fake = Buffer.concat([Buffer.from([0x78, 0x9c]), Buffer.alloc(100 * 1024, 0xff)]);
+  const doc = Buffer.concat([pdfObj(fake), pdfObj(fake).subarray(9), pdfObj(fake).subarray(9)]);
+  assert.equal(expandBinary(doc, { used: 0 }).unreadable, null);
+  assert.deepEqual(rules(scanBlob(doc)), []);
+});

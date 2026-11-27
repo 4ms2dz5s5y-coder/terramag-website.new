@@ -408,10 +408,10 @@ const startsWithHex = (buf, hex) => buf.subarray(0, hex.length / 2).toString('he
 
 /**
  * Entpackt mit einer Obergrenze aus dem Budget. Ergebnis: die Bytes, 'budget' (Grenze erreicht) oder 'corrupt'.
- * Auch ein Fehlschlag kostet Budget (die Länge der Eingabe), damit viele defekte Datenströme die Laufzeit nicht
- * unbegrenzt erhöhen.
+ * Auch ein Fehlschlag kostet Budget (chargeLen, Standard: die Länge der Eingabe), damit viele defekte Datenströme die
+ * Laufzeit nicht unbegrenzt erhöhen.
  */
-function inflateBounded(fn, data, budget) {
+function inflateBounded(fn, data, budget, chargeLen = data.length) {
   const left = MAX_DECODED_BYTES - budget.used;
   if (left <= 0) return 'budget';
   try {
@@ -419,7 +419,7 @@ function inflateBounded(fn, data, budget) {
     budget.used += out.length;
     return out;
   } catch (err) {
-    budget.used += Math.min(data.length, left);
+    budget.used += Math.min(chargeLen, left);
     return err?.code === 'ERR_BUFFER_TOO_LARGE' || err instanceof RangeError ? 'budget' : 'corrupt';
   }
 }
@@ -511,7 +511,8 @@ function pdfStreams(buf, budget) {
     if (isZlibHeader(data)) {
       // zlib endet an seinem eigenen Ende und übergeht, was folgt. Deshalb bis zum Ende des Blobs entpacken: Der Text
       // "endstream" mitten in den komprimierten Daten schneidet den Strom so nicht ab.
-      let out = inflateBounded(inflateSync, buf.subarray(start), budget);
+      // Ein Fehlschlag kostet nur die Länge des Stroms bis "endstream", nicht den Rest des Blobs.
+      let out = inflateBounded(inflateSync, buf.subarray(start), budget, data.length);
       // Beschädigt: ohne Abschluss entpacken, notfalls ohne die Prüfsumme (letzte 4 Bytes).
       const partial = (d, o) => inflateSync(d, { ...o, finishFlush: zlibConstants.Z_SYNC_FLUSH });
       if (out === 'corrupt') out = inflateBounded(partial, data, budget);
