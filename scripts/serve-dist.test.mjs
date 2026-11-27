@@ -177,6 +177,33 @@ test('Fixtures liegen unter /__fixtures/ und tragen dieselben Kopfzeilen', async
   }
 });
 
+test('Datei zwischen stat und Lesen verschwunden ergibt 404 mit Kopfzeilen', async () => {
+  const env = setup();
+  const readFile = () => Promise.reject(new Error('ENOENT'));
+  const srv = await start({ ...env, readFile });
+  try {
+    const r = await srv.request('/e.txt');
+    assert.equal(r.status, 404);
+    assert.equal(r.headers.get('x-test'), 'ja');
+  } finally {
+    await srv.stop();
+  }
+});
+
+test('ein Fehler im Ablauf ergibt 500 statt eines Absturzes', async () => {
+  const env = setup();
+  const readFile = () => {
+    throw new Error('kaputt');
+  };
+  const srv = await start({ ...env, readFile });
+  try {
+    assert.equal((await srv.request('/e.txt')).status, 500);
+    assert.equal((await srv.request('/e.txt')).status, 500);
+  } finally {
+    await srv.stop();
+  }
+});
+
 test('ohne Optionen gelten die Standardpfade (public/_headers mit CSP)', async () => {
   const srv = await start({ headersFile: PUBLIC_HEADERS });
   try {

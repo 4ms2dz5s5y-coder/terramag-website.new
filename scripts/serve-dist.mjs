@@ -87,8 +87,7 @@ async function handle(req, res, ctx) {
     return send(req, res, 404, headers, TEXT, Buffer.from('Nicht gefunden'));
   }
   // Datei zwischen stat und readFile entfernt: wie fehlend behandeln.
-  const body = await readFile(found).catch(() => null);
-  /* node:coverage ignore next 3 */
+  const body = await ctx.readFile(found).catch(() => null);
   if (body === null) {
     return send(req, res, 404, headers, TEXT, Buffer.from('Nicht gefunden'));
   }
@@ -104,21 +103,23 @@ async function handle(req, res, ctx) {
 
 /**
  * Erzeugt den Server (noch nicht gestartet). Optionen: root (Standard ./dist), fixtures (Standard
- * tests/e2e/fixtures), headersFile (Standard public/_headers). Die Kopfzeilen werden beim Erzeugen gelesen.
+ * tests/e2e/fixtures), headersFile (Standard public/_headers), readFile (Standard fs.promises.readFile; für Tests
+ * der Fehlerpfade). Die Kopfzeilen werden beim Erzeugen gelesen.
  */
 export function createServer(options = {}) {
   const {
     root = ROOT_DEFAULT,
     fixtures = FIXTURES_DEFAULT,
     headersFile = HEADERS_DEFAULT,
+    readFile: read = readFile,
   } = options;
   const ctx = {
     root: resolve(root),
     fixtures: resolve(fixtures),
     rules: parseHeaders(readFileSync(headersFile, 'utf8')),
+    readFile: read,
   };
   return createHttpServer((req, res) => {
-    /* node:coverage ignore next 4 */
     handle(req, res, ctx).catch(() => {
       if (!res.headersSent) res.writeHead(500);
       res.end();

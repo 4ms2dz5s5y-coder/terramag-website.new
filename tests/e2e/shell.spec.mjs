@@ -76,6 +76,12 @@ for (const path of PAGES) {
       expect(await context.cookies()).toEqual([]);
     });
 
+    test('Permissions-Policy: keine Funktion erlaubt', async ({ page }) => {
+      await page.goto(path);
+      const allowed = await page.evaluate(() => document.featurePolicy.allowedFeatures());
+      expect(allowed).toEqual([]);
+    });
+
     test('Sprache ist Deutsch', async ({ page }) => {
       await page.goto(path);
       await expect(page.locator('html')).toHaveAttribute('lang', 'de');

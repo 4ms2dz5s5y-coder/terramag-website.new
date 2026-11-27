@@ -19,27 +19,13 @@ const PFLICHT = {
   'x-frame-options': 'DENY',
 };
 
-/** Funktionen, die die Permissions-Policy mindestens abschalten muss. */
-const AUS = [
-  'accelerometer',
-  'autoplay',
-  'bluetooth',
-  'browsing-topics',
-  'camera',
-  'display-capture',
-  'fullscreen',
-  'geolocation',
-  'gyroscope',
-  'hid',
-  'magnetometer',
-  'microphone',
-  'midi',
-  'payment',
-  'screen-wake-lock',
-  'serial',
-  'usb',
-  'xr-spatial-tracking',
-];
+/**
+ * Alle Funktionen, die Chromium 1243 (Playwright 1.65.0) kennt, gelesen mit document.featurePolicy.features().
+ * Die Architektur verlangt: alles aus. Neue Funktionen späterer Browser meldet der E2E-Test (allowedFeatures).
+ */
+const AUS = JSON.parse(
+  readFileSync(new URL('./permissions-policy-features.json', import.meta.url), 'utf8'),
+);
 
 const lower = (headers) =>
   Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
@@ -53,16 +39,14 @@ for (const path of [
   test(`_headers: Pflicht-Kopfzeilen für ${path}`, () => {
     const actual = lower(headersFor(RULES, path));
     for (const [name, value] of Object.entries(PFLICHT)) assert.equal(actual[name], value, name);
-    const policy = actual['permissions-policy'] ?? '';
-    const off = new Set(
-      policy
-        .split(',')
-        .map((p) => p.trim())
-        .filter((p) => p.endsWith('=()'))
-        .map((p) => p.slice(0, -3)),
+    const entries = (actual['permissions-policy'] ?? '').split(',').map((p) => p.trim());
+    const values = new Map(
+      entries.map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]),
     );
-    for (const feature of AUS) assert.ok(off.has(feature), `Permissions-Policy: ${feature} fehlt`);
-    assert.ok(!/=\((?!\))/.test(policy), 'Permissions-Policy erlaubt eine Funktion');
+    for (const [feature, value] of values)
+      assert.equal(value, '()', `Permissions-Policy erlaubt ${feature}`);
+    for (const feature of AUS)
+      assert.equal(values.get(feature), '()', `Permissions-Policy: ${feature} fehlt`);
   });
 }
 
