@@ -1,6 +1,6 @@
 // Tests des Seitengerüsts: Kopfzeilen, Content-Security-Policy, Herkunft der Anfragen, Sprache, Tastaturbedienung,
 // Verbot von Inline-Stilen und Inline-Skripten sowie Barrierefreiheit (axe). Negativ-Proben beweisen die Prüfer.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -61,11 +61,19 @@ for (const path of PAGES) {
     test('nur Anfragen an die eigene Herkunft', async ({ page, baseURL }) => {
       const read = await instrument(page);
       await page.goto(path);
-      await page.waitForLoadState('load');
+      await page.waitForLoadState('networkidle');
       const { requests } = await read();
       const origin = new URL(baseURL).origin;
       const externals = requests.filter((url) => new URL(url).origin !== origin);
       expect(externals.map((url) => `EXTERNAL_REQUEST ${url}`)).toEqual([]);
+    });
+
+    test('keine Cookies', async ({ page, context }) => {
+      const response = await page.goto(path);
+      await page.waitForLoadState('networkidle');
+      expect(response.headers()['set-cookie']).toBeUndefined();
+      expect(await page.evaluate(() => document.cookie)).toBe('');
+      expect(await context.cookies()).toEqual([]);
     });
 
     test('Sprache ist Deutsch', async ({ page }) => {
@@ -103,6 +111,22 @@ for (const path of PAGES) {
     });
   });
 }
+
+test('Kopfzeilen gelten auch für 404 und Schriften', async ({ request }) => {
+  for (const path of ['/gibt-es-nicht', '/fonts/inter-latin-wght-normal.woff2']) {
+    const response = await request.get(path);
+    const actual = response.headers();
+    for (const [name, value] of Object.entries(headersFor(RULES, path))) {
+      expect(actual[name], `${path} ${name}`).toBe(value);
+    }
+  }
+});
+
+test('dist enthält keine Source-Maps', () => {
+  const dist = fileURLToPath(new URL('../../dist', import.meta.url));
+  const maps = readdirSync(dist, { recursive: true }).filter((f) => String(f).endsWith('.map'));
+  expect(maps).toEqual([]);
+});
 
 test.describe('Negativ-Proben (Prüfer müssen anschlagen)', () => {
   test('Inline-<style> wird als CSP-Verletzung erkannt', async ({ page }) => {

@@ -86,7 +86,12 @@ async function handle(req, res, ctx) {
   if (found === null) {
     return send(req, res, 404, headers, TEXT, Buffer.from('Nicht gefunden'));
   }
-  const body = await readFile(found);
+  // Datei zwischen stat und readFile entfernt: wie fehlend behandeln.
+  const body = await readFile(found).catch(() => null);
+  /* node:coverage ignore next 3 */
+  if (body === null) {
+    return send(req, res, 404, headers, TEXT, Buffer.from('Nicht gefunden'));
+  }
   return send(
     req,
     res,
@@ -113,7 +118,11 @@ export function createServer(options = {}) {
     rules: parseHeaders(readFileSync(headersFile, 'utf8')),
   };
   return createHttpServer((req, res) => {
-    void handle(req, res, ctx);
+    /* node:coverage ignore next 4 */
+    handle(req, res, ctx).catch(() => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
   });
 }
 

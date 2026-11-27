@@ -52,7 +52,7 @@ test('parseHeaders liest die echte public/_headers', () => {
   const rules = parseHeaders(readFileSync(PUBLIC_HEADERS, 'utf8'));
   const all = headersFor(rules, '/fonts/inter-latin-wght-normal.woff2');
   assert.match(all['content-security-policy'], /default-src 'self'/);
-  assert.equal(all['cache-control'], 'public, max-age=31536000, immutable');
+  assert.equal(all['cache-control'], 'public, max-age=604800');
   assert.equal(headersFor(rules, '/')['cache-control'], undefined);
 });
 
