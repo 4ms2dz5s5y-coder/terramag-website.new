@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "terramag-review-record-v1",
+  "title": "TerraMag Prüfprotokoll v1",
+  "description": "Ein Protokoll je Prüfung (L1, L2) und head SHA, als Codeblock mit der Sprachangabe review-record in der PR-Beschreibung. Durchgesetzt von scripts/review-record-check.mjs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "lane", "head_sha", "prompt_sha256", "verdict", "findings"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "lane": { "enum": ["L1", "L2"] },
+    "head_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "prompt_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "verdict": { "enum": ["approve", "block"] },
+    "findings": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "severity", "title", "status"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^L[12]-\\d{1,3}$" },
+          "severity": { "enum": ["P0", "P1", "P2", "P3"] },
+          "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "status": { "enum": ["open", "fixed"] }
+        }
+      }
+    }
+  }
+}

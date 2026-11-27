@@ -2,21 +2,37 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  constants as zlibConstants,
+  deflateRawSync,
+  deflateSync,
+  gzipSync,
+  inflateSync,
+} from 'node:zlib';
+import {
   EXIT_INPUT,
   EXIT_OK,
   EXIT_VIOLATION,
+  LARGE_ALLOWLIST_FILE,
   MAX_BLOB_BYTES,
   base64Texts,
+  base64Payloads,
+  expandBinary,
+  scanBlob,
+  MAX_DEPTH,
+  MIN_BINARY_RUN,
+  MAX_DECODED_BYTES,
+  UNREADABLE_RULE,
   cliMain,
   decodedText,
   codePoints,
   utf16Structured,
   isBinary,
+  loadLargeAllowlist,
   lossyText,
   LOSSY_HEAD,
   findHits,
@@ -26,13 +42,18 @@ import {
   normalize,
   objectPaths,
   parseBatchCheck,
+  parseLargeAllowlist,
   parseCatFileBatch,
   parseCommitMeta,
   redact,
-  scanBlob,
   scanPrMeta,
   utf32,
   variants,
+  base64Runs,
+  MAX_PDF_STREAMS,
+  MAX_PDF_WALK_BYTES,
+  PDF_HEADER_WINDOW,
+  isZlibHeader,
 } from './pii-scan.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./pii-scan.mjs', import.meta.url));
@@ -264,7 +285,7 @@ test('übergroße Blobs (über 5 MB) sind ein Fehler; genau 5 MB wird gelesen', 
   assert.equal(r.code, EXIT_VIOLATION);
   assert.ok(r.error.some((l) => l.startsWith('PII_SCAN_SKIPPED_LARGE: "gross.bin"')));
 
-  const edge = Buffer.alloc(MAX_BLOB_BYTES, 0x61);
+  const edge = Buffer.alloc(MAX_BLOB_BYTES, 0x2e);
   const ok = repo({ 'grenze.bin': edge });
   rm(t, ok.dir);
   const r2 = scan(ok.dir);
@@ -933,4 +954,817 @@ test('Kombinations- und Formatzeichen zählen als Text (Emoji-Folgen, NFD)', () 
     assert.equal(isBinary(buf), false);
     assert.ok(scanBlob(buf).some((h) => h.rule === 'street-address'));
   }
+});
+
+// ---------- Liste großer Blobs (pii-large-blobs.json) ----------
+
+/** Blob-SHA eines Inhalts (wie git hash-object, ohne Schreiben in ein Repository). */
+const blobSha = (data) =>
+  execFileSync('git', ['hash-object', '--stdin'], {
+    cwd: tmpdir(),
+    input: data,
+    encoding: 'utf8',
+  }).trim();
+
+const largeList = (blobs) => JSON.stringify({ version: 1, blobs });
+const GROSS = Buffer.alloc(MAX_BLOB_BYTES + 1, 0x61); // zur Laufzeit erzeugt, nie als Fixture committet
+const GROSS_ENTRY = { sha: blobSha(GROSS), reason: 'Testdatei, vom Product Owner geprüft' };
+
+test('parseLargeAllowlist: gültige Liste liefert die SHAs als Menge', () => {
+  const set = parseLargeAllowlist(largeList([GROSS_ENTRY]));
+  assert.deepEqual([...set], [GROSS_ENTRY.sha]);
+  assert.equal(parseLargeAllowlist(largeList([])).size, 0);
+});
+
+const rejects = (name, text) =>
+  test(`parseLargeAllowlist lehnt ab: ${name}`, () => {
+    assert.throws(() => parseLargeAllowlist(text), /pii-large-blobs\.json/);
+  });
+
+rejects('Zeichenkette auf oberster Ebene', '"text"');
+rejects('Zahl auf oberster Ebene', '5');
+rejects('null', 'null');
+rejects('Array statt Objekt', '[]');
+rejects('zusätzlicher Schlüssel auf oberster Ebene', '{"version":1,"blobs":[],"extra":1}');
+rejects('version 2', '{"version":2,"blobs":[]}');
+rejects('blobs ist kein Array', '{"version":1,"blobs":{}}');
+rejects('Eintrag ist eine Zeichenkette', '{"version":1,"blobs":["x"]}');
+rejects('Eintrag ist null', '{"version":1,"blobs":[null]}');
+rejects('Eintrag ist ein Array', '{"version":1,"blobs":[[]]}');
+rejects('Eintrag mit zusätzlichem Schlüssel', largeList([{ ...GROSS_ENTRY, extra: 1 }]));
+rejects('Eintrag ohne sha', largeList([{ reason: 'Testdatei, geprüft' }]));
+rejects('sha kein String', largeList([{ sha: 1, reason: 'Testdatei, geprüft' }]));
+rejects('sha in Großbuchstaben', largeList([{ ...GROSS_ENTRY, sha: 'A'.repeat(40) }]));
+rejects('sha zu kurz', largeList([{ ...GROSS_ENTRY, sha: 'a'.repeat(39) }]));
+rejects('Begründung zu kurz', largeList([{ ...GROSS_ENTRY, reason: 'ab' }]));
+rejects('Begründung nur Leerraum', largeList([{ ...GROSS_ENTRY, reason: '  a  ' }]));
+rejects('Begründung kein String', largeList([{ ...GROSS_ENTRY, reason: 42 }]));
+
+test('parseLargeAllowlist: ungültiges JSON wirft den JSON-Fehler', () => {
+  assert.throws(() => parseLargeAllowlist('{'), SyntaxError);
+});
+
+test('loadLargeAllowlist: committete Liste wird aus HEAD gelesen', (t) => {
+  const { dir } = repo({
+    'gross.bin': 'klein\n',
+    [LARGE_ALLOWLIST_FILE]: largeList([GROSS_ENTRY]),
+  });
+  rm(t, dir);
+  assert.deepEqual([...loadLargeAllowlist(dir)], [GROSS_ENTRY.sha]);
+});
+
+test('loadLargeAllowlist: fehlende Liste in HEAD ergibt eine leere Menge', (t) => {
+  const { dir } = repo({ 'a.txt': 'klein\n' });
+  rm(t, dir);
+  assert.equal(loadLargeAllowlist(dir).size, 0);
+});
+
+test('großer Blob ohne Liste: Exit 1 mit PII_SCAN_SKIPPED_LARGE', (t) => {
+  const { dir } = repo({ 'gross.bin': GROSS });
+  rm(t, dir);
+  const r = scan(dir);
+  assert.equal(r.code, EXIT_VIOLATION);
+  assert.ok(r.error.some((l) => l.startsWith('PII_SCAN_SKIPPED_LARGE: "gross.bin"')));
+  assert.ok(!r.log.some((l) => l.startsWith('PII_SCAN_LARGE_ALLOWED')));
+});
+
+test('großer Blob mit SHA in committeter Liste: Exit 0 mit PII_SCAN_LARGE_ALLOWED', (t) => {
+  const { dir } = repo({ 'gross.bin': GROSS, [LARGE_ALLOWLIST_FILE]: largeList([GROSS_ENTRY]) });
+  rm(t, dir);
+  const r = scan(dir);
+  assert.equal(r.code, EXIT_OK);
+  assert.deepEqual(r.error, []);
+  const line = r.log.find((l) => l.startsWith('PII_SCAN_LARGE_ALLOWED'));
+  assert.ok(line, 'Hinweis fehlt');
+  assert.ok(line.startsWith('PII_SCAN_LARGE_ALLOWED: "gross.bin"'));
+  assert.ok(line.includes(GROSS_ENTRY.sha));
+  assert.ok(line.includes(LARGE_ALLOWLIST_FILE));
+});
+
+test('großer Blob, dessen SHA nicht in der Liste steht: bleibt ein Fehler', (t) => {
+  const other = blobSha(Buffer.from('anderer Inhalt'));
+  const { dir } = repo({
+    'gross.bin': GROSS,
+    [LARGE_ALLOWLIST_FILE]: largeList([{ sha: other, reason: 'Testdatei, geprüft' }]),
+  });
+  rm(t, dir);
+  const r = scan(dir);
+  assert.equal(r.code, EXIT_VIOLATION);
+  assert.ok(r.error.some((l) => l.startsWith('PII_SCAN_SKIPPED_LARGE: "gross.bin"')));
+});
+
+test('Liste nur in der Arbeitskopie, nicht committet: wird ignoriert', (t) => {
+  const { dir } = repo({ 'gross.bin': GROSS });
+  rm(t, dir);
+  writeFileSync(join(dir, LARGE_ALLOWLIST_FILE), largeList([GROSS_ENTRY]));
+  const r = scan(dir);
+  assert.equal(r.code, EXIT_VIOLATION);
+  assert.ok(r.error.some((l) => l.startsWith('PII_SCAN_SKIPPED_LARGE: "gross.bin"')));
+});
+
+test('ungültige Liste in HEAD: Exit 2 (Eingabefehler)', (t) => {
+  const { dir } = repo({ 'gross.bin': GROSS, [LARGE_ALLOWLIST_FILE]: '{"version":2,"blobs":[]}' });
+  rm(t, dir);
+  const r = scan(dir);
+  assert.equal(r.code, EXIT_INPUT);
+  assert.ok(r.error[0].startsWith('EINGABE_UNGUELTIG: pii-large-blobs.json'));
+});
+
+test('PII_ALLOWLIST_REF: Eintrag nur im PR-Stand, nicht in der Basis, gibt den Blob nicht frei', (t) => {
+  const { dir, git } = repo({ 'a.txt': 'klein\n' });
+  rm(t, dir);
+  git('branch', 'basis');
+  writeFileSync(join(dir, 'gross.bin'), GROSS);
+  writeFileSync(join(dir, LARGE_ALLOWLIST_FILE), largeList([GROSS_ENTRY]));
+  git('add', '-A');
+  git('commit', '-qm', 'pr');
+  const out = { log: [], error: [] };
+  const log = { log: (m) => out.log.push(m), error: (m) => out.error.push(m) };
+  assert.equal(main(log, dir, ['HEAD'], { PII_ALLOWLIST_REF: 'basis' }), EXIT_VIOLATION);
+  assert.ok(out.error.some((l) => l.startsWith('PII_SCAN_SKIPPED_LARGE: "gross.bin"')));
+  // Ohne Variable gilt HEAD (Push auf main nach dem Merge): dort ist der Eintrag geprüft und gemergt.
+  assert.equal(main({ log() {}, error() {} }, dir, ['HEAD'], {}), EXIT_OK);
+});
+
+test('PII_ALLOWLIST_REF: Eintrag in der Basis gibt den Blob im PR frei', (t) => {
+  const { dir, git } = repo({ [LARGE_ALLOWLIST_FILE]: largeList([GROSS_ENTRY]) });
+  rm(t, dir);
+  git('branch', 'basis');
+  writeFileSync(join(dir, 'gross.bin'), GROSS);
+  git('add', '-A');
+  git('commit', '-qm', 'pr');
+  assert.equal(
+    main({ log() {}, error() {} }, dir, ['HEAD'], { PII_ALLOWLIST_REF: 'basis' }),
+    EXIT_OK,
+  );
+});
+
+test('PII_ALLOWLIST_REF: ungültiger oder als Option lesbarer Wert ist ein Eingabefehler', (t) => {
+  const { dir } = repo({ 'a.txt': 'klein\n' });
+  rm(t, dir);
+  for (const ref of ['--output=x', '-x', 'a b', 'a:b']) {
+    assert.throws(() => loadLargeAllowlist(dir, ref), /PII_ALLOWLIST_REF ungültig/);
+    assert.equal(
+      main({ log() {}, error() {} }, dir, ['HEAD'], { PII_ALLOWLIST_REF: ref }),
+      EXIT_INPUT,
+    );
+  }
+});
+
+test('pii-large-blobs.json mit doppeltem Schlüssel ist ungültig', () => {
+  assert.throws(
+    () => parseLargeAllowlist('{"version":1,"blobs":[],"blobs":[]}'),
+    /doppelter Schlüssel/,
+  );
+});
+
+test('freigegebener großer Blob steht in der Job-Zusammenfassung (nur SHA und Größe)', (t) => {
+  const { dir } = repo({ 'gross.bin': GROSS, [LARGE_ALLOWLIST_FILE]: largeList([GROSS_ENTRY]) });
+  rm(t, dir);
+  const summary = join(dir, '..', `summary-${process.pid}-${Date.now()}.md`);
+  t.after(() => rmSync(summary, { force: true }));
+  assert.equal(
+    main({ log() {}, error() {} }, dir, ['HEAD'], { GITHUB_STEP_SUMMARY: summary }),
+    EXIT_OK,
+  );
+  const text = readFileSync(summary, 'utf8');
+  assert.ok(text.includes(GROSS_ENTRY.sha));
+  assert.ok(!text.includes('gross.bin'));
+});
+
+// ---------- Binärdaten in Base64, entpackte Formate, Budget (L2-13, L2-18, L2-19, L2-20) ----------
+
+/** PNG-Chunk: Länge, Typ, Daten, Prüfsumme (die Prüfsumme liest der Scan nicht; Nullen genügen). */
+const chunk = (type, data) => {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  return Buffer.concat([len, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]);
+};
+const PNG_SIG = Buffer.from('89504e470d0a1a0a', 'hex');
+const png = (...chunks) =>
+  Buffer.concat([
+    PNG_SIG,
+    chunk('IHDR', Buffer.alloc(13)),
+    ...chunks,
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+const ztxt = (text) =>
+  chunk('zTXt', Buffer.concat([Buffer.from('Comment\0\0', 'latin1'), deflateSync(text)]));
+const itxt = (text, compressed = true) =>
+  chunk(
+    'iTXt',
+    Buffer.concat([
+      Buffer.from(`Comment\0${compressed ? '\x01' : '\x00'}\0de\0\0`, 'latin1'),
+      compressed ? deflateSync(text) : Buffer.from(text),
+    ]),
+  );
+const pdf = (...streams) =>
+  Buffer.concat([
+    Buffer.from('%PDF-1.7\n', 'latin1'),
+    // Ein Buffer ist ein Flate-Strom; { raw } ein Strom ohne Filter.
+    ...streams.flatMap((st, k) => [
+      Buffer.from(
+        `${k + 1} 0 obj\n${st.raw ? '<<>>' : '<< /Filter /FlateDecode >>'}\nstream\n`,
+        'latin1',
+      ),
+      st.raw ?? st,
+      Buffer.from('\nendstream\nendobj\n', 'latin1'),
+    ]),
+  ]);
+const rules = (hits) => hits.map((h) => `${h.rule}:${h.value}`);
+const hasMail = (hits) => hits.some((h) => h.rule === 'personal-email');
+
+test('scanBlob: Bild als data-URI mit E-Mail in tEXt wird als Binärdatei gelesen (L2-18)', () => {
+  const image = png(
+    chunk('tEXt', Buffer.from(`Author\0${MAIL}`, 'latin1')),
+    chunk('IDAT', Buffer.alloc(64, 0)),
+  );
+  const html = Buffer.from(`<img src="data:image/png;base64,${image.toString('base64')}">`);
+  assert.ok(hasMail(scanBlob(html)));
+});
+
+test('scanBlob: E-Mail mit Domain in Großbuchstaben in Binärdaten wird gefunden (L2-20)', () => {
+  const upper = j('max.muster', '@', 'GMAIL', '.COM');
+  assert.ok(
+    hasMail(
+      scanBlob(
+        Buffer.concat([Buffer.alloc(16, 0), Buffer.from(` ${upper} `), Buffer.alloc(16, 0)]),
+      ),
+    ),
+  );
+});
+
+test('expandBinary: PNG zTXt und komprimiertes iTXt werden entpackt; unkomprimiertes iTXt bleibt roh', () => {
+  const ex = expandBinary(png(ztxt(MAIL), itxt(STREET), itxt('roh', false)), { used: 0 });
+  assert.equal(ex.unreadable, null);
+  assert.deepEqual(ex.parts.map(String), [MAIL, STREET]);
+  assert.ok(hasMail(scanBlob(png(ztxt(MAIL)))));
+  // Unvollständige Chunks (ohne Nullbyte) werden übersprungen.
+  assert.deepEqual(
+    expandBinary(png(chunk('zTXt', Buffer.from('x')), chunk('iTXt', Buffer.from('x'))), { used: 0 })
+      .parts,
+    [],
+  );
+  assert.deepEqual(
+    expandBinary(png(chunk('iTXt', Buffer.from('k\0\x01\0de'))), { used: 0 }).parts,
+    [],
+  );
+  assert.deepEqual(
+    expandBinary(png(chunk('iTXt', Buffer.from('k\0\x01\0de\0x'))), { used: 0 }).parts,
+    [],
+  );
+});
+
+test('expandBinary: defektes zTXt ist nicht lesbar', () => {
+  const bad = png(chunk('zTXt', Buffer.from('Comment\0\0kein-deflate', 'latin1')));
+  assert.deepEqual(expandBinary(bad, { used: 0 }), { parts: [], unreadable: 'png-ztxt' });
+});
+
+test('scanBlob: PDF mit Flate-Datenstrom wird entpackt, auch als data-URI in Text (L2-13)', () => {
+  const doc = pdf(deflateSync(`BT (${MAIL}) Tj ET`), { raw: Buffer.from('roh-ohne-flate') });
+  assert.ok(hasMail(scanBlob(doc)));
+  const json = Buffer.from(
+    JSON.stringify({ file: `data:application/pdf;base64,${doc.toString('base64')}` }),
+  );
+  assert.ok(hasMail(scanBlob(json)));
+  // Ein Datenstrom ohne "endstream" beendet das Lesen.
+  assert.deepEqual(expandBinary(Buffer.from('%PDF-1.7\nstream\nabc', 'latin1'), { used: 0 }), {
+    parts: [],
+    unreadable: null,
+  });
+});
+
+test('expandBinary: PDF über dem Budget ist nicht lesbar', () => {
+  const doc = pdf(deflateSync(Buffer.alloc(MAX_DECODED_BYTES, 0x20)), deflateSync('x'));
+  assert.equal(expandBinary(doc, { used: 0 }).unreadable, 'pdf-budget');
+});
+
+test('scanBlob: gzip wird entpackt; defektes gzip ist nicht lesbar', () => {
+  assert.ok(hasMail(scanBlob(gzipSync(`Kontakt: ${MAIL}\n`))));
+  assert.deepEqual(rules(scanBlob(Buffer.from('1f8b0800ffffffff', 'hex'))), [
+    `${UNREADABLE_RULE}:gzip`,
+  ]);
+});
+
+test('scanBlob: zip, 7z, xz, bzip2, zstd und rar sind nicht lesbar (fail closed)', () => {
+  for (const [name, hex] of [
+    ['zip', '504b0304'],
+    ['7z', '377abcaf271c'],
+    ['xz', 'fd377a585a00'],
+    ['bzip2', '425a68'],
+    ['zstd', '28b52ffd'],
+    ['rar', '526172211a07'],
+  ]) {
+    const blob = Buffer.concat([Buffer.from(hex, 'hex'), Buffer.alloc(32, 0)]);
+    assert.ok(rules(scanBlob(blob)).includes(`${UNREADABLE_RULE}:${name}`), name);
+  }
+});
+
+test('base64Payloads: Binärlauf ab MIN_BINARY_RUN, kürzere Läufe und Textläufe nicht', () => {
+  const bin = Buffer.alloc(MIN_BINARY_RUN, 0).toString('base64');
+  assert.equal(base64Payloads(`x ${bin} y`, { used: 0 }).binaries.length, 1);
+  assert.equal(
+    base64Payloads(`x ${Buffer.alloc(16, 0).toString('base64')} y`, { used: 0 }).binaries.length,
+    0,
+  );
+  const url = Buffer.from(Array.from({ length: 96 }, (_, i) => (i * 37) & 0xff)).toString(
+    'base64url',
+  );
+  assert.ok(/[-_]/.test(url));
+  assert.equal(base64Payloads(url, { used: 0 }).binaries.length, 1);
+  assert.equal(
+    base64Payloads(b64(`Lesbarer Text ${MAIL} `.repeat(4)), { used: 0 }).binaries.length,
+    0,
+  );
+});
+
+test('scanBlob: erschöpftes Base64-Budget meldet nicht lesbar, statt still abzubrechen (L2-19)', () => {
+  const big = Buffer.alloc(MAX_DECODED_BYTES + 3, 0x20).toString('base64');
+  const text = Buffer.from(`${big}\n${b64(`Kontakt ${MAIL}`)}\n`);
+  assert.ok(rules(scanBlob(text)).includes(`${UNREADABLE_RULE}:base64-budget`));
+  assert.equal(base64Payloads(big, { used: 0 }).overflow, true);
+});
+
+test('scanBlob: Schachtelung über MAX_DEPTH ist nicht lesbar', () => {
+  let blob = Buffer.from(MAIL);
+  for (let i = 0; i < MAX_DEPTH + 1; i++) blob = gzipSync(blob);
+  assert.ok(rules(scanBlob(blob)).includes(`${UNREADABLE_RULE}:depth`));
+});
+
+test('nicht lesbarer Blob: Exit 1; mit SHA in der Liste freigegeben, echte Treffer bleiben Fehler', (t) => {
+  const zip = Buffer.concat([Buffer.from('504b0304', 'hex'), Buffer.alloc(32, 0)]);
+  const sha = blobSha(zip);
+  const a = repo({ 'archiv.zip': zip });
+  rm(t, a.dir);
+  const r = scan(a.dir);
+  assert.equal(r.code, EXIT_VIOLATION);
+  assert.ok(r.error.some((l) => l.includes(UNREADABLE_RULE)));
+  const b = repo({
+    'archiv.zip': zip,
+    [LARGE_ALLOWLIST_FILE]: largeList([{ sha, reason: 'Testarchiv, geprüft' }]),
+  });
+  rm(t, b.dir);
+  const r2 = scan(b.dir);
+  assert.equal(r2.code, EXIT_OK, JSON.stringify(r2));
+  assert.ok(r2.log.some((l) => l.startsWith('PII_SCAN_LARGE_ALLOWED: "archiv.zip"')));
+  const withMail = Buffer.concat([zip, Buffer.from(` ${MAIL} `)]);
+  const c = repo({
+    'archiv.zip': withMail,
+    [LARGE_ALLOWLIST_FILE]: largeList([{ sha: blobSha(withMail), reason: 'Testarchiv, geprüft' }]),
+  });
+  rm(t, c.dir);
+  const r3 = scan(c.dir);
+  assert.equal(r3.code, EXIT_VIOLATION);
+  assert.ok(r3.error.some((l) => l.includes('personal-email')));
+});
+
+// ---------- Runde 5: umbrochenes Base64, Budget je Lauf, PDF fail closed, Tiefe, TLDs ----------
+
+const pdfObj = (stream, dict = '<< /Filter /FlateDecode >>') =>
+  Buffer.concat([
+    Buffer.from(`%PDF-1.7\n1 0 obj\n${dict}\nstream\n`, 'latin1'),
+    stream,
+    Buffer.from('\nendstream\nendobj\n', 'latin1'),
+  ]);
+
+test('base64Runs: umbrochene Kodierung mit fester Breite wird zusammengefügt', () => {
+  const run = Buffer.alloc(300, 7).toString('base64');
+  const wrapped = run.match(/.{1,76}/g).join('\n');
+  assert.deepEqual(base64Runs(`Kopf\n${wrapped}\nEnde`), [run]);
+  assert.deepEqual(
+    base64Runs(
+      `data:x;base64,${run.slice(0, 40)}\n${run
+        .slice(40)
+        .match(/.{1,76}/g)
+        .join('\n')}`,
+    ),
+    [run],
+  );
+  // "=" am Ende schließt den Block; eine längere Zeile gehört nicht dazu; kurze zweite Zeile beginnt keinen Block.
+  assert.deepEqual(base64Runs('QUJDREVGR0hJSktMTU5PUA==\nQUJDREVGR0hJSktMTU5PUA'), [
+    'QUJDREVGR0hJSktMTU5PUA==',
+    'QUJDREVGR0hJSktMTU5PUA',
+  ]);
+  assert.deepEqual(
+    base64Runs('QUJDREVGR0hJSktMTU5PUA\nkurz'),
+    ['QUJDREVGR0hJSktMTU5PUA', 'kurz'].slice(0, 1),
+  );
+  assert.deepEqual(base64Runs(`${'A'.repeat(20)}\n${'B'.repeat(20)}\n${'C'.repeat(30)}`), [
+    'A'.repeat(20) + 'B'.repeat(20),
+    'C'.repeat(30),
+  ]);
+  assert.deepEqual(base64Runs(`${'A'.repeat(20)} x\n${'B'.repeat(20)}`), [
+    'A'.repeat(20),
+    'B'.repeat(20),
+  ]);
+});
+
+test('scanBlob: E-Mail über einem Zeilenumbruch in umbrochenem Base64 wird gefunden (L1-14)', () => {
+  const text = `${'Füllung '.repeat(9)}${MAIL} Ende`;
+  for (let shift = 0; shift < 76; shift += 5) {
+    const enc = Buffer.from(`${'x'.repeat(shift)}${text}`).toString('base64');
+    const wrapped = enc.match(/.{1,76}/g).join('\r\n');
+    assert.ok(hasMail(scanBlob(Buffer.from(`${wrapped}\n`))), String(shift));
+  }
+});
+
+test('scanBlob: umbrochene PDF als Base64 wird gelesen (L2-13)', () => {
+  const doc = pdfObj(deflateSync(`BT (${MAIL}) Tj ET`));
+  const wrapped = doc
+    .toString('base64')
+    .match(/.{1,76}/g)
+    .join('\n');
+  assert.ok(hasMail(scanBlob(Buffer.from(`Anhang:\n${wrapped}\nEnde`))));
+});
+
+test('base64Payloads: derselbe Lauf in mehreren Lesarten kostet das Budget nur einmal (L1-15)', () => {
+  const run = b64('Lesbarer Inhalt '.repeat(8));
+  const budget = { used: 0 };
+  base64Payloads(run, budget);
+  const once = budget.used;
+  base64Payloads(run, budget);
+  assert.equal(budget.used, once);
+  // ASCII-Text: UTF-8 und Latin-1 liefern dieselben Läufe; 0,6 MB wären bei doppelter Zählung zu viel.
+  const near = 'Lorem ipsum. '.repeat(Math.floor((MAX_DECODED_BYTES * 0.6) / 13));
+  assert.ok(
+    !rules(scanBlob(Buffer.from(`${b64(near)}\n`))).includes(`${UNREADABLE_RULE}:base64-budget`),
+  );
+});
+
+test('expandBinary: beschädigter zlib-Strom wird so weit gelesen, wie er sich entpacken lässt (L1-13, L1-34, L2-35)', () => {
+  const bad = Buffer.from(deflateSync(`(${MAIL})`));
+  bad[bad.length - 1] ^= 0xff; // falsche Prüfsumme
+  assert.ok(hasMail(scanBlob(pdfObj(bad))));
+  const truncated = deflateSync(`(${MAIL}) ${'x'.repeat(5000)}`).subarray(0, 60);
+  assert.ok(hasMail(scanBlob(pdfObj(truncated))));
+  // Zufällige Rohdaten mit zlib-ähnlichem Kopf: kein Fehlalarm.
+  const fake = Buffer.concat([
+    Buffer.from([0x78, 0x9c]),
+    Buffer.from('kein deflate, nur roher Inhalt'),
+  ]);
+  assert.deepEqual(rules(scanBlob(pdfObj(fake, '<< /Length 9 >>'))), []);
+  const big = pdfObj(deflateSync(Buffer.alloc(MAX_DECODED_BYTES + 10, 0x20)));
+  assert.equal(expandBinary(big, { used: 0 }).unreadable, 'pdf-budget');
+  assert.equal(
+    expandBinary(pdfObj(deflateSync('x')), { used: MAX_DECODED_BYTES }).unreadable,
+    'pdf-budget',
+  );
+  assert.deepEqual(
+    expandBinary(pdfObj(Buffer.from('jpeg'), '<< /Filter /DCTDecode >>'), { used: 0 }),
+    {
+      parts: [],
+      unreadable: null,
+    },
+  );
+});
+
+test('expandBinary: "stream" mit CR, Leerraum vor dem zlib-Kopf, fehlendes "endstream" (L2-34, L1-35)', () => {
+  const z = deflateSync(`(${MAIL})`);
+  const head = Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\n', 'latin1');
+  const tail = Buffer.from('\nendstream\n', 'latin1');
+  assert.ok(hasMail(scanBlob(Buffer.concat([head, Buffer.from('stream\r'), z, tail]))));
+  assert.ok(hasMail(scanBlob(Buffer.concat([head, Buffer.from('stream\n\n'), z, tail]))));
+  assert.ok(hasMail(scanBlob(Buffer.concat([head, Buffer.from('stream\r\n'), z]))));
+});
+
+test('expandBinary: PNG-PDF-Polyglott: beide Teile werden gelesen (L2-36)', () => {
+  const image = png(chunk('tEXt', Buffer.from('Note\0%PDF-1.7', 'latin1')));
+  assert.ok(
+    hasMail(scanBlob(Buffer.concat([image, pdfObj(deflateSync(`(${MAIL})`)).subarray(9)]))),
+  );
+  const badPng = png(chunk('zTXt', Buffer.from('Comment\0\0kein-deflate', 'latin1')));
+  assert.equal(expandBinary(badPng, { used: 0 }).unreadable, 'png-ztxt');
+  const overBudget = Buffer.concat([
+    Buffer.from('%PDF-1.7\n'),
+    pdfObj(deflateSync(Buffer.alloc(MAX_DECODED_BYTES + 10, 0x20))).subarray(9),
+  ]);
+  assert.equal(expandBinary(overBudget, { used: 0 }).unreadable, 'pdf-budget');
+});
+
+test('scanBlob: Base64 in Binärdaten ohne Format an der Tiefengrenze meldet "depth" (L1-32, L2-23)', () => {
+  const inner = Buffer.concat([
+    Buffer.alloc(96, 0),
+    Buffer.from(` ${b64(`Kontakt ${MAIL} bitte`)} `),
+    Buffer.alloc(96, 0),
+  ]);
+  let t = inner.toString('base64');
+  for (let i = 0; i < MAX_DEPTH - 1; i++) t = b64(t);
+  assert.ok(rules(scanBlob(Buffer.from(t))).includes(`${UNREADABLE_RULE}:depth`));
+});
+
+test('expandBinary: mehr als MAX_PDF_STREAMS Datenströme sind nicht lesbar', () => {
+  const one = Buffer.from('1 0 obj\n<< >>\nstream\nx\nendstream\nendobj\n', 'latin1');
+  const doc = Buffer.concat([Buffer.from('%PDF-1.7\n'), ...Array(MAX_PDF_STREAMS + 1).fill(one)]);
+  assert.equal(expandBinary(doc, { used: 0 }).unreadable, 'pdf-streams');
+});
+
+test('scanBlob: PDF mit viel Text wird trotzdem entpackt (L2-22)', () => {
+  const doc = Buffer.concat([
+    Buffer.from(`%PDF-1.7\n${'% Kommentar mit viel lesbarem Text\n'.repeat(300)}`, 'latin1'),
+    pdfObj(deflateSync(`(${MAIL})`)).subarray(9),
+  ]);
+  assert.equal(isBinary(doc), false);
+  assert.ok(hasMail(scanBlob(doc)));
+});
+
+test('scanBlob: kurzes gzip in Base64, auch mit Präfix, wird gelesen (L1-18, L2-24)', () => {
+  const gz = gzipSync(MAIL).toString('base64');
+  assert.ok(gz.length < MIN_BINARY_RUN);
+  assert.ok(hasMail(scanBlob(Buffer.from(`x${gz} `))));
+  assert.ok(hasMail(scanBlob(Buffer.from(` ${gz} `))));
+});
+
+test('scanBlob: Base64 in Base64 wird verschachtelt dekodiert (L2-23)', () => {
+  const inner = `Text ${gzipSync(MAIL).toString('base64')} Ende`;
+  assert.ok(hasMail(scanBlob(Buffer.from(b64(inner)))));
+  assert.ok(hasMail(scanBlob(Buffer.from(b64(`a ${b64(`Kontakt ${MAIL}`)} b`)))));
+});
+
+test('scanBlob: Binärdaten ohne Format an der Tiefengrenze werden gelesen, nicht als nicht lesbar gemeldet (L1-19)', () => {
+  const text = `${'Q'.repeat(120)} ${MAIL}`;
+  const hits = rules(scanBlob(Buffer.from(gzipSync(text).toString('base64'))));
+  assert.ok(hits.some((h) => h.startsWith('personal-email')));
+  assert.ok(!hits.includes(`${UNREADABLE_RULE}:depth`));
+  let deep = Buffer.concat([Buffer.alloc(8, 0), Buffer.from(` ${MAIL} `), Buffer.alloc(8, 0)]);
+  for (let i = 0; i < MAX_DEPTH; i++) deep = gzipSync(deep);
+  const r = scanBlob(deep);
+  assert.ok(hasMail(r));
+  assert.ok(!rules(r).includes(`${UNREADABLE_RULE}:depth`));
+});
+
+test('scanBlob: Blob über MAX_BLOB_BYTES (etwa eine Commit-Nachricht) ist nicht lesbar statt Ausnahme (L1-16)', () => {
+  assert.deepEqual(rules(scanBlob(Buffer.alloc(MAX_BLOB_BYTES + 1, 0x41))), [
+    `${UNREADABLE_RULE}:size`,
+  ]);
+});
+
+test('strenge E-Mail-Regel: weitere Länderendungen in Binärdaten (L1-17, L2-25)', () => {
+  for (const tld of ['ru', 'ua', 'us', 'xyz', 'jp']) {
+    const addr = j('max', '@', 'web', '.', tld);
+    const blob = Buffer.concat([
+      Buffer.alloc(16, 0),
+      Buffer.from(` ${addr} `),
+      Buffer.alloc(16, 0),
+    ]);
+    assert.ok(hasMail(scanBlob(blob)), tld);
+  }
+});
+
+// ---------- Runde 6: PDF-Vorspann, Filter, Linearität, Tiefe, Dedupe ----------
+
+test('expandBinary: PDF-Kopf nach Vorspann (BOM, Zeilenumbruch, bis 1024 Bytes) wird erkannt (L2-27)', () => {
+  const doc = pdfObj(deflateSync(`(${MAIL})`));
+  for (const pre of ['\n', '\r\n', '﻿', 'x'.repeat(PDF_HEADER_WINDOW)]) {
+    assert.ok(
+      hasMail(scanBlob(Buffer.concat([Buffer.from(pre), doc]))),
+      JSON.stringify(pre.slice(0, 3)),
+    );
+  }
+  assert.deepEqual(
+    expandBinary(Buffer.concat([Buffer.alloc(PDF_HEADER_WINDOW + 1, 0x78), doc]), { used: 0 }),
+    {
+      parts: [],
+      unreadable: null,
+    },
+  );
+});
+
+test('expandBinary: Wörterbuch zählt nicht; jeder zlib-Strom wird gelesen, auch mit Escapes, Zeichenketten, Ketten (L1-25, L1-26, L2-21, L2-33)', () => {
+  const good = deflateSync(`(${MAIL})`);
+  for (const dict of [
+    '<< /Fil#74er /FlateDecode >>',
+    '<< /F#69lter /FlateDecode >>',
+    '<< /Title (/Filter /DCTDecode >>) /Filter /FlateDecode >>',
+    '<< /Filter [/DCTDecode /FlateDecode] >>',
+    '<< /Filter 5 0 R >>',
+    '<< /Length 9 >>',
+  ]) {
+    assert.ok(hasMail(scanBlob(pdfObj(good, dict))), dict);
+  }
+  // Daten ohne zlib-Kopf werden nie als nicht lesbar gemeldet, gleich welcher Filter genannt ist.
+  for (const dict of ['<< /Filter /FlateDecode >>', '<< /Filter 5 0 R >>', '<< /Filter /Neu >>']) {
+    assert.equal(
+      expandBinary(pdfObj(Buffer.from('rohinh'), dict), { used: 0 }).unreadable,
+      null,
+      dict,
+    );
+  }
+});
+
+test('isZlibHeader: Methode 8, Fenster bis 32 KB, Prüfbits', () => {
+  assert.equal(isZlibHeader(deflateSync('x')), true);
+  assert.equal(isZlibHeader(Buffer.from([0x78])), false);
+  assert.equal(isZlibHeader(Buffer.from([0x79, 0x9c])), false);
+  assert.equal(isZlibHeader(Buffer.from([0x88, 0x1c])), false);
+  assert.equal(isZlibHeader(Buffer.from([0x78, 0x00])), false);
+});
+
+test('expandBinary: PNG mit "%PDF-" im Textblock bleibt eine PNG (L1-27)', () => {
+  const image = png(chunk('tEXt', Buffer.from('Note\0%PDF-1.7', 'latin1')), ztxt(MAIL));
+  assert.ok(hasMail(scanBlob(image)));
+});
+
+test('scanBlob: Binärdaten an der Tiefengrenze melden "depth" (L2-23)', () => {
+  let t = Buffer.concat([
+    Buffer.alloc(8, 0),
+    Buffer.from(` ${MAIL} `),
+    Buffer.alloc(80, 0),
+  ]).toString('base64');
+  for (let i = 0; i < MAX_DEPTH; i++) t = `a ${b64(t)} b`;
+  assert.ok(rules(scanBlob(Buffer.from(t))).includes(`${UNREADABLE_RULE}:depth`));
+});
+
+test('expandBinary: zufälliges "1f 8b" ohne gültigen gzip-Kopf ist kein gzip (L2-32)', () => {
+  assert.deepEqual(expandBinary(Buffer.from('1f8b00ff', 'hex'), { used: 0 }), {
+    parts: [],
+    unreadable: null,
+  });
+  assert.deepEqual(expandBinary(Buffer.from('1f8b08ff00', 'hex'), { used: 0 }), {
+    parts: [],
+    unreadable: null,
+  });
+});
+
+test('PDF: lange Ziffernfolgen laufen linear (L2-30)', () => {
+  const doc = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(1024 * 1024, 0x30)]);
+  const t0 = Date.now();
+  scanBlob(doc);
+  assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
+});
+
+test('expandBinary: gültige PDF mit mehreren Objekten meldet nichts; "endstream" ist kein Strombeginn', () => {
+  const obj = (n, body) =>
+    Buffer.concat([
+      Buffer.from(`${n} 0 obj\n<< /Filter /FlateDecode /Length 9 >>\nstream\n`, 'latin1'),
+      deflateSync(body),
+      Buffer.from('\nendstream\nendobj\n', 'latin1'),
+    ]);
+  const doc = Buffer.concat([
+    Buffer.from('%PDF-1.7\n'),
+    obj(1, 'eins'),
+    obj(2, 'zwei'),
+    obj(3, 'drei'),
+  ]);
+  const ex = expandBinary(doc, { used: 0 });
+  assert.equal(ex.unreadable, null);
+  assert.deepEqual(ex.parts.map(String), ['eins', 'zwei', 'drei']);
+});
+
+test('expandBinary: viele Datenströme laufen linear (L2-30)', () => {
+  const one = Buffer.from('stream\nx\nendstream\n', 'latin1');
+  const doc = Buffer.concat([
+    Buffer.from('%PDF-1.7\n'),
+    Buffer.alloc(4 * 1024 * 1024, 0x20),
+    ...Array(MAX_PDF_STREAMS).fill(one),
+  ]);
+  const t0 = Date.now();
+  expandBinary(doc, { used: 0 });
+  assert.ok(Date.now() - t0 < 2000, `${Date.now() - t0} ms`);
+});
+
+test('scanBlob: Text an der Tiefengrenze mit weiterem Base64 ist nicht lesbar (L2-23)', () => {
+  let t = `Kontakt ${MAIL}`;
+  for (let i = 0; i < MAX_DEPTH + 1; i++) t = `a ${b64(t)} b`;
+  assert.ok(rules(scanBlob(Buffer.from(t))).includes(`${UNREADABLE_RULE}:depth`));
+});
+
+test('base64Payloads: derselbe Lauf wird flacher erneut gelesen, tiefer nicht (L2-29)', () => {
+  const run = b64(`Kontakt ${MAIL}`);
+  const budget = { used: 0 };
+  assert.equal(base64Payloads(run, budget, 3).texts.length > 0, true);
+  assert.equal(base64Payloads(run, budget, 1).texts.length > 0, true);
+  assert.equal(base64Payloads(run, budget, 2).texts.length, 0);
+});
+
+// ---------- Runde 7: Budget nur für ergiebige Läufe, rohe PDF-Ströme, Formatkopf nach Vorspann ----------
+
+test('base64Payloads: Bezeichner und Pfade ohne Ergebnis kosten kein Budget (L1-23)', () => {
+  const budget = { used: 0 };
+  const p = base64Payloads(
+    '/usr/share/doc/libexample/copyright abcdefghijklmnopqrstuvwxyz0123',
+    budget,
+  );
+  assert.equal(budget.used, 0);
+  assert.deepEqual(p.binaries, []);
+});
+
+test('expandBinary: Ströme ohne Filter oder mit Bildfilter werden nicht entpackt und kosten kein Budget (L1-24)', () => {
+  const budget = { used: 0 };
+  const img = pdfObj(Buffer.alloc(300 * 1024, 0xab), '<< /Filter /DCTDecode >>');
+  const raw = pdfObj(Buffer.alloc(300 * 1024, 0x20), '<< /Length 1 >>');
+  for (let i = 0; i < 5; i++)
+    assert.equal(expandBinary(Buffer.concat([img, raw]), budget).unreadable, null);
+  assert.equal(budget.used, 0);
+});
+
+test('scanBlob: Formatkopf nach Vorspann von 4 bis 60 Zeichen im Base64-Lauf wird gelesen (L1-18)', () => {
+  const gz = gzipSync(`Kontakt ${MAIL}`).toString('base64');
+  for (const pre of ['abcd', 'abcdefgh', 'x'.repeat(40)]) {
+    assert.ok(hasMail(scanBlob(Buffer.from(` ${pre}${gz} `))), pre);
+  }
+});
+
+test('pdfStreams: "endstream" mitten in komprimierten Daten schneidet den Strom nicht ab (L1-36)', () => {
+  const stored = deflateSync(Buffer.from(`pad endstream pad (${MAIL}) Ende`), { level: 0 });
+  assert.ok(hasMail(scanBlob(pdfObj(stored))));
+});
+
+test('pdfStreams: Leerzeichen nach "stream" vor dem Zeilenende (L1-38)', () => {
+  const doc = Buffer.concat([
+    Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\nstream  \n', 'latin1'),
+    deflateSync(`(${MAIL})`),
+    Buffer.from('\nendstream\n', 'latin1'),
+  ]);
+  assert.ok(hasMail(scanBlob(doc)));
+});
+
+test('pdfStreams: fehlgeschlagenes Entpacken kostet nur die Stromlänge, nicht den Rest des Blobs (L1-40)', () => {
+  const fake = Buffer.concat([Buffer.from([0x78, 0x9c]), Buffer.alloc(100 * 1024, 0xff)]);
+  const doc = Buffer.concat([pdfObj(fake), pdfObj(fake).subarray(9), pdfObj(fake).subarray(9)]);
+  assert.equal(expandBinary(doc, { used: 0 }).unreadable, null);
+  assert.deepEqual(rules(scanBlob(doc)), []);
+});
+
+test('pdfStreams: defekte Prüfsumme und wörtliches "endstream" verbergen die Adresse nicht (L2-42)', () => {
+  // zlib-Kopf, nicht letzter stored-Block mit "endstream", dann die Adresse komprimiert, dann falsche Prüfsumme.
+  const p1 = Buffer.from('pad endstream pad ');
+  const stored = Buffer.from([0x00, p1.length, 0x00, ~p1.length & 0xff, 0xff]);
+  const z = Buffer.concat([
+    Buffer.from([0x78, 0x9c]),
+    stored,
+    p1,
+    deflateRawSync(`(${MAIL}) Ende`),
+    Buffer.alloc(4),
+  ]);
+  assert.ok(!z.toString('latin1').includes(MAIL));
+  assert.throws(() => inflateSync(z));
+  assert.ok(hasMail(scanBlob(pdfObj(z))));
+});
+
+test('pdfStreams: das Lesen über "endstream" hinaus ist je Blob begrenzt (L2-41)', () => {
+  // Jeder Strom scheitert bis "endstream" und wird bis zum Blobende gelesen; 200 KB Füllung je Strom.
+  const opener = Buffer.concat([
+    Buffer.from([0x78, 0x9c, 0x00, 0x09, 0x00, 0xf6, 0xff]),
+    Buffer.from('endstream'),
+  ]);
+  const fill = Buffer.alloc(200 * 1024, 0x20);
+  const one = Buffer.concat([Buffer.from('\nstream\n'), opener, fill]);
+  const n = Math.ceil(Math.sqrt((2 * MAX_PDF_WALK_BYTES) / fill.length)) + 2;
+  const doc = Buffer.concat([Buffer.from('%PDF-1.7\n'), ...Array(n).fill(one)]);
+  assert.equal(expandBinary(doc, { used: 0 }).unreadable, 'pdf-budget');
+  assert.equal(
+    expandBinary(Buffer.concat([Buffer.from('%PDF-1.7\n'), one, one]), { used: 0 }).unreadable,
+    null,
+  );
+});
+
+test('pdfStreams: Datenfehler mitten im Strom verwirft den lesbaren Anfang nicht (L2-43)', () => {
+  let seed = 7;
+  const noise = Buffer.alloc(30 * 1024);
+  for (let k = 0; k < noise.length; k++)
+    noise[k] = 97 + ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 20);
+  const z = Buffer.from(
+    deflateSync(Buffer.concat([Buffer.from(`Kopf (${MAIL}) `), noise]), { level: 9 }),
+  );
+  z[Math.floor(z.length * 0.3)] ^= 0x55;
+  assert.ok(!z.toString('latin1').includes(MAIL));
+  assert.throws(() => inflateSync(z, { finishFlush: zlibConstants.Z_SYNC_FLUSH }));
+  assert.ok(hasMail(scanBlob(pdfObj(z))));
+});
+
+test('pdfStreams: wörtliches "endstream" und späterer Datenfehler verbergen den lesbaren Teil nicht (L1-44, L2-46)', () => {
+  // zlib-Kopf, stored-Block mit "endstream", Block mit der Adresse (sync-flush), dann ungültiger Blocktyp.
+  const p1 = Buffer.from('pad endstream pad ');
+  const stored = Buffer.from([0x00, p1.length, 0x00, ~p1.length & 0xff, 0xff]);
+  const mid = deflateRawSync(`(${MAIL}) Ende`, { finishFlush: zlibConstants.Z_SYNC_FLUSH });
+  const z = Buffer.concat([
+    Buffer.from([0x78, 0x9c]),
+    stored,
+    p1,
+    mid,
+    Buffer.from([0x07, 0xff, 0xff]),
+  ]);
+  assert.ok(!z.toString('latin1').includes(MAIL));
+  assert.ok(hasMail(scanBlob(pdfObj(z))));
+});
+
+test('pdfStreams: mehrere Ströme ohne "endstream" werden alle gelesen (L2-44)', () => {
+  const doc = Buffer.concat([
+    Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\nstream\n'),
+    deflateSync('harmlos'),
+    Buffer.from('\nendobj\n2 0 obj\n<< >>\nstream\n'),
+    deflateSync(`(${MAIL}) zwei`),
+    Buffer.from('\nendobj\n'),
+  ]);
+  assert.ok(hasMail(scanBlob(doc)));
+});
+
+test('pdfStreams: ein defekter Strom wird nur einmal belegt, auch bei drei Entpackversuchen (L1-41)', () => {
+  const fake = Buffer.concat([Buffer.from([0x78, 0x9c]), Buffer.alloc(100 * 1024, 0xff)]);
+  const one = pdfObj(fake);
+  const doc = Buffer.concat([one, ...Array.from({ length: 8 }, () => one.subarray(9))]);
+  const budget = { used: 0 };
+  assert.equal(expandBinary(doc, budget).unreadable, null);
+  assert.ok(budget.used <= 9 * (fake.length + 2), `belegt: ${budget.used}`);
+  assert.deepEqual(rules(scanBlob(doc)), []);
 });

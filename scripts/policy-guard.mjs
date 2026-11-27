@@ -9,7 +9,7 @@
 // .npmrc-Schlüssel außerhalb der Erlaubnisliste (NPMRC_KEY_FORBIDDEN), automatisches Mergen geschützter
 // Pull Requests (AUTO_MERGE_ON_GUARDED), npm-shrinkwrap.json im Stand HEAD (SHRINKWRAP_FORBIDDEN), Paketquellen
 // in package-lock.json außerhalb von registry.npmjs.org oder mit link (LOCKFILE_SOURCE_FORBIDDEN) und Gitlinks
-// (GITLINK_FORBIDDEN).
+// (GITLINK_FORBIDDEN) sowie .gitleaksignore in jedem Verzeichnis (GITLEAKSIGNORE_FORBIDDEN).
 // Der Inline-Marker wird im vollständigen Inhalt jeder geänderten Datei in HEAD gesucht (auch in Binärdateien
 // und bei "-diff"-Attribut, wo git keine Zeilen zeigt), gezählt gegen den gemeinsamen Vorfahren. Zusätzlich
 // zählt jede hinzugefügte Zeile und jede Datei, die ein Commit der Reihe mb..HEAD gegenüber dem Elternteil
@@ -47,6 +47,9 @@ export const BINARY_CODE = 'BINARY_FILE_ADDED';
 export const NPMRC_CODE = 'NPMRC_KEY_FORBIDDEN';
 export const AUTO_MERGE_CODE = 'AUTO_MERGE_ON_GUARDED';
 export const SHRINKWRAP_CODE = 'SHRINKWRAP_FORBIDDEN';
+export const GITLEAKSIGNORE_CODE = 'GITLEAKSIGNORE_FORBIDDEN';
+/** Ausnahmedatei von gitleaks (in jedem Verzeichnis): gitleaks liest sie aus dem Stand, auch mit leerem --gitleaks-ignore-path. */
+export const GITLEAKSIGNORE_GLOBS = ['.gitleaksignore', '**/.gitleaksignore'];
 export const LOCKFILE_SOURCE_CODE = 'LOCKFILE_SOURCE_FORBIDDEN';
 export const GITLINK_CODE = 'GITLINK_FORBIDDEN';
 export const LFS_CODE = 'LFS_POINTER_ADDED';
@@ -64,6 +67,7 @@ export const NON_WAIVABLE = new Set([
   NPMRC_CODE,
   AUTO_MERGE_CODE,
   SHRINKWRAP_CODE,
+  GITLEAKSIGNORE_CODE,
   LOCKFILE_SOURCE_CODE,
   GITLINK_CODE,
 ]);
@@ -131,6 +135,9 @@ export const GUARDED_GLOBS = [
   'coverage-policy.json',
   'coverage-baseline.json',
   'license-policy.json',
+  'pii-large-blobs.json',
+  'osv-scanner.toml',
+  '.review/**',
   'public/_headers',
   'public/_redirects',
   'astro.config.*',
@@ -266,6 +273,12 @@ export function npmrcModeViolations(tree) {
 /** Verstoß, wenn eine npm-shrinkwrap.json im Stand HEAD liegt (npm ci liest sie vor package-lock.json). */
 export function shrinkwrapViolations(paths) {
   return paths.length > 0 ? [{ code: SHRINKWRAP_CODE, files: paths }] : [];
+}
+
+/** .gitleaksignore im Stand HEAD (jedes Verzeichnis): Ausnahmen vom Geheimnisscan sind nie erlaubt. */
+export function gitleaksIgnoreViolations(tree) {
+  const paths = tree.map((e) => e.path).filter((p) => matchesAny(p, GITLEAKSIGNORE_GLOBS));
+  return paths.length > 0 ? [{ code: GITLEAKSIGNORE_CODE, files: paths }] : [];
 }
 
 /**
@@ -410,6 +423,7 @@ export function policyViolations({
     ...guardedFileViolations(changedGuarded),
     ...autoMergeViolations(changedGuarded, autoMerge),
     ...shrinkwrapViolations(shrinkwrap),
+    ...gitleaksIgnoreViolations(tree),
     ...lockfileSourceViolations(lockfileText),
     ...gitlinkViolations(tree),
     ...lfsPointerViolations(files),

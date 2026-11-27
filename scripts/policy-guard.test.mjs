@@ -51,6 +51,8 @@ import {
   GUARDED_GLOBS,
   NPMRC_ALLOWED_KEYS,
   NPMRC_CODE,
+  GITLEAKSIGNORE_CODE,
+  gitleaksIgnoreViolations,
 } from './policy-guard.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./policy-guard.mjs', import.meta.url));
@@ -265,6 +267,9 @@ test('GUARDED_GLOBS: vollständige Liste der geschützten Pfade', () => {
     'coverage-policy.json',
     'coverage-baseline.json',
     'license-policy.json',
+    'pii-large-blobs.json',
+    'osv-scanner.toml',
+    '.review/**',
     'public/_headers',
     'public/_redirects',
     'astro.config.*',
@@ -1077,6 +1082,7 @@ test('NON_WAIVABLE: Schattenlisten, Paketquellen und Gitlinks lassen sich nie pe
       LOCKFILE_SOURCE_CODE,
       NPMRC_CODE,
       SHRINKWRAP_CODE,
+      GITLEAKSIGNORE_CODE,
     ].sort(),
   );
   assert.equal(NON_WAIVABLE.has(LFS_CODE), false);
@@ -1382,4 +1388,24 @@ test('main: Zusammenführungs-Commit (CI-Merge) mit Marker in der Basis → kein
 test('GIT_MAX: 512 MiB; CONTRIBUTING.md nennt die Grenze', () => {
   assert.equal(GIT_MAX, 512 * 1024 * 1024);
   assert.match(readFileSync(CONTRIBUTING, 'utf8'), /512 MiB/);
+});
+
+test('gitleaksIgnoreViolations: .gitleaksignore in jedem Verzeichnis meldet, andere Dateien nicht', () => {
+  const tree = (paths) => paths.map((path) => ({ mode: '100644', type: 'blob', path }));
+  assert.deepEqual(gitleaksIgnoreViolations(tree(['a.txt', 'docs/x.gitleaksignore'])), []);
+  assert.deepEqual(gitleaksIgnoreViolations(tree(['.gitleaksignore', 'sub/dir/.gitleaksignore'])), [
+    { code: GITLEAKSIGNORE_CODE, files: ['.gitleaksignore', 'sub/dir/.gitleaksignore'] },
+  ]);
+  assert.ok(NON_WAIVABLE.has(GITLEAKSIGNORE_CODE));
+});
+
+test('main: .gitleaksignore im PR meldet GITLEAKSIGNORE_FORBIDDEN, auch mit Label', (t) => {
+  const { dir } = prRepo({ 'sub/.gitleaksignore': 'abc:datei:regel:1\n' });
+  rm(t, dir);
+  const labeled = logger();
+  assert.equal(
+    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
+    1,
+  );
+  assert.ok(labeled.out.error.some((l) => l.startsWith(`${GITLEAKSIGNORE_CODE}:`)));
 });
