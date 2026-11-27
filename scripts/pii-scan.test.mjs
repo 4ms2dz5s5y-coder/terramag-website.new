@@ -1677,3 +1677,13 @@ test('pdfStreams: fehlgeschlagenes Entpacken kostet nur die Stromlänge, nicht d
   assert.equal(expandBinary(doc, { used: 0 }).unreadable, null);
   assert.deepEqual(rules(scanBlob(doc)), []);
 });
+
+test('pdfStreams: ein defekter Strom wird nur einmal belegt, auch bei drei Entpackversuchen (L1-41)', () => {
+  const fake = Buffer.concat([Buffer.from([0x78, 0x9c]), Buffer.alloc(100 * 1024, 0xff)]);
+  const one = pdfObj(fake);
+  const doc = Buffer.concat([one, ...Array.from({ length: 8 }, () => one.subarray(9))]);
+  const budget = { used: 0 };
+  assert.equal(expandBinary(doc, budget).unreadable, null);
+  assert.ok(budget.used <= 9 * (fake.length + 2), `belegt: ${budget.used}`);
+  assert.deepEqual(rules(scanBlob(doc)), []);
+});

@@ -511,12 +511,13 @@ function pdfStreams(buf, budget) {
     if (isZlibHeader(data)) {
       // zlib endet an seinem eigenen Ende und übergeht, was folgt. Deshalb bis zum Ende des Blobs entpacken: Der Text
       // "endstream" mitten in den komprimierten Daten schneidet den Strom so nicht ab.
-      // Ein Fehlschlag kostet nur die Länge des Stroms bis "endstream", nicht den Rest des Blobs.
+      // Ein Fehlschlag kostet einmal die Länge des Stroms bis "endstream", nicht den Rest des Blobs.
       let out = inflateBounded(inflateSync, buf.subarray(start), budget, data.length);
-      // Beschädigt: ohne Abschluss entpacken, notfalls ohne die Prüfsumme (letzte 4 Bytes).
+      // Beschädigt: ohne Abschluss entpacken, notfalls ohne die Prüfsumme (letzte 4 Bytes). Die Wiederholungen kosten
+      // bei Fehlschlag nichts mehr (der Strom ist schon belegt); ihre Arbeit ist durch die Stromlänge begrenzt.
       const partial = (d, o) => inflateSync(d, { ...o, finishFlush: zlibConstants.Z_SYNC_FLUSH });
-      if (out === 'corrupt') out = inflateBounded(partial, data, budget);
-      if (out === 'corrupt') out = inflateBounded(partial, data.subarray(0, -4), budget);
+      if (out === 'corrupt') out = inflateBounded(partial, data, budget, 0);
+      if (out === 'corrupt') out = inflateBounded(partial, data.subarray(0, -4), budget, 0);
       if (out === 'budget') return { parts, unreadable: 'pdf-budget' };
       if (typeof out !== 'string') parts.push(out);
     }
