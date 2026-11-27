@@ -1,0 +1,33 @@
+/* Gestaltungs-Tokens: Farben, Schriften, Abstände und Breiten an einer Stelle. */
+:root {
+  /* Farben */
+  --farbe-text: #16191d;
+  --farbe-text-gedaempft: #444a52;
+  --farbe-text-leise: #5e646c;
+  --farbe-hintergrund: #f5f4f0;
+  --farbe-flaeche: #ffffff;
+  --farbe-linie: #dedbd2;
+  --farbe-akzent: #9a4422;
+  --farbe-akzent-dunkel: #6e2f17;
+  --farbe-akzent-hell: #f6e9e2;
+
+  /* Schriften */
+  --schrift-text: 'Inter', system-ui, sans-serif;
+  --schrift-titel: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+
+  /* Schriftgrößen */
+  --groesse-klein: 0.875rem;
+  --groesse-text: 1rem;
+  --groesse-gross: 1.25rem;
+  --groesse-titel: clamp(2rem, 1.5rem + 2.5vw, 3rem);
+
+  /* Abstände */
+  --abstand-xs: 0.25rem;
+  --abstand-s: 0.5rem;
+  --abstand-m: 1rem;
+  --abstand-l: 2rem;
+  --abstand-xl: 4rem;
+
+  /* Breiten */
+  --breite-inhalt: 68rem;
+}

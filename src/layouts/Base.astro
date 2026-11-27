@@ -1,0 +1,38 @@
+---
+// Grundgerüst aller Seiten: Sprache Deutsch, Sprunglink, Kopf, Inhalt und Fuß.
+// Alle Stile liegen in src/styles/global.css; diese Datei enthält bewusst kein <style> und kein <script>.
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description } = Astro.props;
+---
+
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    {description && <meta name="description" content={description} />}
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <a class="skip-link" href="#inhalt">Zum Inhalt springen</a>
+    <header class="kopf">
+      <a class="wortmarke" href="/">TerraMag</a>
+    </header>
+    <main id="inhalt" tabindex="-1">
+      <slot />
+    </main>
+    <footer class="fuss">
+      <p>
+        Kontakt:
+        <a href="&#109;&#97;&#105;&#108;&#116;&#111;&#58;&#107;&#111;&#110;&#116;&#97;&#107;&#116;&#64;&#116;&#101;&#114;&#114;&#97;&#109;&#97;&#103;&#46;&#101;&#117;">&#107;&#111;&#110;&#116;&#97;&#107;&#116;&#64;&#116;&#101;&#114;&#114;&#97;&#109;&#97;&#103;&#46;&#101;&#117;</a>
+      </p>
+    </footer>
+  </body>
+</html>
