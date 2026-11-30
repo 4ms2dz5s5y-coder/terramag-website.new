@@ -411,6 +411,7 @@ const STREET_HAUPT = j('Haupt', 'straße');
 const GIT_ASSIST = j('noreply', '@', 'anthropic', '.com');
 const GIT_WEB = j('noreply', '@', 'github', '.com');
 const GIT_NOREPLY = j('12345+ab-1', '@', 'users.noreply.github', '.com');
+// Ausgedachter Lokalteil im Relay-Format (keine echte Adresse); muss abgelehnt werden.
 const GIT_RELAY = j('kd7x0q2m9z', '@', 'privaterelay.appleid', '.com');
 
 test('ReDoS: "a@" x 512k (1 MB) wird in unter 2 s gescannt', () => {
@@ -590,7 +591,6 @@ test('metadataAllowed: Git-Dienste, Organisation und Platzhalter; alles andere n
     GIT_ASSIST,
     GIT_WEB,
     GIT_NOREPLY,
-    GIT_RELAY,
     j('NoReply', '@', 'GitHub', '.com'),
     'kontakt@terramag.eu',
     'x@example.invalid',
@@ -604,6 +604,8 @@ test('metadataAllowed: Git-Dienste, Organisation und Platzhalter; alles andere n
     // Name als Lokalteil in den Dienst-Domains (falsches Format)
     j('max.muster', '@', 'users.noreply.github', '.com'),
     j('ab-1', '@', 'users.noreply.github', '.com'),
+    // Relay-Adressen sind nicht mehr erlaubt (OD-31)
+    GIT_RELAY,
     j('max.muster', '@', 'privaterelay.appleid', '.com'),
     j('kd7', '@', 'privaterelay.appleid', '.com'),
   ]) {

@@ -590,8 +590,8 @@ const ALLOWED_EMAIL = [
 ];
 // Adressen der Git-Dienste werden zur Laufzeit aus Teilen zusammengesetzt, damit dieser Quelltext keine
 // E-Mail-Literale enthält. Erlaubt sind die beiden exakten Adressen der Dienste (Assistent und Plattform)
-// sowie Adressen in den Domains der noreply- und Relay-Dienste, aber nur im Format des Dienstes: bei der
-// Plattform "<Nummer>+<Login>", beim Relay zehn Kleinbuchstaben oder Ziffern. Ein Name als Lokalteil zählt.
+// sowie Adressen in der noreply-Domain der Plattform, aber nur im Format "<Nummer>+<Login>". Ein Name als
+// Lokalteil zählt. Relay-Adressen (etwa von Apple) sind persönliche Adressen und nie erlaubt (OD-31).
 const GIT_EXACT = new Set(
   [
     ['noreply', 'anthropic.com'],
@@ -600,7 +600,6 @@ const GIT_EXACT = new Set(
 );
 const GIT_DOMAINS = new Map([
   [['users', 'noreply', 'github', 'com'].join('.'), /^\d+\+[a-z0-9-]+$/],
-  [['privaterelay', 'appleid', 'com'].join('.'), /^[a-z0-9]{10}$/],
 ]);
 
 /**
