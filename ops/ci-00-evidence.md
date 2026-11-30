@@ -29,7 +29,9 @@ Für `main` und `production`:
   Job in `main` ist: Ein Pflicht-Check ohne Job bliebe auf „expected“ und blockierte jeden PR.
 - Das Repository muss öffentlich bleiben: Bei privaten Repositorys im Gratis-Tarif werden Rulesets nicht
   durchgesetzt.
-- Der Agent darf nach `main` mergen, aber nur bei grünen Pflicht-Checks (OD-30); nie über eine Umgehung.
+- Der Agent darf nach `main` mergen, aber nur bei grünen Pflicht-Checks (OD-30); nie über eine Umgehung. Nur der
+  Product Owner setzt die Labels `policy-exception` und `coverage-exception`, schreibt `/disposition`-Zeilen, setzt
+  das Häkchen „CI-Änderung vom Product Owner geprüft“ und gibt alles nach `production` frei.
 - `review-gate` prüft, dass für den aktuellen head SHA je ein gültiges Protokoll von L1 und L2 in der Beschreibung
   steht, keines davon offene P0/P1 enthält und jede offene P2 eine Entscheidung des Product Owners hat. Das ersetzt
   unter OD-28 die menschliche Freigabe.

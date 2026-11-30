@@ -411,6 +411,7 @@ const STREET_HAUPT = j('Haupt', 'straße');
 const GIT_ASSIST = j('noreply', '@', 'anthropic', '.com');
 const GIT_WEB = j('noreply', '@', 'github', '.com');
 const GIT_NOREPLY = j('12345+ab-1', '@', 'users.noreply.github', '.com');
+// Ausgedachter Lokalteil im Relay-Format (keine echte Adresse); muss abgelehnt werden.
 const GIT_RELAY = j('kd7x0q2m9z', '@', 'privaterelay.appleid', '.com');
 
 test('ReDoS: "a@" x 512k (1 MB) wird in unter 2 s gescannt', () => {
