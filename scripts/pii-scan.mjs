@@ -600,7 +600,6 @@ const GIT_EXACT = new Set(
 );
 const GIT_DOMAINS = new Map([
   [['users', 'noreply', 'github', 'com'].join('.'), /^\d+\+[a-z0-9-]+$/],
-  [['privaterelay', 'appleid', 'com'].join('.'), /^[a-z0-9]{10}$/],
 ]);
 
 /**

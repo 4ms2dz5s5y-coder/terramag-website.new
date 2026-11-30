@@ -590,7 +590,6 @@ test('metadataAllowed: Git-Dienste, Organisation und Platzhalter; alles andere n
     GIT_ASSIST,
     GIT_WEB,
     GIT_NOREPLY,
-    GIT_RELAY,
     j('NoReply', '@', 'GitHub', '.com'),
     'kontakt@terramag.eu',
     'x@example.invalid',
@@ -604,6 +603,8 @@ test('metadataAllowed: Git-Dienste, Organisation und Platzhalter; alles andere n
     // Name als Lokalteil in den Dienst-Domains (falsches Format)
     j('max.muster', '@', 'users.noreply.github', '.com'),
     j('ab-1', '@', 'users.noreply.github', '.com'),
+    // Relay-Adressen sind nicht mehr erlaubt (OD-31)
+    GIT_RELAY,
     j('max.muster', '@', 'privaterelay.appleid', '.com'),
     j('kd7', '@', 'privaterelay.appleid', '.com'),
   ]) {
