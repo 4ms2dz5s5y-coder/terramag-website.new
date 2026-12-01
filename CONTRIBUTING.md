@@ -163,6 +163,7 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
   - `space-grotesk-latin-wght-normal.woff2`: `0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d`
   - `space-grotesk-latin-ext-wght-normal.woff2`: `952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166`
 - `sharp` ist per Override in `package.json` durch `empty-npm-package@1.0.0` (ISC, ohne Inhalt und ohne Skripte) ersetzt, weil seine libvips-Binärpakete unter LGPL-3.0 stehen (Entscheidung des Product Owners, 2026-11-27). Die Bild-Optimierung von Astro wird deshalb nicht genutzt (`passthroughImageService`).
+- `cross-spawn` ist per Override auf 7.1.2 gesetzt (Sicherheitslücke GHSA-ghv9-86vm-4v8m in 7.0.6, kritisch, nur unter Windows ausnutzbar; geladen über eslint). Ausnahme von der 14-Tage-Regel (Entscheidung des Product Owners OD-33, 2026-12-01): 7.1.2 erschien am 2026-11-29. Ab 2026-12-13 ist die Version 14 Tage alt; der Override kann entfallen, sobald eslint selbst eine reparierte Version verlangt.
 - Lizenz MPL-2.0 ist erlaubt (Entscheidung des Product Owners, 2026-11-27). Betroffen sind nur Bau- und Testwerkzeuge: `lightningcss` (feste Abhängigkeit von Vite, das Astro nutzt) und `axe-core` mit `@axe-core/playwright`. Keines davon wird mit der Website ausgeliefert; Pflichten aus der MPL entstehen nur bei geänderten MPL-Dateien.
 - `.astro`-Dateien formatiert Prettier mit `prettier-plugin-astro`.
 
