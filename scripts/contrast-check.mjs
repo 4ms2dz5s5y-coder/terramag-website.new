@@ -9,7 +9,10 @@ const MINDESTKONTRAST = 4.5;
 const EXIT_OK = 0;
 const EXIT_FEHLER = 1;
 
-/** Text- und Flächenpaare, die die Seiten in src/ tatsächlich verwenden (Stand: Gerüst und Kopf/Fuß). */
+/**
+ * Text- und Flächenpaare, die die Seiten verwenden oder verwenden dürfen. Bewusst weiter gefasst als der heutige
+ * Stand in src/: Jede Kombination aus Textfarbe und Fläche, die die Tokens anbieten, muss 4,5:1 erreichen.
+ */
 export const PAIRS = [
   { fg: '--farbe-text', bg: '--farbe-hintergrund' },
   { fg: '--farbe-text', bg: '--farbe-flaeche' },

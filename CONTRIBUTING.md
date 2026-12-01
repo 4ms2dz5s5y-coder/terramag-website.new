@@ -170,7 +170,8 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 ## Gestaltung
 
 - Logo und Favicon sind eigene Assets des Projekts. Die Wortmarke „ReoMag“ ist in Space Grotesk gesetzt (SIL Open Font License) und in Pfade umgewandelt; das Zeichen „Polring“ ist von Hand gezeichnet. Dateien: `public/logo.svg`, `public/logo-dunkel.svg`, `public/favicon.svg`.
-- `public/og.png` (1200 × 630) ist aus `public/logo.svg` mit Playwright gerendert und committed. Nach einer Änderung am Logo wird die Datei neu gerendert und ersetzt.
+- `public/og.png` (1200 × 630) ist aus `public/logo.svg` mit Playwright gerendert und committed. Abweichung vom Arbeitspaket (dort: beim Build erzeugt): Ohne `sharp` (OD-29) gibt es im Build keine Bildverarbeitung, deshalb ist das Bild eine feste Datei. Erzeugung: eine HTML-Seite 1200 × 630 mit Hintergrund `--farbe-hintergrund`, links `logo.svg` (132 px hoch, 96 px Rand) und unten ein 18 px hoher Balken in `--farbe-akzent`; Bildschirmfoto mit Chromium (Playwright, `deviceScaleFactor: 1`). Nach einer Änderung am Logo wird die Datei neu erzeugt. Eingebunden ist sie über die `og:`-Angaben in `src/layouts/Base.astro` (absolute Adresse aus `site`).
+- `public/logo-dunkel.svg` ist die Fassung für dunkle Flächen (heller Schriftzug); sie wird erst mit einem dunklen Seitenbereich eingesetzt.
 - Farben stehen als Tokens in `src/styles/tokens.css`. `npm run contrast-check` prüft die Text- und Linkpaare (`PAIRS` in `scripts/contrast-check.mjs`) nach WCAG 2.x auf mindestens 4,5:1 und endet mit Exit-Code 1 bei einem Verstoß. Die Datei ist kritischer Pfad der Abdeckungsrichtlinie.
 
 ## Veröffentlichung
