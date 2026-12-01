@@ -1,5 +1,5 @@
-// Tests der Navigation und der Fußzeile: Erreichbarkeit der Ziele, Markierung der aktuellen Seite und
-// Tastaturbedienung mit sichtbarem Fokus. Läuft auf Desktop- und Mobil-Größe.
+// Tests der Navigation und der Fußzeile: Erreichbarkeit der Ziele, Markierung der aktuellen Seite,
+// Seitenstatus (Platzhalter mit noindex) und Tastaturbedienung mit sichtbarem Fokus. Läuft auf Desktop- und Mobil-Größe.
 import { test, expect } from '@playwright/test';
 
 const NAV = [
@@ -20,6 +20,13 @@ const GROESSEN = [
   ['Mobil', { width: 390, height: 844 }],
 ];
 
+/** Ein Fokusindikator gilt als sichtbar: Umriss (Stil, Breite > 0, nicht transparent) oder Schatten. */
+function fokusSichtbar(info) {
+  const transparent = info.umrissFarbe === 'transparent' || /,\s*0\)$/.test(info.umrissFarbe);
+  const umriss = info.umrissStil !== 'none' && parseFloat(info.umrissBreite) > 0 && !transparent;
+  return umriss || info.schatten !== 'none';
+}
+
 for (const [name, viewport] of GROESSEN) {
   test.describe(`Navigation (${name})`, () => {
     test.use({ viewport });
@@ -29,6 +36,12 @@ for (const [name, viewport] of GROESSEN) {
         const response = await page.goto(href);
         expect(response.status()).toBe(200);
         await expect(page.locator('h1')).toHaveCount(1);
+      });
+
+      test(`Seite ${href} ist als Platzhalter mit noindex markiert`, async ({ page }) => {
+        await page.goto(href);
+        await expect(page.locator('body')).toHaveAttribute('data-seitenstatus', 'platzhalter');
+        await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
       });
     }
 
@@ -48,36 +61,33 @@ for (const [name, viewport] of GROESSEN) {
         await expect(fuss.getByRole('link', { name: text })).toHaveAttribute('href', href);
       }
     });
+
+    test('Tab-Reihenfolge: Sprunglink, Logo, Navigation; jedes Ziel hat einen sichtbaren Fokus', async ({
+      page,
+    }) => {
+      await page.goto('/');
+      const reihenfolge = [];
+      const erwartet = ['skip-link', 'wortmarke', ...NAV.map((link) => link.text)];
+      for (let i = 0; i < erwartet.length; i += 1) {
+        await page.keyboard.press('Tab');
+        const info = await page.evaluate(() => {
+          const el = document.activeElement;
+          const stil = getComputedStyle(el);
+          return {
+            klasse: el.className,
+            text: el.textContent.trim(),
+            umrissStil: stil.outlineStyle,
+            umrissBreite: stil.outlineWidth,
+            umrissFarbe: stil.outlineColor,
+            schatten: stil.boxShadow,
+          };
+        });
+        const kennung =
+          info.klasse === 'skip-link' || info.klasse === 'wortmarke' ? info.klasse : info.text;
+        reihenfolge.push(kennung);
+        expect(fokusSichtbar(info), `Fokus auf ${kennung} ist nicht sichtbar`).toBe(true);
+      }
+      expect(reihenfolge).toEqual(erwartet);
+    });
   });
 }
-
-test.describe('Tastatur (Desktop)', () => {
-  test.use({ viewport: { width: 1280, height: 800 } });
-
-  test('Tab-Reihenfolge: Sprunglink, Logo, Navigation; jedes Ziel hat einen sichtbaren Fokus', async ({
-    page,
-  }) => {
-    await page.goto('/');
-    const reihenfolge = [];
-    const erwartet = ['skip-link', 'wortmarke', ...NAV.map((link) => link.text)];
-    for (let i = 0; i < erwartet.length; i += 1) {
-      await page.keyboard.press('Tab');
-      const info = await page.evaluate(() => {
-        const el = document.activeElement;
-        const stil = getComputedStyle(el);
-        return {
-          klasse: el.className,
-          text: el.textContent.trim(),
-          rahmen: stil.outlineStyle,
-          schatten: stil.boxShadow,
-        };
-      });
-      const kennung =
-        info.klasse === 'skip-link' || info.klasse === 'wortmarke' ? info.klasse : info.text;
-      reihenfolge.push(kennung);
-      const sichtbar = info.rahmen !== 'none' || info.schatten !== 'none';
-      expect(sichtbar, `Fokus auf ${kennung} ist nicht sichtbar`).toBe(true);
-    }
-    expect(reihenfolge).toEqual(erwartet);
-  });
-});

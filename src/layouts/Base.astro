@@ -8,11 +8,11 @@ import Footer from '../components/Footer.astro';
 interface Props {
   title: string;
   description?: string;
-  /** Platzhalterseite: Sie wird nicht indexiert und trägt die Markierung für den Platzhalter-Wächter. */
-  placeholder?: boolean;
+  /** Fertige Seite. Ohne diese Angabe gilt die Seite als Platzhalter: noindex und Markierung für den Wächter. */
+  fertig?: boolean;
 }
 
-const { title, description, placeholder = false } = Astro.props;
+const { title, description, fertig = false } = Astro.props;
 // Vorschaubild für geteilte Links: absolute Adresse aus `site` in astro.config.mjs (Domain noch offen, OD-34).
 const ogBild = new URL('/og.png', Astro.site).href;
 ---
@@ -24,7 +24,7 @@ const ogBild = new URL('/og.png', Astro.site).href;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     {description && <meta name="description" content={description} />}
-    {placeholder && <meta name="robots" content="noindex" />}
+    {!fertig && <meta name="robots" content="noindex" />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ReoMag" />
@@ -35,7 +35,7 @@ const ogBild = new URL('/og.png', Astro.site).href;
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Logo ReoMag" />
   </head>
-  <body data-platzhalter={placeholder ? 'true' : undefined}>
+  <body data-seitenstatus={fertig ? 'fertig' : 'platzhalter'}>
     <a class="skip-link" href="#inhalt">
       Zum Inhalt springen
     </a>

@@ -171,8 +171,14 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 
 - Die Hauptnavigation steht in `src/components/Nav.astro`, die Fußzeile mit Kontaktzeile und den Links zu Impressum und Datenschutz in `src/components/Footer.astro`. Beide binden `src/layouts/Base.astro` ein. Neue Hauptseiten werden in der Navigation ergänzt; die aktuelle Seite erhält `aria-current="page"`.
 - Seiten liegen in `src/pages/`; die Ziele der Links sind Ordner mit Schrägstrich am Ende (`/technologie/`), weil Astro `build.format: 'directory'` verwendet.
-- Platzhalterseiten setzen die Eigenschaft `placeholder={true}` im Layout. Dann trägt der `<body>` die Markierung `data-platzhalter="true"`, und der Kopf erhält `<meta name="robots" content="noindex">`.
-- `npm run build` baut auch mit Platzhaltern. `npm run build:production` (`TM_PRODUCTION=1`) bricht ab, sobald eine Platzhalterseite existiert: Der Platzhalter-Wächter (`scripts/placeholder-guard.mjs`, als Astro-Integration in `astro.config.mjs`) meldet `PLACEHOLDER_IN_PROD` mit den betroffenen Dateien. Der Schalter ist `TM_PRODUCTION` und nicht `NODE_ENV`, weil Astro `NODE_ENV` bei jedem Build auf `production` setzt.
+- Eine Seite gilt als fertig, wenn sie `fertig` im Layout setzt (`<Base ... fertig={true}>`). Ohne diese Angabe ist sie ein Platzhalter. Der `<body>` trägt dann immer `data-seitenstatus="fertig"` oder `data-seitenstatus="platzhalter"`; ein Platzhalter erhält zusätzlich `<meta name="robots" content="noindex">`.
+- Die Erkennung schlägt im Zweifel fehl (fail closed): Eine HTML-Datei ohne die Markierung `data-seitenstatus="fertig"` zählt als Platzhalter, auch eine Seite ganz ohne Markierung.
+- Der Platzhalter-Wächter (`scripts/placeholder-guard.mjs`, als Astro-Integration in `scripts/placeholder-integration.mjs` und eingebunden in `astro.config.mjs`) prüft nach dem Build. Produktion erkennt `isProduction`:
+  - `TM_PRODUCTION=1`: `npm run build:production` lokal.
+  - Cloudflare Pages: `CF_PAGES=1` und `CF_PAGES_BRANCH=production` (oder ein leerer bzw. fehlender Zweigname). Der Wächter greift dann automatisch, unabhängig vom Build-Befehl. Vorschau-Zweige bauen weiter.
+  - Ist Produktion erkannt und gibt es Platzhalter, bricht der Build mit `PLACEHOLDER_IN_PROD` und den betroffenen Dateien ab.
+- Der Schalter ist `TM_PRODUCTION` bzw. `CF_PAGES` und nicht `NODE_ENV`, weil Astro `NODE_ENV` bei jedem Build auf `production` setzt.
+- Windows: `npm run build:production` nutzt die POSIX-Schreibweise `TM_PRODUCTION=1 astro build`. In cmd oder PowerShell schlägt sie fehl; dort `TM_PRODUCTION=1` vorher setzen oder unter WSL bauen.
 - Ein Produktionsbuild schlägt bis zum Abschluss des Rechts- und des Inhaltspakets fehl, weil die Platzhalter noch existieren. Das ist erwartet.
 
 ## Gestaltung

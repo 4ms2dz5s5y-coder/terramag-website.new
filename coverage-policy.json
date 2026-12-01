@@ -19,7 +19,8 @@
       "scripts/headers.mjs",
       "scripts/serve-dist.mjs",
       "scripts/contrast-check.mjs",
-      "scripts/placeholder-guard.mjs"
+      "scripts/placeholder-guard.mjs",
+      "scripts/placeholder-integration.mjs"
     ],
     "lines": 100,
     "branches": 95
