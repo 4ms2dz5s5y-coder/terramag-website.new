@@ -1,0 +1,5 @@
+# Die endgültige Domain folgt (OD-34); die Sitemap-Adresse unten ist bis dahin vorläufig.
+User-agent: *
+Allow: /
+
+Sitemap: https://terramag.eu/sitemap.xml

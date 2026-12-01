@@ -181,6 +181,14 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 - Windows: `npm run build:production` nutzt die POSIX-Schreibweise `TM_PRODUCTION=1 astro build`. In cmd oder PowerShell schlägt sie fehl; dort `TM_PRODUCTION=1` vorher setzen oder unter WSL bauen.
 - Ein Produktionsbuild schlägt bis zum Abschluss des Rechts- und des Inhaltspakets fehl, weil die Platzhalter noch existieren. Das ist erwartet.
 
+## Suchmaschinen, 404-Seite und Meta-Prüfung
+
+- Kanonische Adresse: `src/layouts/Base.astro` setzt `<link rel="canonical">` immer auf die Produktionsdomain aus `site` in `astro.config.mjs`. Die Angabe `description` ist Pflicht; jede Seite übergibt sie.
+- Robots: `public/robots.txt` erlaubt alles und nennt die Sitemap. Die Domain darin folgt mit OD-34. Das Verbot für die Vorschau (noindex über `public/_headers`) ist noch nicht umgesetzt; es folgt mit dem Infrastruktur-Paket, weil `public/_headers` in diesem Paket unverändert bleibt.
+- Sitemap: `scripts/sitemap.mjs` schreibt nach dem Build `dist/sitemap.xml` (Integration in `scripts/sitemap-integration.mjs`). Aufgenommen werden nur fertige Seiten ohne `noindex`; Platzhalter und `404.html` fehlen. Solange alle Seiten Platzhalter sind, ist die Sitemap gültig und enthält keine `<url>`-Einträge.
+- 404-Seite: `src/pages/404.astro` ist final (`fertig={true}`, `noindex={true}`). Unbekannte Adressen liefert `scripts/serve-dist.mjs` mit Status 404 und dieser Seite aus, wie Cloudflare Pages.
+- Meta-Prüfung: `tests/e2e/meta.spec.mjs` prüft jede Seite aus `tests/e2e/pages.mjs` und `/404.html` auf Titel, Beschreibung, kanonische Adresse, Open-Graph-Angaben und Favicon. Die Prüfung `scripts/meta-check.mjs` meldet fehlende Angaben als `META_MISSING: <Angabe>`; die Negativ-Probe `tests/e2e/fixtures/meta-ohne-beschreibung.html` beweist das.
+
 ## Gestaltung
 
 - Logo und Favicon sind eigene Assets des Projekts. Die Wortmarke „ReoMag“ ist in Space Grotesk gesetzt (SIL Open Font License) und in Pfade umgewandelt; das Zeichen „Polring“ ist von Hand gezeichnet. Dateien: `public/logo.svg`, `public/logo-dunkel.svg`, `public/favicon.svg`.

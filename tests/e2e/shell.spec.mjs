@@ -5,17 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { parseHeaders, headersFor } from '../../scripts/headers.mjs';
+import { PAGES } from './pages.mjs';
 
-/** Seiten, die das Seitengerüst prüft. Neue Seiten werden hier ergänzt. */
-export const PAGES = [
-  '/',
-  '/technologie/',
-  '/markt/',
-  '/team/',
-  '/kontakt/',
-  '/impressum/',
-  '/datenschutz/',
-];
+// Die Seitenliste steht in pages.mjs; sie wird hier nur bezogen, damit die Meta-Prüfung dieselbe Liste nutzt.
+export { PAGES } from './pages.mjs';
 
 const RULES = parseHeaders(
   readFileSync(fileURLToPath(new URL('../../public/_headers', import.meta.url)), 'utf8'),

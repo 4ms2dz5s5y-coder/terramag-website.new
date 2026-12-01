@@ -7,14 +7,19 @@ import Footer from '../components/Footer.astro';
 
 interface Props {
   title: string;
-  description?: string;
+  /** Beschreibung für Suchmaschinen und geteilte Links. Pflicht: die Meta-Prüfung meldet ihr Fehlen (META_MISSING). */
+  description: string;
   /** Fertige Seite. Ohne diese Angabe gilt die Seite als Platzhalter: noindex und Markierung für den Wächter. */
   fertig?: boolean;
+  /** Erzwingt noindex, auch auf einer fertigen Seite (etwa die 404-Seite). */
+  noindex?: boolean;
 }
 
-const { title, description, fertig = false } = Astro.props;
+const { title, description, fertig = false, noindex = false } = Astro.props;
 // Vorschaubild für geteilte Links: absolute Adresse aus `site` in astro.config.mjs (Domain noch offen, OD-34).
 const ogBild = new URL('/og.png', Astro.site).href;
+// Kanonische Adresse immer auf die Produktionsdomain aus `site` (nicht auf die Adresse der Vorschau).
+const kanonisch = new URL(Astro.url.pathname, Astro.site).href;
 ---
 
 <!doctype html>
@@ -23,13 +28,14 @@ const ogBild = new URL('/og.png', Astro.site).href;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
-    {description && <meta name="description" content={description} />}
-    {!fertig && <meta name="robots" content="noindex" />}
+    <meta name="description" content={description} />
+    <link rel="canonical" href={kanonisch} />
+    {(!fertig || noindex) && <meta name="robots" content="noindex" />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ReoMag" />
     <meta property="og:title" content={title} />
-    {description && <meta property="og:description" content={description} />}
+    <meta property="og:description" content={description} />
     <meta property="og:image" content={ogBild} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />

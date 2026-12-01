@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { readFile as fsReadFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -142,6 +143,67 @@ test('ungültige Kodierung ergibt 400, andere Methoden 405', async () => {
     const post = await srv.request('/a.css', 'POST');
     assert.equal(post.status, 405);
     assert.equal(post.headers.get('allow'), 'GET, HEAD');
+  } finally {
+    await srv.stop();
+    rmSync(env.dir, { recursive: true, force: true });
+  }
+});
+
+test('unbekannte Adresse liefert dist/404.html mit Status 404 und HTML', async () => {
+  const env = setup();
+  writeFileSync(join(env.root, '404.html'), '<!doctype html><h1>Seite nicht gefunden</h1>');
+  const srv = await start({ root: env.root, fixtures: env.fixtures, headersFile: env.headersFile });
+  try {
+    const res = await srv.request('/gibt-es-nicht/');
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
+    assert.equal(res.headers.get('x-test'), 'ja');
+    assert.match(res.body, /Seite nicht gefunden/);
+    assert.equal((await srv.request('/gibt-es-nicht/', 'HEAD')).body, '');
+  } finally {
+    await srv.stop();
+    rmSync(env.dir, { recursive: true, force: true });
+  }
+});
+
+test('ohne dist/404.html bleibt die Textantwort 404', async () => {
+  const env = setup();
+  const srv = await start({ root: env.root, fixtures: env.fixtures, headersFile: env.headersFile });
+  try {
+    const res = await srv.request('/gibt-es-nicht/');
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.equal(res.body, 'Nicht gefunden');
+  } finally {
+    await srv.stop();
+    rmSync(env.dir, { recursive: true, force: true });
+  }
+});
+
+test('nicht lesbare dist/404.html fällt auf die Textantwort zurück', async () => {
+  const env = setup();
+  writeFileSync(join(env.root, '404.html'), '<h1>x</h1>');
+  const readFile = (pfad) =>
+    pfad.endsWith('404.html') ? Promise.reject(new Error('EACCES')) : fsReadFile(pfad);
+  const srv = await start({ ...env, readFile });
+  try {
+    const res = await srv.request('/gibt-es-nicht/');
+    assert.equal(res.status, 404);
+    assert.equal(res.body, 'Nicht gefunden');
+  } finally {
+    await srv.stop();
+    rmSync(env.dir, { recursive: true, force: true });
+  }
+});
+
+test('Fixture-Adressen erhalten nie die 404.html aus dist', async () => {
+  const env = setup();
+  writeFileSync(join(env.root, '404.html'), '<h1>Seite nicht gefunden</h1>');
+  const srv = await start({ root: env.root, fixtures: env.fixtures, headersFile: env.headersFile });
+  try {
+    const res = await srv.request('/__fixtures/fehlt.html');
+    assert.equal(res.status, 404);
+    assert.equal(res.body, 'Nicht gefunden');
   } finally {
     await srv.stop();
     rmSync(env.dir, { recursive: true, force: true });
