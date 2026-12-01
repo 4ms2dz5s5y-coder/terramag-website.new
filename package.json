@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "astro build",
+    "build:production": "TM_PRODUCTION=1 astro build",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "pin-check": "node scripts/check-action-pins.mjs",

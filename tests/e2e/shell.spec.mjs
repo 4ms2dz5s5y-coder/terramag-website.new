@@ -7,7 +7,15 @@ import AxeBuilder from '@axe-core/playwright';
 import { parseHeaders, headersFor } from '../../scripts/headers.mjs';
 
 /** Seiten, die das Seitengerüst prüft. Neue Seiten werden hier ergänzt. */
-export const PAGES = ['/'];
+export const PAGES = [
+  '/',
+  '/technologie/',
+  '/markt/',
+  '/team/',
+  '/kontakt/',
+  '/impressum/',
+  '/datenschutz/',
+];
 
 const RULES = parseHeaders(
   readFileSync(fileURLToPath(new URL('../../public/_headers', import.meta.url)), 'utf8'),

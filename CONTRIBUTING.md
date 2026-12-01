@@ -167,6 +167,14 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 - Lizenz MPL-2.0 ist erlaubt (Entscheidung des Product Owners, 2026-11-27). Betroffen sind nur Bau- und Testwerkzeuge: `lightningcss` (feste Abhängigkeit von Vite, das Astro nutzt) und `axe-core` mit `@axe-core/playwright`. Keines davon wird mit der Website ausgeliefert; Pflichten aus der MPL entstehen nur bei geänderten MPL-Dateien.
 - `.astro`-Dateien formatiert Prettier mit `prettier-plugin-astro`.
 
+## Navigation, Seiten und Platzhalter
+
+- Die Hauptnavigation steht in `src/components/Nav.astro`, die Fußzeile mit Kontaktzeile und den Links zu Impressum und Datenschutz in `src/components/Footer.astro`. Beide binden `src/layouts/Base.astro` ein. Neue Hauptseiten werden in der Navigation ergänzt; die aktuelle Seite erhält `aria-current="page"`.
+- Seiten liegen in `src/pages/`; die Ziele der Links sind Ordner mit Schrägstrich am Ende (`/technologie/`), weil Astro `build.format: 'directory'` verwendet.
+- Platzhalterseiten setzen die Eigenschaft `placeholder={true}` im Layout. Dann trägt der `<body>` die Markierung `data-platzhalter="true"`, und der Kopf erhält `<meta name="robots" content="noindex">`.
+- `npm run build` baut auch mit Platzhaltern. `npm run build:production` (`TM_PRODUCTION=1`) bricht ab, sobald eine Platzhalterseite existiert: Der Platzhalter-Wächter (`scripts/placeholder-guard.mjs`, als Astro-Integration in `astro.config.mjs`) meldet `PLACEHOLDER_IN_PROD` mit den betroffenen Dateien. Der Schalter ist `TM_PRODUCTION` und nicht `NODE_ENV`, weil Astro `NODE_ENV` bei jedem Build auf `production` setzt.
+- Ein Produktionsbuild schlägt bis zum Abschluss des Rechts- und des Inhaltspakets fehl, weil die Platzhalter noch existieren. Das ist erwartet.
+
 ## Gestaltung
 
 - Logo und Favicon sind eigene Assets des Projekts. Die Wortmarke „ReoMag“ ist in Space Grotesk gesetzt (SIL Open Font License) und in Pfade umgewandelt; das Zeichen „Polring“ ist von Hand gezeichnet. Dateien: `public/logo.svg`, `public/logo-dunkel.svg`, `public/favicon.svg`.
