@@ -125,15 +125,19 @@ main {
 }
 
 .kopf {
-  padding-block: var(--abstand-m);
+  padding-block: var(--abstand-l);
 }
 
 .wortmarke {
-  font-family: var(--schrift-titel);
-  font-weight: 700;
-  font-size: var(--groesse-gross);
   color: var(--farbe-text);
   text-decoration: none;
+}
+
+/* Das Logo (public/logo.svg) behält sein Seitenverhältnis; die Breite kommt aus den Tokens. */
+.wortmarke img {
+  display: block;
+  width: var(--breite-logo);
+  height: auto;
 }
 
 main {

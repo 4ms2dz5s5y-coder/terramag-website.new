@@ -17,7 +17,8 @@
       "scripts/review-record-check.mjs",
       "scripts/strict-json.mjs",
       "scripts/headers.mjs",
-      "scripts/serve-dist.mjs"
+      "scripts/serve-dist.mjs",
+      "scripts/contrast-check.mjs"
     ],
     "lines": 100,
     "branches": 95
