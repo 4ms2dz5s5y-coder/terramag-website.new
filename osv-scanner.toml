@@ -1,7 +1,2 @@
 # Ausnahmen für osv-scanner. Jede Ausnahme hat ein Ablaufdatum und eine Begründung; der Product Owner prüft sie.
 # Geschützter Pfad (CONTRIBUTING.md, „Sensible Pfade“).
-
-[[IgnoredVulns]]
-id = "GHSA-g3hv-75wg-m249"
-ignoreUntil = 2026-12-04
-reason = "minimatch (moderate, nur Entwicklungswerkzeug eslint, kein Produktionscode). Behoben mit eslint 10.15.0; Update, sobald es 14 Tage alt ist (ab 2026-11-28)."
