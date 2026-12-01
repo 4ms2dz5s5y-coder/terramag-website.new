@@ -1,6 +1,6 @@
-# TerraMag Website
+# ReoMag Website
 
-Quellcode der Website von **TerraMag**. TerraMag ist ein Start-up in der Ideenphase, das seltene Erden aus alten Permanentmagneten zurückgewinnen will.
+Quellcode der Website von **ReoMag** (früher TerraMag). ReoMag ist ein Start-up in der Ideenphase, das seltene Erden aus alten Permanentmagneten zurückgewinnen will.
 
 > **Status:** im Aufbau. Es gibt noch keine veröffentlichte Website. Geplant wird im separaten, privaten Planungs-Repository.
 
