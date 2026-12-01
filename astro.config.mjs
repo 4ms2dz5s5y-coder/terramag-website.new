@@ -1,5 +1,9 @@
 // Astro-Konfiguration: statische Ausgabe, keine Bild-Optimierung (sharp ist per Override ausgeschlossen).
 import { defineConfig, passthroughImageService } from 'astro/config';
+import { platzhalterWaechter } from './scripts/placeholder-integration.mjs';
+
+// Platzhalter-Wächter (scripts/placeholder-integration.mjs): Nach dem Build bricht er in Produktion ab, solange
+// Seiten nicht als fertig markiert sind. Produktion: TM_PRODUCTION=1 oder Cloudflare Pages auf dem Zweig production.
 
 export default defineConfig({
   output: 'static',
@@ -26,4 +30,5 @@ export default defineConfig({
     enabled: false,
   },
   compressHTML: true,
+  integrations: [platzhalterWaechter()],
 });

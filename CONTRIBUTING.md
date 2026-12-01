@@ -167,6 +167,20 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 - Lizenz MPL-2.0 ist erlaubt (Entscheidung des Product Owners, 2026-11-27). Betroffen sind nur Bau- und Testwerkzeuge: `lightningcss` (feste Abhängigkeit von Vite, das Astro nutzt) und `axe-core` mit `@axe-core/playwright`. Keines davon wird mit der Website ausgeliefert; Pflichten aus der MPL entstehen nur bei geänderten MPL-Dateien.
 - `.astro`-Dateien formatiert Prettier mit `prettier-plugin-astro`.
 
+## Navigation, Seiten und Platzhalter
+
+- Die Hauptnavigation steht in `src/components/Nav.astro`, die Fußzeile mit Kontaktzeile und den Links zu Impressum und Datenschutz in `src/components/Footer.astro`. Beide binden `src/layouts/Base.astro` ein. Neue Hauptseiten werden in der Navigation ergänzt; die aktuelle Seite erhält `aria-current="page"`.
+- Seiten liegen in `src/pages/`; die Ziele der Links sind Ordner mit Schrägstrich am Ende (`/technologie/`), weil Astro `build.format: 'directory'` verwendet.
+- Eine Seite gilt als fertig, wenn sie `fertig` im Layout setzt (`<Base ... fertig={true}>`). Ohne diese Angabe ist sie ein Platzhalter. Der `<body>` trägt dann immer `data-seitenstatus="fertig"` oder `data-seitenstatus="platzhalter"`; ein Platzhalter erhält zusätzlich `<meta name="robots" content="noindex">`.
+- Die Erkennung schlägt im Zweifel fehl (fail closed): Eine HTML-Datei ohne die Markierung `data-seitenstatus="fertig"` zählt als Platzhalter, auch eine Seite ganz ohne Markierung.
+- Der Platzhalter-Wächter (`scripts/placeholder-guard.mjs`, als Astro-Integration in `scripts/placeholder-integration.mjs` und eingebunden in `astro.config.mjs`) prüft nach dem Build. Produktion erkennt `isProduction`:
+  - `TM_PRODUCTION=1`: `npm run build:production` lokal.
+  - Cloudflare Pages: `CF_PAGES=1` und `CF_PAGES_BRANCH=production` (oder ein leerer bzw. fehlender Zweigname). Der Wächter greift dann automatisch, unabhängig vom Build-Befehl. Vorschau-Zweige bauen weiter.
+  - Ist Produktion erkannt und gibt es Platzhalter, bricht der Build mit `PLACEHOLDER_IN_PROD` und den betroffenen Dateien ab.
+- Der Schalter ist `TM_PRODUCTION` bzw. `CF_PAGES` und nicht `NODE_ENV`, weil Astro `NODE_ENV` bei jedem Build auf `production` setzt.
+- Windows: `npm run build:production` nutzt die POSIX-Schreibweise `TM_PRODUCTION=1 astro build`. In cmd oder PowerShell schlägt sie fehl; dort `TM_PRODUCTION=1` vorher setzen oder unter WSL bauen.
+- Ein Produktionsbuild schlägt bis zum Abschluss des Rechts- und des Inhaltspakets fehl, weil die Platzhalter noch existieren. Das ist erwartet.
+
 ## Gestaltung
 
 - Logo und Favicon sind eigene Assets des Projekts. Die Wortmarke „ReoMag“ ist in Space Grotesk gesetzt (SIL Open Font License) und in Pfade umgewandelt; das Zeichen „Polring“ ist von Hand gezeichnet. Dateien: `public/logo.svg`, `public/logo-dunkel.svg`, `public/favicon.svg`.

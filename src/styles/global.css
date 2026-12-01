@@ -124,8 +124,32 @@ main {
   padding-inline: var(--abstand-m);
 }
 
+/* Kopf: Logo links, Navigation rechts; auf schmalen Bildschirmen bricht der Kopf um. */
 .kopf {
   padding-block: var(--abstand-l);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-m) var(--abstand-l);
+}
+
+/* Hauptnavigation: Die Liste bricht auf schmalen Bildschirmen in mehrere Zeilen um. */
+.hauptnavigation ul,
+.rechtliches ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-xs) var(--abstand-m);
+  padding: 0;
+  list-style: none;
+}
+
+/* Die aktuelle Seite ist unterstrichen, nicht nur farblich markiert. */
+.hauptnavigation a[aria-current='page'] {
+  color: var(--farbe-text);
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.25em;
 }
 
 .wortmarke {
@@ -154,6 +178,33 @@ main:focus {
   border-top: 1px solid var(--farbe-linie);
   font-size: var(--groesse-klein);
   color: var(--farbe-text-leise);
+}
+
+.rechtliches ul {
+  margin-top: var(--abstand-s);
+}
+
+/* Abstände zwischen Abschnitten und Überschriften der Seiten */
+main > * + * {
+  margin-top: var(--abstand-l);
+}
+
+main section > * + * {
+  margin-top: var(--abstand-s);
+}
+
+main h1,
+main h2 {
+  margin-bottom: var(--abstand-s);
+}
+
+/* Handlungsaufruf auf der Startseite */
+.aufruf a {
+  display: inline-block;
+  padding: var(--abstand-s) var(--abstand-m);
+  background: var(--farbe-akzent);
+  color: var(--farbe-flaeche);
+  text-decoration: none;
 }
 
 /* Bewegung nur, wenn der Nutzer sie zulässt */

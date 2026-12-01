@@ -2,13 +2,17 @@
 // Grundgerüst aller Seiten: Sprache Deutsch, Sprunglink, Kopf, Inhalt und Fuß.
 // Alle Stile liegen in src/styles/global.css; diese Datei enthält bewusst kein <style> und kein <script>.
 import '../styles/global.css';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
 
 interface Props {
   title: string;
   description?: string;
+  /** Fertige Seite. Ohne diese Angabe gilt die Seite als Platzhalter: noindex und Markierung für den Wächter. */
+  fertig?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, fertig = false } = Astro.props;
 // Vorschaubild für geteilte Links: absolute Adresse aus `site` in astro.config.mjs (Domain noch offen, OD-34).
 const ogBild = new URL('/og.png', Astro.site).href;
 ---
@@ -20,6 +24,7 @@ const ogBild = new URL('/og.png', Astro.site).href;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     {description && <meta name="description" content={description} />}
+    {!fertig && <meta name="robots" content="noindex" />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ReoMag" />
@@ -30,7 +35,7 @@ const ogBild = new URL('/og.png', Astro.site).href;
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Logo ReoMag" />
   </head>
-  <body>
+  <body data-seitenstatus={fertig ? 'fertig' : 'platzhalter'}>
     <a class="skip-link" href="#inhalt">
       Zum Inhalt springen
     </a>
@@ -38,17 +43,11 @@ const ogBild = new URL('/og.png', Astro.site).href;
       <a class="wortmarke" href="/">
         <img src="/logo.svg" alt="ReoMag" width="511" height="100" />
       </a>
+      <Nav />
     </header>
     <main id="inhalt" tabindex="-1">
       <slot />
     </main>
-    <footer class="fuss">
-      <p>
-        Kontakt:
-        <a href="&#109;&#97;&#105;&#108;&#116;&#111;&#58;&#107;&#111;&#110;&#116;&#97;&#107;&#116;&#64;&#116;&#101;&#114;&#114;&#97;&#109;&#97;&#103;&#46;&#101;&#117;">
-          &#107;&#111;&#110;&#116;&#97;&#107;&#116;&#64;&#116;&#101;&#114;&#114;&#97;&#109;&#97;&#103;&#46;&#101;&#117;
-        </a>
-      </p>
-    </footer>
+    <Footer />
   </body>
 </html>

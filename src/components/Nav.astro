@@ -1,0 +1,24 @@
+---
+// Hauptnavigation im Kopf. Die Seite, auf der sie steht, wird mit aria-current="page" markiert.
+const links = [
+  { href: '/', text: 'Start' },
+  { href: '/technologie/', text: 'Technologie' },
+  { href: '/markt/', text: 'Markt' },
+  { href: '/team/', text: 'Team' },
+  { href: '/kontakt/', text: 'Kontakt' },
+];
+
+const aktuell = Astro.url.pathname;
+---
+
+<nav class="hauptnavigation" aria-label="Hauptnavigation">
+  <ul>
+    {links.map((link) => (
+      <li>
+        <a href={link.href} aria-current={aktuell === link.href ? 'page' : undefined}>
+          {link.text}
+        </a>
+      </li>
+    ))}
+  </ul>
+</nav>
