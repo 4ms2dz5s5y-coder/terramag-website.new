@@ -37,6 +37,11 @@ function linkWert(html, rel) {
   return tag?.href ?? null;
 }
 
+/** Nur der <head>-Bereich zählt: Ein <title> in einem SVG oder im Inhalt ersetzt keinen Seitentitel. */
+function kopf(html) {
+  return html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i)?.[1] ?? '';
+}
+
 /** Wert der Angabe, oder null, wenn sie fehlt oder leer ist. */
 function wert(html, angabe) {
   let roh;
@@ -59,7 +64,8 @@ function wert(html, angabe) {
  * Die Prüfung meldet nur das Vorhandensein; Werte wie die kanonische Adresse prüft der Browser-Test.
  */
 export function metaFehler(html) {
-  return PFLICHT.filter((angabe) => wert(html, angabe) === null).map(
+  const head = kopf(html);
+  return PFLICHT.filter((angabe) => wert(head, angabe) === null).map(
     (angabe) => `META_MISSING: ${angabe}`,
   );
 }

@@ -67,3 +67,18 @@ test('die Pflichtliste umfasst alle geforderten Angaben', () => {
     'favicon',
   ]);
 });
+
+test('ein <title> außerhalb des Kopfs (etwa in einem SVG) ersetzt keinen Seitentitel', () => {
+  const html = VOLLSTAENDIG.replace('<title>Team | ReoMag</title>', '').replace(
+    '<body></body>',
+    '<body><svg><title>Logo</title></svg></body>',
+  );
+  assert.deepEqual(metaFehler(html), ['META_MISSING: title']);
+});
+
+test('ohne <head> fehlen alle Pflichtangaben', () => {
+  assert.deepEqual(
+    metaFehler('<html><body><title>x</title></body></html>'),
+    PFLICHT.map((angabe) => `META_MISSING: ${angabe}`),
+  );
+});

@@ -1,12 +1,35 @@
 // Meta-Prüfung: Jede Seite (und die 404-Seite) hat Titel, Beschreibung, kanonische Adresse, Open-Graph-Angaben
 // und Favicon. Dazu: unbekannte Adressen ergeben 404 mit Hinweis, robots.txt und sitemap.xml sind erreichbar.
 // Die Negativ-Probe beweist, dass metaFehler eine fehlende description als META_MISSING meldet.
+import { readdirSync } from 'node:fs';
+import { relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { PAGES } from './pages.mjs';
 import { metaFehler } from '../../scripts/meta-check.mjs';
 
 const BASIS = 'https://terramag.eu';
-const ROUTEN = [...PAGES, '/404.html'];
+const DIST = fileURLToPath(new URL('../../dist', import.meta.url));
+
+/**
+ * Alle Seiten des Builds, nicht nur die Liste in pages.mjs: Eine neue Seite ohne Beschreibung fällt so auch dann
+ * auf, wenn sie niemand in die Liste einträgt. index.html wird zur Ordner-Adresse, andere Dateien bleiben.
+ */
+function routenAusDist() {
+  return readdirSync(DIST, { recursive: true })
+    .filter((datei) => datei.endsWith('.html'))
+    .map((datei) => {
+      const pfad = '/' + relative(DIST, `${DIST}${sep}${datei}`).split(sep).join('/');
+      return pfad.endsWith('/index.html') ? pfad.slice(0, -'index.html'.length) : pfad;
+    })
+    .sort();
+}
+
+const ROUTEN = routenAusDist();
+
+test('der Build enthält alle Seiten aus pages.mjs und die 404-Seite', () => {
+  expect(ROUTEN).toEqual(expect.arrayContaining([...PAGES, '/404.html']));
+});
 // Die 404-Seite ist die Route von src/pages/404.astro (/404/); ihre kanonische Adresse folgt Astro, nicht der Datei.
 const KANONISCH = { '/404.html': '/404/' };
 
