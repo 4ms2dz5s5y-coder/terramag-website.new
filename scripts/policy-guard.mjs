@@ -135,6 +135,7 @@ export const GUARDED_GLOBS = [
   'coverage-policy.json',
   'coverage-baseline.json',
   'license-policy.json',
+  'content/claims.json',
   'pii-large-blobs.json',
   'osv-scanner.toml',
   '.review/**',

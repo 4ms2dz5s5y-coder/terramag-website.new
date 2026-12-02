@@ -1,18 +1,26 @@
-// Aussagen-Prüfung im Browser: Jede Seite des Builds wird geladen, und alles, was ein Besucher oder eine Suchmaschine
-// liest (Titel, Meta-Angaben, Attribute, JSON-LD und der sichtbare Text), wird gefaltet und auf verbotene Begriffe
-// geprüft (scripts/claims-lint.mjs). Im sichtbaren Text fallen Aussagen heraus, die freigegeben und vom Typ fact oder
-// qualitative sind. Die Negativ-Probe beweist, dass die Prüfung jeden verbotenen Begriff der Probe findet.
+// Aussagen-Prüfung im Browser: Jede Seite des Builds wird geladen, und alles, was der fertige Browser zeigt oder liefert,
+// wird gesammelt und mit findeVerboteneBegriffe geprüft (scripts/claims-lint.mjs): der Dokumentinhalt (ohne befreite
+// Elemente), Vorlagen, Pseudo-Elemente, alle Meta-Inhalte, Attribute, JSON-LD (als Zeichenketten). Befreit sind nur
+// Elemente mit einer qualifizierten Aussage, deren Text genau übereinstimmt (befreiteElemente). Jede Ausnahme
+// (Befehl, Fehlerzeile) lautet FORBIDDEN_TERM. Das Register wird vorher mit validateRegister geprüft.
 import { readdirSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import {
+  befreiteElemente,
+  decodeJson,
   findeVerboteneBegriffe,
-  qualifizierteIds,
   readRegister,
+  validateRegister,
 } from '../../scripts/claims-lint.mjs';
 
 const DIST = fileURLToPath(new URL('../../dist', import.meta.url));
+const QUELLE = {
+  source_url: 'https://www.example.org/bericht',
+  source_retrieved: '2026-11-01',
+  archive_hash: 'ab'.repeat(32),
+};
 
 /** Alle Seiten des Builds (wie in meta.spec.mjs): index.html wird zur Ordner-Adresse. */
 function routenAusDist() {
@@ -25,46 +33,137 @@ function routenAusDist() {
     .sort();
 }
 
+/** Ein Register, dessen Text vor der Prüfung schon geprüft wurde (Fixture-Register für die Befreiungs-Probe). */
+const PROBE_REGISTER = {
+  claims: [
+    {
+      id: 'fakt-probe',
+      text_de: 'Die Anlage ist klimaneutral.',
+      kind: 'fact',
+      ...QUELLE,
+      approver: 'Product Owner',
+      state: 'approved',
+    },
+    {
+      id: 'quali-leise',
+      text_de: 'Die Anlage ist im Betrieb leise.',
+      kind: 'qualitative',
+      approver: 'Product Owner',
+      state: 'approved',
+    },
+  ],
+};
+
 const ROUTEN = routenAusDist();
 const REGISTER = await readRegister();
-/** IDs der Aussagen, die im sichtbaren Text ein verbotenes Wort qualifizieren dürfen. */
-const QUALIFIZIERT = qualifizierteIds(REGISTER);
 
-/**
- * Sammelt die Texte einer geladenen Seite. Der sichtbare Text stammt aus einer Kopie des body, in der die
- * qualifizierten Aussagen entfernt sind; die Kopie hängt kurz außerhalb des Bildschirms, damit innerText rendert.
- */
-async function sammle(page, pfad, qualifiziert) {
-  await page.goto(pfad);
-  return page.evaluate((ids) => {
-    const attribute = ['title', 'alt', 'aria-label', 'placeholder', 'value'];
-    const werte = [...document.querySelectorAll('*')].flatMap((el) =>
-      attribute.map((name) => el.getAttribute(name)).filter((wert) => wert !== null),
-    );
-    const metas = [...document.querySelectorAll('meta[name], meta[property]')].map(
-      (m) => m.content,
-    );
-    const jsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')].map(
-      (s) => s.textContent,
-    );
-    const kopie = document.body.cloneNode(true);
-    for (const el of [...kopie.querySelectorAll('[data-claim]')]) {
-      if (ids.includes(el.getAttribute('data-claim'))) el.remove();
-    }
-    kopie.style.position = 'absolute';
-    kopie.style.left = '-10000px';
-    kopie.style.top = '0';
-    kopie.style.width = '1000px';
-    document.body.appendChild(kopie);
-    const sichtbar = kopie.innerText;
-    kopie.remove();
-    return { titel: document.title, metas, werte, jsonLd, sichtbar };
-  }, qualifiziert);
+/** Bricht ab, wenn das Register einen Befund hat; nur ein geprüftes Register wird benutzt. */
+function registerGeprueft(register) {
+  const befunde = validateRegister(register).map((b) => `${b.code}: ${b.detail}`);
+  expect(befunde, 'Register hat Befunde').toEqual([]);
+  return register;
 }
 
-/** Fügt alle gesammelten Texte zu einem Text zusammen; Zeilenumbrüche verhindern Wörter über Grenzen hinweg. */
-function alsText(seite) {
-  return [seite.titel, ...seite.metas, ...seite.werte, ...seite.jsonLd, seite.sichtbar].join('\n');
+/**
+ * Sammelt alle Texte einer geladenen Seite. Befreite Elemente werden aus einer Kopie des Dokuments entfernt; der
+ * übrige Dokumentinhalt, Vorlagen, Pseudo-Elemente, Meta-Inhalte, Attribute und JSON-LD kommen aus dem Browser.
+ */
+async function sammle(page, pfad, register) {
+  await page.goto(pfad);
+  const elemente = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-claim]')].map((el) => ({
+      id: el.getAttribute('data-claim'),
+      text: el.textContent,
+    })),
+  );
+  const befreit = befreiteElemente(elemente, register);
+  const daten = await page.evaluate((befreit) => {
+    const INLINE = [
+      'a',
+      'abbr',
+      'b',
+      'bdi',
+      'bdo',
+      'cite',
+      'code',
+      'data',
+      'del',
+      'dfn',
+      'em',
+      'font',
+      'i',
+      'ins',
+      'kbd',
+      'mark',
+      'q',
+      's',
+      'samp',
+      'small',
+      'span',
+      'strong',
+      'sub',
+      'sup',
+      'time',
+      'u',
+      'var',
+    ];
+    // Pseudo-Elemente an ihrer Stelle im Text einfügen, damit „klima“ und „neutral“ aus getrennten Elementen zusammenlesen.
+    const live = [...document.querySelectorAll('*')];
+    const pseudos = live.map((el) => [
+      getComputedStyle(el, '::before').content,
+      getComputedStyle(el, '::after').content,
+    ]);
+    live.forEach((el, index) => el.setAttribute('data-pruef-id', String(index)));
+    const kopie = document.documentElement.cloneNode(true);
+    for (const el of kopie.querySelectorAll('[data-pruef-id]')) {
+      const [vor, nach] = pseudos[Number(el.getAttribute('data-pruef-id'))];
+      if (vor && vor !== 'none' && vor !== 'normal') el.prepend(vor);
+      if (nach && nach !== 'none' && nach !== 'normal') el.append(nach);
+    }
+    const verweise = [...kopie.querySelectorAll('[data-claim]')];
+    for (const index of befreit) verweise[index]?.remove();
+    for (const el of [...kopie.querySelectorAll('*')]) {
+      if (!INLINE.includes(el.localName)) {
+        el.before(' ');
+        el.after(' ');
+      }
+    }
+    const vorlagen = [];
+    const sammleVorlagen = (wurzel) => {
+      for (const vorlage of wurzel.querySelectorAll('template')) {
+        vorlagen.push(vorlage.content.textContent);
+        sammleVorlagen(vorlage.content);
+      }
+    };
+    sammleVorlagen(document);
+    const alleElemente = [...document.querySelectorAll('*')];
+    const attribute = ['title', 'alt', 'aria-label', 'placeholder', 'value', 'href', 'src'];
+    return {
+      gesamt: kopie.textContent,
+      vorlagen,
+      metas: [...document.querySelectorAll('meta')]
+        .map((m) => m.getAttribute('content'))
+        .filter((wert) => wert !== null),
+      attribute: alleElemente.flatMap((el) =>
+        attribute.map((name) => el.getAttribute(name)).filter((wert) => wert !== null),
+      ),
+      jsonLd: [...document.querySelectorAll('script[type="application/ld+json"]')].map(
+        (s) => s.textContent,
+      ),
+    };
+  }, befreit);
+  return [
+    daten.gesamt,
+    ...daten.vorlagen,
+    ...daten.metas,
+    ...daten.attribute,
+    ...daten.jsonLd.map((text) => decodeJson(text)),
+  ].join('\n');
+}
+
+/** Befunde als Zeilen mit dem Code FORBIDDEN_TERM, Datei und Begriff. */
+function befundeFuer(pfad, text) {
+  return findeVerboteneBegriffe(text).map((begriff) => `FORBIDDEN_TERM ${pfad}: ${begriff}`);
 }
 
 test('der Build enthält Seiten zur Prüfung', () => {
@@ -73,16 +172,17 @@ test('der Build enthält Seiten zur Prüfung', () => {
 
 for (const pfad of ROUTEN) {
   test(`Aussagen-Prüfung ${pfad}: keine verbotenen Begriffe`, async ({ page }) => {
-    const seite = await sammle(page, pfad, QUALIFIZIERT);
-    expect(findeVerboteneBegriffe(alsText(seite))).toEqual([]);
+    const text = await sammle(page, pfad, registerGeprueft(REGISTER));
+    expect(befundeFuer(pfad, text)).toEqual([]);
   });
 }
 
 test('Negativ-Probe: die Browser-Prüfung findet jeden verbotenen Begriff der Probe', async ({
   page,
 }) => {
-  const seite = await sammle(page, '/__fixtures/verbotene-begriffe.html', QUALIFIZIERT);
-  const funde = findeVerboteneBegriffe(alsText(seite));
+  const pfad = '/__fixtures/verbotene-begriffe.html';
+  const text = await sammle(page, pfad, registerGeprueft(REGISTER));
+  const funde = findeVerboteneBegriffe(text);
   expect(funde).toEqual(
     expect.arrayContaining([
       'klimaneutral',
@@ -93,6 +193,29 @@ test('Negativ-Probe: die Browser-Prüfung findet jeden verbotenen Begriff der Pr
       'co2-neutral',
       'umweltfreundlich',
       'ökologisch',
+    ]),
+  );
+  expect(befundeFuer(pfad, text).length).toBeGreaterThan(0);
+});
+
+test('Pseudo-Elemente: Fragmente aus ::before und ::after ergeben den Begriff', async ({
+  page,
+}) => {
+  const text = await sammle(page, '/__fixtures/claims-pseudo.html', registerGeprueft(REGISTER));
+  expect(findeVerboteneBegriffe(text)).toEqual(['klimaneutral']);
+});
+
+test('Befreiung: exakter Text einer belegten Aussage ist frei, Zusatztext im selben Element nicht', async ({
+  page,
+}) => {
+  const register = registerGeprueft(PROBE_REGISTER);
+  const text = await sammle(page, '/__fixtures/claims-befreiung.html', register);
+  // Das <p> mit exakt dem Text der Aussage ist befreit; das <main> mit Zusatztext bleibt geprüft.
+  expect(findeVerboteneBegriffe(text).sort()).toEqual(['klimaneutral', 'nachhaltig']);
+  expect(befundeFuer('/__fixtures/claims-befreiung.html', text)).toEqual(
+    expect.arrayContaining([
+      'FORBIDDEN_TERM /__fixtures/claims-befreiung.html: nachhaltig',
+      'FORBIDDEN_TERM /__fixtures/claims-befreiung.html: klimaneutral',
     ]),
   );
 });

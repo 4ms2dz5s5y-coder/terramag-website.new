@@ -1,5 +1,5 @@
-// Tests der Aussagen-Prüfung: Faltung, Begriffssuche (jede Umgehung als Fall), Register, Verweise, Textdateien.
-// Die Seiten-Prüfung im Browser steht in tests/e2e/claims.spec.mjs.
+// Tests der Aussagen-Prüfung: Faltung, Konfusable, Begriffssuche (jede gemeldete Umgehung als Fall), Dekodierung je
+// Dateityp, Befreiung qualifizierter Aussagen, Register und Verweise. Die Browser-Prüfung steht in tests/e2e/.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -17,8 +17,18 @@ import {
   parseRegister,
   readRegister,
   main,
-  TEXTDATEIEN,
   qualifizierteIds,
+  qualifizierteTexte,
+  befreiteElemente,
+  entferneBefreiteHtml,
+  decodeHtmlEntities,
+  htmlTextContent,
+  htmlZuText,
+  decodeJson,
+  decodeJs,
+  decodeCss,
+  dekodiere,
+  BINAER_ENDUNGEN,
 } from './claims-lint.mjs';
 
 const wurzeln = [];
@@ -107,7 +117,7 @@ function seite(inhalt) {
   return `<!doctype html><html lang="de"><head><title>Test</title></head><body>${inhalt}</body></html>`;
 }
 
-// --- falte --------------------------------------------------------------------------------------
+// --- falte und Konfusable -----------------------------------------------------------------------
 
 test('falte: Groß- und Kleinschreibung, Umlaute, ß, æ, œ', () => {
   assert.equal(falte('Grün'), 'grun');
@@ -116,15 +126,15 @@ test('falte: Groß- und Kleinschreibung, Umlaute, ß, æ, œ', () => {
 });
 
 test('falte: NFD-Zerlegung und Kombinationszeichen fallen weg', () => {
-  assert.equal(falte('grün'), 'grun');
-  assert.equal(falte('klimáneutral'), 'klimaneutral');
+  assert.equal(falte('gru\u0308n'), 'grun');
+  assert.equal(falte('klima\u0301neutral'), 'klimaneutral');
 });
 
 test('falte: LRM, RLM und andere Format- und Unsichtbare Zeichen fallen weg', () => {
-  assert.equal(falte('gr‏ün'), 'grun');
-  assert.equal(falte('gr‎ün'), 'grun');
-  assert.equal(falte('kli­maneutral'), 'klimaneutral');
-  assert.equal(falte('a​b⁠c﻿d⁤e'), 'abcde');
+  assert.equal(falte('gr\u200fün'), 'grun');
+  assert.equal(falte('gr\u200eün'), 'grun');
+  assert.equal(falte('kli\u00admaneutral'), 'klimaneutral');
+  assert.equal(falte('a\u200bb\u2060c\ufeffd\u2064e'), 'abcde');
 });
 
 test('falte: alle Striche werden zu „-“', () => {
@@ -135,7 +145,17 @@ test('falte: alle Striche werden zu „-“', () => {
 test('falte: Kompatibilitätszeichen (Hochzahl, Index, Ligatur) und Leerraum', () => {
   assert.equal(falte('CO₂ ²'), 'co2 2');
   assert.equal(falte('ﬁnal'), 'final');
-  assert.equal(falte('a \t\n  b c'), 'a b c');
+  assert.equal(falte('a \t\n  b\u00a0c'), 'a b c');
+});
+
+test('falte: kyrillische und griechische Konfusable werden auf Latein abgebildet', () => {
+  assert.equal(falte('klіmaneutral'), 'klimaneutral'); // Kyrillisches і
+  assert.equal(falte('нachhaltig'), 'nachhaltig'); // Kyrillisches н
+  assert.equal(falte('Н'), 'h'); // Kyrillisches Н (Großbuchstabe)
+  assert.equal(falte('Κ'), 'k'); // Griechisch Κ
+  assert.equal(falte('ο α ε ι'), 'o a e i'); // Griechisch ο α ε ι
+  assert.equal(falte('оаеі'), 'oaei'); // Kyrillisch о а е і
+  assert.equal(falte('ԁ'), 'd');
 });
 
 // --- findeVerboteneBegriffe: Begriffe und Schreibweisen ------------------------------------------
@@ -148,6 +168,28 @@ test('Begriffe in Grundform und in Zusammensetzungen', () => {
   assert.deepEqual(findeVerboteneBegriffe('ökologisch'), ['ökologisch']);
   assert.deepEqual(findeVerboteneBegriffe('oekologische Bilanz'), ['ökologisch']);
   assert.deepEqual(findeVerboteneBegriffe('emissionsfreien Betrieb'), ['emissionsfrei']);
+});
+
+test('Trennzeichen und Leerraum zwischen den Teilen zählen nicht (Review-Proben)', () => {
+  assert.deepEqual(findeVerboteneBegriffe('klima-neutral'), ['klimaneutral']);
+  assert.deepEqual(findeVerboteneBegriffe('klima neutral'), ['klimaneutral']);
+  assert.deepEqual(findeVerboteneBegriffe('umwelt-freundlich'), ['umweltfreundlich']);
+  assert.deepEqual(findeVerboteneBegriffe('umwelt freundlich'), ['umweltfreundlich']);
+  assert.deepEqual(findeVerboteneBegriffe('CO2 - neutral'), ['co2-neutral']);
+  assert.deepEqual(findeVerboteneBegriffe('CO2- neutral'), ['co2-neutral']);
+  assert.deepEqual(findeVerboteneBegriffe('netto - null'), ['netto-null']);
+  assert.deepEqual(findeVerboteneBegriffe('100 %-recycelbar'), ['100 % recycelbar']);
+  assert.deepEqual(findeVerboteneBegriffe('vollstaendig recycelbar'), ['vollständig recycelbar']);
+  assert.deepEqual(findeVerboteneBegriffe('vollständig recycelbar'), ['vollständig recycelbar']);
+});
+
+test('CSS-Verkettung: „klima“ und „neutral“ aus zwei Pseudo-Elementen ergeben den Begriff', () => {
+  assert.deepEqual(findeVerboteneBegriffe('klima\nneutral'), ['klimaneutral']);
+});
+
+test('Cyrillic і und Н in Begriffen werden erkannt', () => {
+  assert.deepEqual(findeVerboteneBegriffe('klіmaneutral'), ['klimaneutral']);
+  assert.deepEqual(findeVerboteneBegriffe('нachhaltig'), ['nachhaltig']);
 });
 
 test('CO2-neutral in allen Schreibweisen', () => {
@@ -175,16 +217,21 @@ test('100 % recycelbar und Varianten', () => {
   const fälle = [
     '100 % recycelbar',
     '100% recycelbar',
+    '100% recyclebar',
     '100-prozentig recycelbar',
     '100 Prozent recycelbar',
     '100 % recyclebar',
     '100‑% recycelbar',
-    'vollständig recycelbar',
-    'vollstandig-recycelbar',
+    'hundertprozentig recycelbar',
   ];
   for (const fall of fälle) {
     assert.deepEqual(findeVerboteneBegriffe(fall), ['100 % recycelbar'], fall);
   }
+});
+
+test('recyclingfähig in beiden Schreibweisen', () => {
+  assert.deepEqual(findeVerboteneBegriffe('recyclingfähig'), ['recyclingfähig']);
+  assert.deepEqual(findeVerboteneBegriffe('recyclingfaehig'), ['recyclingfähig']);
 });
 
 test('grün als Adjektiv mit allen Endungen, Komparativen und Superlativen', () => {
@@ -202,8 +249,8 @@ test('grün als Adjektiv mit allen Endungen, Komparativen und Superlativen', () 
     'gruen',
     'gruene',
     'GRÜN',
-    'grün',
-    'gr‏ün',
+    'gru\u0308n',
+    'gr\u200fün',
     'klimagrüne',
     'grünstem',
   ];
@@ -220,26 +267,29 @@ test('Erlaubte Wörter: grün nur als eigenes Adjektiv, nicht in anderen Wörter
     'Grünfläche',
     'Grünstrom',
     'Kreislaufwirtschaft',
+    'Grünkohl',
+    'Gruendung',
   ]) {
     assert.deepEqual(findeVerboteneBegriffe(wort), [], wort);
   }
   assert.deepEqual(findeVerboteneBegriffe('Gründer der Grünfläche'), []);
 });
 
-test('mehrere Treffer je Text, in Regelreihenfolge gemeldet', () => {
+test('mehrere Treffer je Text, Stämme vor grün gemeldet', () => {
   assert.deepEqual(findeVerboteneBegriffe('nachhaltig und klimaneutral, klimaneutral'), [
     'klimaneutral',
     'klimaneutral',
     'nachhaltig',
   ]);
   assert.deepEqual(findeVerboteneBegriffe('kein Treffer hier'), []);
+  assert.deepEqual(findeVerboteneBegriffe('Grüne nachhaltig'), ['nachhaltig', 'grün']);
 });
 
 test('Rohtext wird intern gefaltet', () => {
-  assert.deepEqual(findeVerboteneBegriffe('Grün'), ['grün']);
+  assert.deepEqual(findeVerboteneBegriffe('Gr\u00fcn'), ['grün']);
 });
 
-// --- findeVerboteneBegriffe: Laufzeit ----------------------------------------------------------
+// --- Laufzeit -----------------------------------------------------------------------------------
 
 test('Laufzeit: viele Leerzeichen und Tags nach „co2“ bleiben unter 500 ms', () => {
   const text = 'co2' + ' '.repeat(200000) + '<a'.repeat(100000);
@@ -255,7 +305,174 @@ test('Laufzeit: langes Wort mit vielen „gru“ bleibt unter 500 ms', () => {
   assert.ok(performance.now() - start < 500, 'zu langsam');
 });
 
-// --- validateRegister -----------------------------------------------------------------------------
+test('Laufzeit: viele Trennzeichen zwischen Teilen eines Begriffs bleiben unter 500 ms', () => {
+  const text = ('klima' + ' - '.repeat(20000) + 'neutral ').repeat(5);
+  const start = performance.now();
+  assert.equal(findeVerboteneBegriffe(text).length, 5);
+  assert.ok(performance.now() - start < 500, 'zu langsam');
+});
+
+// --- Dekodierung je Dateityp --------------------------------------------------------------------
+
+test('Entitäten ohne Semikolon werden dekodiert (benannt und numerisch)', () => {
+  assert.equal(decodeHtmlEntities('gr&uumln'), 'grün');
+  assert.equal(decodeHtmlEntities('gr&#252n'), 'grün');
+  assert.equal(decodeHtmlEntities('gr&#xFCn'), 'grün');
+  assert.equal(decodeHtmlEntities('&auml'), 'ä');
+  assert.deepEqual(findeVerboteneBegriffe(dekodiere('a.html', '<p>gr&uumln</p>')), ['grün']);
+});
+
+test('Entitäten: unbekannte, mit Semikolon unbekannte und zu große Werte bleiben oder werden ersetzt', () => {
+  assert.equal(decodeHtmlEntities('&foo; &unknown &amp; &#x110000;'), '&foo; &unknown & \ufffd');
+  assert.equal(decodeHtmlEntities('&lt;tag&gt;'), '<tag>');
+  assert.equal(decodeHtmlEntities('&#65;'), 'A');
+});
+
+test('htmlTextContent entfernt Tags ohne Abstand (wie textContent) und dekodiert', () => {
+  assert.equal(htmlTextContent('kli<b>maneutral</b> &amp; x'), 'klimaneutral & x');
+});
+
+test('htmlZuText trennt Blocktags und verbindet Inline-Tags', () => {
+  assert.equal(htmlZuText('<title>Test</title><p>grün</p>').trim(), 'Test  grün');
+  assert.equal(htmlZuText('Mit<b>grün</b>').trim(), 'Mitgrün');
+  assert.equal(htmlZuText('<p>klima</p><p>neutral</p>').replace(/\s+/g, ''), 'klimaneutral');
+});
+
+test('decodeJson: alle Zeichenketten inkl. Schlüssel, Rohtext bei ungültigem JSON', () => {
+  assert.equal(
+    decodeJson('{"a":"nachhaltig","b":["Grüne", {"c": null, "d": 3}]}'),
+    'a\nnachhaltig\nb\nGrüne\nc\nd',
+  );
+  assert.equal(decodeJson('"text"'), 'text');
+  assert.equal(decodeJson('{kaputt'), '{kaputt');
+});
+
+test('decodeJs: \\uXXXX, \\u{…} und \\xXX', () => {
+  assert.equal(decodeJs('"\\u006bl\\u{69}ma" + "\\x6eeutral"'), '"klima" + "neutral"');
+  assert.equal(decodeJs('\\u{110000}'), '\ufffd');
+  assert.equal(decodeJs('kein Escape'), 'kein Escape');
+});
+
+test('decodeCss: \\hex mit optionalem Leerraum und \\Zeichen', () => {
+  assert.equal(decodeCss('"\\6b lima"'), '"klima"');
+  assert.equal(decodeCss('"\\6b\tlima"'), '"klima"');
+  assert.equal(decodeCss('\\"\\\\'), '"\\');
+  assert.equal(decodeCss('\\110000 x'), '\ufffdx');
+  assert.equal(decodeCss('plain'), 'plain');
+});
+
+test('dekodiere wählt die Dekodierung nach Endung; unbekannte Endungen bleiben roh', () => {
+  assert.equal(dekodiere('a.webmanifest', '{"n":"Grüne"}'), 'n\nGrüne');
+  assert.equal(dekodiere('a.json', '{"n":"x"}'), 'n\nx');
+  assert.equal(dekodiere('a.mjs', '\\u006b'), 'k');
+  assert.equal(dekodiere('a.js', '\\x6b'), 'k');
+  assert.equal(dekodiere('a.css', '\\6b'), 'k');
+  assert.equal(
+    dekodiere('a.svg', '<text>kl</text><text>imaneutral</text>').replace(/\s+/g, ''),
+    'klimaneutral',
+  );
+  assert.equal(dekodiere('a.htm', '<p>x</p>').trim(), 'x');
+  assert.equal(dekodiere('a.xml', '<x>&uuml;</x>').trim(), 'ü');
+  assert.equal(dekodiere('a.txt', '\\u006b'), '\\u006b');
+});
+
+// --- Befreiung qualifizierter Aussagen ----------------------------------------------------------
+
+test('qualifizierteIds: nur freigegebene fact und third-party mit „Product Owner“ und Quelle', () => {
+  const register = {
+    claims: [
+      FAKT,
+      DRITT,
+      QUALI,
+      ALT,
+      ENTWURF,
+      null,
+      { ...FAKT, id: 'andere-freigabe', approver: 'Redaktion' },
+      {
+        ...FAKT,
+        id: 'ohne-quelle',
+        source_url: undefined,
+        source_retrieved: undefined,
+        archive_hash: undefined,
+      },
+      { ...FAKT, id: 'zurueckgezogen', state: 'retired' },
+    ],
+  };
+  assert.deepEqual(qualifizierteIds(register), ['fakt-1', 'dritt-1']);
+  assert.deepEqual(qualifizierteIds(undefined), []);
+});
+
+test('qualifizierteTexte: ID auf gefalteten text_de', () => {
+  const texte = qualifizierteTexte({ claims: [FAKT, QUALI] });
+  assert.equal(texte.get('fakt-1'), falte(FAKT.text_de));
+  assert.equal(texte.has('quali-1'), false);
+});
+
+test('befreiteElemente: positiv nur bei qualifizierter ID und exakt gleichem Text (Groß/Klein egal)', () => {
+  const elemente = [
+    { id: 'fakt-1', text: 'Die Anlage speichert 90 % der Energie.' },
+    { id: 'fakt-1', text: 'DIE ANLAGE SPEICHERT 90 % DER ENERGIE.' },
+    { id: 'fakt-1', text: 'Die Anlage speichert 90 % der Energie. Zusatz nachhaltig' },
+    { id: 'quali-1', text: 'Die Anlage ist im Betrieb leise.' },
+    { id: 'unbekannt', text: 'x' },
+  ];
+  assert.deepEqual(befreiteElemente(elemente, GUELTIG), [0, 1]);
+});
+
+test('befreiteElemente: qualitative Aussagen befreien nie, auch bei gleichem Text', () => {
+  const register = { claims: [{ ...QUALI, text_de: 'Die Anlage ist leise.' }] };
+  assert.deepEqual(
+    befreiteElemente([{ id: 'quali-1', text: 'Die Anlage ist leise.' }], register),
+    [],
+  );
+});
+
+test('entferneBefreiteHtml: exakt gleicher Text wird entfernt, Zusatztext bleibt; Anführungszeichen egal', () => {
+  const html =
+    '<main data-claim="fakt-1">Die Anlage speichert 90 % der Energie.</main>' +
+    "<p data-claim='fakt-1'>Die Anlage speichert 90 % der Energie. Zusatz klimaneutral</p>" +
+    '<span data-claim="quali-1">Die Anlage ist im Betrieb leise.</span>';
+  const ergebnis = entferneBefreiteHtml(html, GUELTIG);
+  assert.equal(ergebnis.includes('Die Anlage speichert 90 % der Energie.</main>'), false);
+  assert.ok(ergebnis.includes('Zusatz klimaneutral'));
+  assert.ok(ergebnis.includes('quali-1'));
+});
+
+test('lintDist: befreiter Text ist kein Befund, Zusatztext im selben Element schon', async () => {
+  const fs = dateien({
+    '/dist/ok.html': seite(
+      '<main data-claim="fakt-1">Die Anlage speichert 90 % der Energie.</main>',
+    ),
+    '/dist/zusatz.html': seite(
+      '<main data-claim="fakt-1">Die Anlage speichert 90 % der Energie. nachhaltig</main>',
+    ),
+  });
+  const befunde = await lintDist('/dist', GUELTIG, fs);
+  assert.deepEqual(
+    befunde.map((b) => [b.code, b.detail.split(':')[0]]),
+    [['FORBIDDEN_TERM', 'zusatz.html']],
+  );
+});
+
+test('validateRegister: qualitative Aussage mit verbotenem Begriff ist FORBIDDEN_TERM', () => {
+  const befunde = validateRegister({
+    claims: [{ ...QUALI, text_de: 'Die Anlage ist klimaneutral.' }],
+  });
+  assert.deepEqual(codes(befunde), ['FORBIDDEN_TERM']);
+});
+
+test('validateRegister: fact und third-party dürfen verbotene Begriffe tragen (belegt)', () => {
+  assert.deepEqual(
+    validateRegister({ claims: [{ ...FAKT, text_de: 'Die Anlage ist klimaneutral.' }] }),
+    [],
+  );
+  assert.deepEqual(
+    validateRegister({ claims: [{ ...DRITT, text_de: 'Laut Bericht nachhaltig.' }] }),
+    [],
+  );
+});
+
+// --- validateRegister ---------------------------------------------------------------------------
 
 test('gültiges Register ohne Befund', () => {
   assert.deepEqual(validateRegister(GUELTIG), []);
@@ -397,12 +614,6 @@ test('zurückgezogene Aussage braucht keinen approver', () => {
   assert.deepEqual(validateRegister({ claims: [{ ...ALT, approver: 'Redaktion' }] }), []);
 });
 
-test('qualifizierteIds: nur freigegebene fact- und qualitative-Aussagen', () => {
-  const register = { claims: [FAKT, DRITT, QUALI, ALT, ENTWURF, null] };
-  assert.deepEqual(qualifizierteIds(register), ['fakt-1', 'quali-1']);
-  assert.deepEqual(qualifizierteIds(undefined), []);
-});
-
 test('parseRegister: gültiges JSON, doppelter Schlüssel und Syntaxfehler', () => {
   assert.deepEqual(parseRegister('{"claims":[]}'), { claims: [] });
   assert.throws(() => parseRegister('{"claims":[],"claims":[]}'), /CLAIM_SCHEMA: .*doppelter/);
@@ -443,11 +654,9 @@ test('CLAIM_UNAPPROVED: Verweis auf zurückgezogene oder nicht freigegebene Auss
 
 // --- lintDist -----------------------------------------------------------------------------------
 
-test('lintDist: gültiges Register, saubere Seiten und Textdateien ohne Befund', async () => {
+test('lintDist: gültiges Register, saubere Seiten und Dateien ohne Befund', async () => {
   const fs = dateien({
-    '/dist/index.html': seite(
-      '<span data-claim="fakt-1">Die Anlage speichert 90 % der Energie.</span>',
-    ),
+    '/dist/index.html': seite('<span data-claim="quali-1">Die Anlage ist im Betrieb leise.</span>'),
     '/dist/technologie/index.html': seite('<span data-claim="quali-1">leise</span>'),
     '/dist/_astro/app.js': 'const x = 1;',
     '/dist/robots.txt': 'User-agent: *',
@@ -471,7 +680,16 @@ test('lintDist: Verweise auf unbekannte oder nicht freigegebene Aussagen, mit Da
   );
 });
 
-test('lintDist: verbotene Begriffe in Textdateien werden mit Datei gemeldet', async () => {
+test('lintDist: HTML-Text wird geprüft (Tags stripped, Entitäten ohne Semikolon)', async () => {
+  const fs = dateien({ '/dist/index.html': seite('<p>gr&uumln</p><p>klima<b>neutral</b></p>') });
+  const befunde = await lintDist('/dist', GUELTIG, fs);
+  assert.deepEqual(
+    befunde.map((b) => b.detail.replace(/^index\.html: /, '')),
+    ['„klimaneutral“', '„grün“'],
+  );
+});
+
+test('lintDist: alle Dateitypen außer Binär werden geprüft', async () => {
   const fs = dateien({
     '/dist/robots.txt': 'Hinweis: klimaneutral',
     '/dist/sitemap.xml': '<x>Nachhaltig</x>',
@@ -481,26 +699,36 @@ test('lintDist: verbotene Begriffe in Textdateien werden mit Datei gemeldet', as
     '/dist/app.mjs': 'const t = "netto-null";',
     '/dist/app.css': '/* 100% recycelbar */',
     '/dist/logo.svg': '<text>ökologisch</text>',
+    '/dist/_headers': 'Notiz: klima neutral',
+    '/dist/karte.htm': '<p>nachhaltig</p>',
+    '/dist/info.md': 'CO2–neutral',
+    '/dist/app.js.map': '{"sources":["netto − null"]}',
   });
   const befunde = await lintDist('/dist', GUELTIG, fs);
-  assert.equal(befunde.length, TEXTDATEIEN.length);
+  assert.equal(befunde.length, 12);
   assert.ok(befunde.every((b) => b.code === 'FORBIDDEN_TERM'));
-  assert.ok(befunde.some((b) => b.detail.startsWith('robots.txt: „klimaneutral“')));
-  assert.ok(befunde.some((b) => b.detail.startsWith('manifest.webmanifest: „grün“')));
+  assert.ok(befunde.some((b) => b.detail === 'robots.txt: „klimaneutral“'));
+  assert.ok(befunde.some((b) => b.detail === 'manifest.webmanifest: „grün“'));
 });
 
-test('lintDist: alle Textendungen werden geprüft, Binärdateien nicht', async () => {
+test('lintDist: Binärendungen werden nicht gelesen, aber ihr Name geprüft', async () => {
   const tabelle = {};
-  for (const endung of TEXTDATEIEN) tabelle[`/dist/datei${endung}`] = 'klimaneutral';
-  tabelle['/dist/bild.png'] = 'klimaneutral';
-  tabelle['/dist/schrift.woff2'] = 'klimaneutral';
+  for (const endung of BINAER_ENDUNGEN) tabelle[`/dist/datei${endung}`] = 'klimaneutral';
+  tabelle['/dist/nachhaltig.png'] = 'harmlos';
   const befunde = await lintDist('/dist', GUELTIG, dateien(tabelle));
-  assert.equal(befunde.length, TEXTDATEIEN.length);
+  assert.deepEqual(
+    befunde.map((b) => b.detail),
+    ['nachhaltig.png (Pfad): „nachhaltig“'],
+  );
 });
 
-test('lintDist: verbotene Begriffe im HTML selbst werden hier nicht gemeldet (das prüft der Browser-Test)', async () => {
-  const fs = dateien({ '/dist/index.html': seite('<p>klimaneutral nachhaltig</p>') });
-  assert.deepEqual(await lintDist('/dist', GUELTIG, fs), []);
+test('lintDist: verbotene Begriffe im Pfad (Ordner oder Dateiname) werden gemeldet', async () => {
+  const fs = dateien({ '/dist/klimaneutral/info.txt': 'harmlos' });
+  const befunde = await lintDist('/dist', GUELTIG, fs);
+  assert.deepEqual(
+    befunde.map((b) => b.detail),
+    ['klimaneutral/info.txt (Pfad): „klimaneutral“'],
+  );
 });
 
 test('lintDist: ungültiges Register meldet Schemafehler und prüft die Textdateien trotzdem', async () => {

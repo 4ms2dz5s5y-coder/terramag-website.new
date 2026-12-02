@@ -89,7 +89,7 @@ test('ein Fehler beim Lesen des Registers bricht den Build ab', async () => {
   );
 });
 
-test('ohne eigene Lintfunktion prüft die Integration den echten Ordner (Textdateien, HTML nur über den Browser-Test)', async () => {
+test('ohne eigene Lintfunktion prüft die Integration den echten Ordner (Textdateien und HTML-Text)', async () => {
   const wurzel = mkdtempSync(join(tmpdir(), 'claims-int-'));
   wurzeln.push(wurzel);
   writeFileSync(join(wurzel, 'robots.txt'), 'Hinweis: klimaneutral');
@@ -100,5 +100,10 @@ test('ohne eigene Lintfunktion prüft die Integration den echten Ordner (Textdat
   );
   writeFileSync(join(wurzel, 'robots.txt'), 'Text');
   writeFileSync(join(wurzel, 'index.html'), '<html><body><p>klimaneutral</p></body></html>');
+  await assert.rejects(
+    () => integration.hooks['astro:build:done']({ dir: pathToFileURL(wurzel + '/') }),
+    /FORBIDDEN_TERM: index\.html/,
+  );
+  writeFileSync(join(wurzel, 'index.html'), '<html><body><p>Text</p></body></html>');
   await integration.hooks['astro:build:done']({ dir: pathToFileURL(wurzel + '/') });
 });
