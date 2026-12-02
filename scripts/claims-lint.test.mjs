@@ -356,6 +356,16 @@ test('Entitäten: unbekannte, mit Semikolon unbekannte und zu große Werte bleib
   assert.equal(decodeHtmlEntities('&#65;'), 'A');
 });
 
+test('htmlTextContent behält Text nach einem „<“ ohne schließendes „>“', () => {
+  assert.equal(htmlTextContent('a<b'), 'ab');
+  assert.equal(
+    htmlTextContent('Die Anlage speichert 90 % der Energie.< klimaneutral'),
+    'Die Anlage speichert 90 % der Energie. klimaneutral',
+  );
+  assert.equal(htmlTextContent('klimaneutral<3 nachhaltig'), 'klimaneutral3 nachhaltig');
+  assert.equal(htmlTextContent('a<b>c'), 'ac');
+});
+
 test('htmlTextContent entfernt auch verschachtelte Tag-Reste (<<script>script>)', () => {
   assert.equal(htmlTextContent('a<<script>script>b'), 'ascriptb');
   assert.equal(htmlTextContent('x <scr<b>ipt> y'), 'x ipt y');

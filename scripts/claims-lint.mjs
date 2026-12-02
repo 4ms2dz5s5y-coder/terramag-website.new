@@ -522,15 +522,18 @@ export function htmlTextContent(html) {
 }
 
 /**
- * Entfernt Tags mit einer Zeichenschleife statt mit einem Ersetzungsmuster: Jedes „<“ beginnt einen Tag bis zum
- * nächsten „>“; ein „>“ ohne offenen Tag entfällt. So bleibt keine spitze Klammer übrig, auch nicht bei
- * verschachtelten oder unvollständigen Tags. Linear in der Länge der Eingabe.
+ * Entfernt Tags mit einer Zeichenschleife statt mit einem Ersetzungsmuster. Ein „<“ beginnt nur dann einen Tag,
+ * wenn danach noch ein „>“ folgt; sonst entfällt nur das Zeichen selbst und der Text danach bleibt erhalten. Ein „>“
+ * ohne offenen Tag entfällt ebenfalls. So bleibt keine spitze Klammer übrig und kein Text geht verloren. Linear in
+ * der Länge der Eingabe.
  */
 function ohneTags(html) {
+  const letztesEnde = html.lastIndexOf('>');
   let text = '';
   let imTag = false;
-  for (const zeichen of html) {
-    if (zeichen === '<') imTag = true;
+  for (let i = 0; i < html.length; i += 1) {
+    const zeichen = html[i];
+    if (zeichen === '<') imTag = i < letztesEnde;
     else if (zeichen === '>') imTag = false;
     else if (!imTag) text += zeichen;
   }
