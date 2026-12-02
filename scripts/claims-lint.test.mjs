@@ -318,11 +318,16 @@ test('Rohtext wird intern gefaltet', () => {
  * auf langsameren CI-Rechnern mit Abdeckungsmessung, ohne dass sich der Code geändert hat.
  */
 function pruefeLinear(erzeuge, pruefe) {
+  // Je Größe dreimal messen und den schnellsten Lauf nehmen: Einzelne GC-Pausen verfälschen das Verhältnis sonst.
   const miss = (n) => {
     const text = erzeuge(n);
-    const start = performance.now();
-    pruefe(findeVerboteneBegriffe(text));
-    return performance.now() - start;
+    let best = Infinity;
+    for (let lauf = 0; lauf < 3; lauf += 1) {
+      const start = performance.now();
+      pruefe(findeVerboteneBegriffe(text));
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
   };
   miss(1); // Aufwärmen (JIT)
   const klein = Math.max(miss(1), 1);
