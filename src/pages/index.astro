@@ -1,38 +1,60 @@
 ---
 import Base from '../layouts/Base.astro';
+import Claim from '../components/Claim.astro';
 ---
 
-<Base title="ReoMag" description="ReoMag: Website im Aufbau.">
-  <section class="hero">
-    <h1>ReoMag</h1>
-    <p>Website im Aufbau – hier entsteht der Auftritt von ReoMag.</p>
+<Base
+  title="ReoMag – Seltene Erden aus alten Magneten zurückgewinnen"
+  description="ReoMag will Seltenerdmetalle aus ausgedienten Dauermagneten zurückgewinnen – mit einem wasserstoffbasierten Recyclingverfahren. Ein Start-up in der Ideenphase."
+  fertig={true}
+>
+  <section>
+    <h1>Seltene Erden aus alten Magneten zurückgewinnen.</h1>
+    <p>
+      In Elektromotoren und Windturbinen stecken Dauermagnete mit wertvollen Seltenerdmetallen.
+      ReoMag will diese Metalle aus ausgedienten Magneten zurückgewinnen, damit sie wieder in neue
+      Magnete gehen können.
+    </p>
   </section>
 
   <section>
-    <h2>Technologie</h2>
-    <p>Hier stellen wir bald unser Verfahren vor.</p>
+    <h2>Das Problem</h2>
+    <p>
+      <Claim id="C-MKT-02" />
+    </p>
+    <p>
+      <Claim id="C-MKT-04" />
+    </p>
+  </section>
+
+  <section>
+    <h2>Unsere Idee</h2>
+    <p>
+      Wir wollen ein wasserstoffbasiertes Recyclingverfahren (Wasserstoffversprödung) nutzen, um
+      alte Magnete aufzuschließen und die Seltenerdmetalle wiederverwendbar zu machen.
+    </p>
     <p>
       <a href="/technologie/">Zur Technologie</a>
     </p>
   </section>
 
   <section>
-    <h2>Markt</h2>
-    <p>Hier folgen bald Angaben zum Markt.</p>
+    <h2>Warum jetzt</h2>
+    <p>
+      <Claim id="C-MKT-01" />
+    </p>
     <p>
       <a href="/markt/">Zum Markt</a>
     </p>
   </section>
 
   <section>
-    <h2>Team</h2>
-    <p>Hier stellen wir bald das Team vor.</p>
-    <p>
-      <a href="/team/">Zum Team</a>
-    </p>
+    <h2>Wo wir stehen</h2>
+    <p>ReoMag ist in der Ideenphase. Der nächste Schritt ist ein Machbarkeitsnachweis im Labor.</p>
   </section>
 
   <p class="aufruf">
+    Sie wollen mehr erfahren oder uns unterstützen?
     <a href="/kontakt/">Kontakt aufnehmen</a>
   </p>
 </Base>

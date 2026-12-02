@@ -1,6 +1,8 @@
 ---
 // Aussage aus dem Register (content/claims.json). Der Text kommt nur aus dem Register; eine unbekannte ID bricht den
 // Build mit CLAIM_UNKNOWN ab. Der Zustand (freigegeben oder nicht) prüft scripts/claims-lint.mjs nach dem Build.
+// Hat die Aussage eine Quelle, folgt außerhalb des Elements ein Link „(Quelle)“. Das Element data-claim bleibt
+// unverändert, damit die Befreiung (Text gleich text_de) greift.
 import register from '../../content/claims.json';
 
 const { id } = Astro.props;
@@ -8,6 +10,10 @@ const aussage = register.claims.find((eintrag) => eintrag.id === id);
 if (!aussage) {
   throw new Error(`CLAIM_UNKNOWN: Aussage „${id}“ steht nicht in content/claims.json`);
 }
+// Kurzer Name, damit der Link auf eine Zeile passt: Leerraum im Link verlängert sonst die Unterstreichung.
+const quelle = aussage.source_url;
 ---
 
 <span data-claim={id}>{aussage.text_de}</span>
+{quelle && ' '}
+{quelle && <a class="quelle" href={quelle} rel="noopener" set:text="(Quelle)" />}

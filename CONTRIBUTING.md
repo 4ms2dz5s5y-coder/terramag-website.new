@@ -258,6 +258,7 @@ Außerdem gilt: Zufallstreffer sind möglich. Die kompakte Suche verbindet Wört
 
 ## Navigation, Seiten und Platzhalter
 
+- Fertig sind `/`, `/technologie/` und `/markt/` (Freigabe EV-026). Die Entwürfe und Freigaben liegen im Planungs-Repository unter `content-drafts/` bzw. `evidence/`.
 - Die Hauptnavigation steht in `src/components/Nav.astro`, die Fußzeile mit Kontaktzeile und den Links zu Impressum und Datenschutz in `src/components/Footer.astro`. Beide binden `src/layouts/Base.astro` ein. Neue Hauptseiten werden in der Navigation ergänzt; die aktuelle Seite erhält `aria-current="page"`.
 - Seiten liegen in `src/pages/`; die Ziele der Links sind Ordner mit Schrägstrich am Ende (`/technologie/`), weil Astro `build.format: 'directory'` verwendet.
 - Eine Seite gilt als fertig, wenn sie `fertig` im Layout setzt (`<Base ... fertig={true}>`). Ohne diese Angabe ist sie ein Platzhalter. Der `<body>` trägt dann immer `data-seitenstatus="fertig"` oder `data-seitenstatus="platzhalter"`; ein Platzhalter erhält zusätzlich `<meta name="robots" content="noindex">`.
