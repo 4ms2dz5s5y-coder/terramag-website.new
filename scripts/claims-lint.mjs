@@ -512,9 +512,13 @@ export function decodeHtmlEntities(text) {
   );
 }
 
-/** Entfernt alle Tags (Inhalt bleibt, wie textContent) und dekodiert Entitäten. */
+/**
+ * Entfernt alle Tags (Inhalt bleibt, wie textContent) und dekodiert Entitäten. Danach verbleibende spitze Klammern
+ * (etwa aus verschachtelten oder unvollständigen Tags) werden ebenfalls entfernt. Das Ergebnis dient nur der
+ * Begriffssuche und wird nie als HTML ausgegeben.
+ */
 export function htmlTextContent(html) {
-  return decodeHtmlEntities(html.replace(/<[^>]*>/g, ''));
+  return decodeHtmlEntities(html.replace(/<[^>]*>/g, '').replace(/[<>]/g, ''));
 }
 
 /** HTML als Text für die Prüfung: Inline-Tags verbinden, alle anderen Tags trennen mit einem Leerzeichen. */

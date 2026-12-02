@@ -356,6 +356,11 @@ test('Entitäten: unbekannte, mit Semikolon unbekannte und zu große Werte bleib
   assert.equal(decodeHtmlEntities('&#65;'), 'A');
 });
 
+test('htmlTextContent entfernt auch verschachtelte Tag-Reste (<<script>script>)', () => {
+  assert.equal(htmlTextContent('a<<script>script>b'), 'ascriptb');
+  assert.equal(htmlTextContent('x <scr<b>ipt> y'), 'x ipt y');
+});
+
 test('htmlTextContent entfernt Tags ohne Abstand (wie textContent) und dekodiert', () => {
   assert.equal(htmlTextContent('kli<b>maneutral</b> &amp; x'), 'klimaneutral & x');
 });
