@@ -5,3 +5,8 @@
 .neutral::after {
   content: 'neutral';
 }
+
+/* Befreites Element mit Pseudo-Text (Probe für die Befreiung). */
+.pre::before {
+  content: 'nachhaltig';
+}

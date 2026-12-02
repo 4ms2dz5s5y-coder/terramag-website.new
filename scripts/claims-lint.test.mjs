@@ -1,4 +1,4 @@
-// Tests der Aussagen-Prüfung: Faltung, Konfusable, Begriffssuche (jede gemeldete Umgehung als Fall), Dekodierung je
+// Tests der Aussagen-Prüfung: Faltung, Konfusable, Begriffssuche mit ausgewählten Schreibweisen, Dekodierung je
 // Dateityp, Befreiung qualifizierter Aussagen, Register und Verweise. Die Browser-Prüfung steht in tests/e2e/.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -183,8 +183,29 @@ test('Trennzeichen und Leerraum zwischen den Teilen zählen nicht (Review-Proben
   assert.deepEqual(findeVerboteneBegriffe('vollständig recycelbar'), ['vollständig recycelbar']);
 });
 
-test('CSS-Verkettung: „klima“ und „neutral“ aus zwei Pseudo-Elementen ergeben den Begriff', () => {
-  assert.deepEqual(findeVerboteneBegriffe('klima\nneutral'), ['klimaneutral']);
+test('CSS-Verkettung: aneinandergehängte Pseudo-Texte ergeben den Begriff', () => {
+  assert.deepEqual(findeVerboteneBegriffe('klima' + 'neutral'), ['klimaneutral']);
+});
+
+test('Satzgrenzen: Satzzeichen und Zeilenumbrüche trennen, Striche und Leerraum nicht', () => {
+  assert.deepEqual(findeVerboteneBegriffe('Netto. Null Euro'), []);
+  assert.deepEqual(findeVerboteneBegriffe('Klima, neutral'), []);
+  assert.deepEqual(findeVerboteneBegriffe('Klima\nneutral'), []);
+  assert.deepEqual(findeVerboteneBegriffe('Klima; neutral!'), []);
+  assert.deepEqual(findeVerboteneBegriffe('klima - neutral'), ['klimaneutral']);
+  assert.deepEqual(findeVerboteneBegriffe('Netto - Null'), ['netto-null']);
+  assert.deepEqual(findeVerboteneBegriffe('Netto.Null'), []);
+});
+
+test('OD-37: getrenntes grün wird bewusst nicht erkannt', () => {
+  assert.deepEqual(findeVerboteneBegriffe('gr ün'), []);
+});
+
+test('ɡ (U+0261) und һ (U+04BB) werden auf g und h abgebildet', () => {
+  assert.equal(falte('ɡ'), 'g');
+  assert.equal(falte('һ'), 'h');
+  assert.deepEqual(findeVerboteneBegriffe('\u0261ruen'), ['grün']);
+  assert.deepEqual(findeVerboteneBegriffe('nac\u04bbhaltig'), ['nachhaltig']);
 });
 
 test('Cyrillic і und Н in Begriffen werden erkannt', () => {
@@ -305,6 +326,13 @@ test('Laufzeit: langes Wort mit vielen „gru“ bleibt unter 500 ms', () => {
   assert.ok(performance.now() - start < 500, 'zu langsam');
 });
 
+test('Laufzeit: viele Satzzeichen und Zeilenumbrüche bleiben unter 500 ms', () => {
+  const text = 'klima.\n'.repeat(100000) + 'neutral';
+  const start = performance.now();
+  assert.deepEqual(findeVerboteneBegriffe(text), []);
+  assert.ok(performance.now() - start < 500, 'zu langsam');
+});
+
 test('Laufzeit: viele Trennzeichen zwischen Teilen eines Begriffs bleiben unter 500 ms', () => {
   const text = ('klima' + ' - '.repeat(20000) + 'neutral ').repeat(5);
   const start = performance.now();
@@ -345,6 +373,20 @@ test('decodeJson: alle Zeichenketten inkl. Schlüssel, Rohtext bei ungültigem J
   );
   assert.equal(decodeJson('"text"'), 'text');
   assert.equal(decodeJson('{kaputt'), '{kaputt');
+});
+
+test('decodeJson: sehr tiefe Verschachtelung (100000 Ebenen) löst keinen RangeError aus', () => {
+  const tief = '['.repeat(100000) + '"nachhaltig"' + ']'.repeat(100000);
+  assert.deepEqual(findeVerboteneBegriffe(decodeJson(tief)), ['nachhaltig']);
+  const objekt = '{"a":'.repeat(100000) + '"klimaneutral"' + '}'.repeat(100000);
+  assert.deepEqual(findeVerboteneBegriffe(decodeJson(objekt)), ['klimaneutral']);
+});
+
+test('dekodiere: .map-Dateien werden als JSON gelesen', () => {
+  assert.deepEqual(
+    findeVerboteneBegriffe(dekodiere('app.js.map', '{"sources":["netto − null"]}')),
+    ['netto-null'],
+  );
 });
 
 test('decodeJs: \\uXXXX, \\u{…} und \\xXX', () => {
@@ -719,6 +761,29 @@ test('lintDist: Binärendungen werden nicht gelesen, aber ihr Name geprüft', as
   assert.deepEqual(
     befunde.map((b) => b.detail),
     ['nachhaltig.png (Pfad): „nachhaltig“'],
+  );
+});
+
+test('lintDist: PDF, Archive und Brotli-Dateien sind UNCHECKED_FILE; Schriften, Bilder und Medien nicht', async () => {
+  const fs = dateien({
+    '/dist/doc.pdf': 'x',
+    '/dist/archiv.zip': 'x',
+    '/dist/a.gz': 'x',
+    '/dist/b.br': 'x',
+    '/dist/font.woff2': 'x',
+    '/dist/bild.png': 'x',
+    '/dist/film.webm': 'x',
+    '/dist/ton.mp3': 'x',
+  });
+  const befunde = await lintDist('/dist', GUELTIG, fs);
+  assert.deepEqual(
+    befunde.map((b) => [b.code, b.detail.split(':')[0]]),
+    [
+      ['UNCHECKED_FILE', 'a.gz'],
+      ['UNCHECKED_FILE', 'archiv.zip'],
+      ['UNCHECKED_FILE', 'b.br'],
+      ['UNCHECKED_FILE', 'doc.pdf'],
+    ],
   );
 });
 

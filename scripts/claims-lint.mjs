@@ -17,7 +17,7 @@ const DIST_STANDARD = fileURLToPath(new URL('../dist/', import.meta.url));
 /** Die einzige Freigabe-Stelle. Die Prüfung verlangt approver === diesen Wert; Änderungen am Register sind dem Product Owner vorbehalten (OD-36). */
 export const FREIGABE_STELLE = 'Product Owner';
 
-/** Binärdateien: Ihr Inhalt wird nicht geprüft; der Dateiname schon. Alles andere im Ausgabeordner wird geprüft. */
+/** Binärdateien (Schriften, Bilder, Medien): Ihr Inhalt wird nicht geprüft; der Dateiname schon. */
 export const BINAER_ENDUNGEN = [
   '.woff',
   '.woff2',
@@ -30,14 +30,12 @@ export const BINAER_ENDUNGEN = [
   '.webp',
   '.avif',
   '.ico',
-  '.pdf',
-  '.zip',
-  '.gz',
-  '.br',
   '.mp4',
   '.webm',
   '.mp3',
 ];
+/** Container mit nicht lesbarem Inhalt: nicht erlaubt, bis eine Prüfung dafür existiert (UNCHECKED_FILE). */
+export const UNGEPRUEFT_ENDUNGEN = ['.pdf', '.zip', '.gz', '.br'];
 const HTML_ENDUNGEN = ['.html', '.htm', '.svg', '.xml'];
 
 const BEKANNTE_SCHLUESSEL = [
@@ -124,6 +122,8 @@ const KONFUSABLEN = new Map([
   [0x03a4, 'T'],
   [0x03a5, 'Y'],
   [0x03a7, 'X'],
+  [0x0261, 'g'],
+  [0x04bb, 'h'],
 ]);
 
 /** Benannte HTML-Entitäten (gängige Auswahl). Ohne Semikolon gelten sie, wenn der Name mit einer dieser beginnt. */
@@ -224,14 +224,17 @@ const GRUEN = new RegExp(
  */
 export function falte(text) {
   return text
-    .replace(/[Ͱ-ԯ]/g, (zeichen) => KONFUSABLEN.get(zeichen.codePointAt(0)) ?? zeichen)
+    .replace(
+      /[\u0261\u0370-\u052f]/g,
+      (zeichen) => KONFUSABLEN.get(zeichen.codePointAt(0)) ?? zeichen,
+    )
     .normalize('NFKD')
     .replace(/[\p{M}\p{Cf}\u00ad\u200b-\u200f\u2060-\u2064\ufeff]/gu, '')
     .toLowerCase()
     .replace(/ß/g, 'ss')
     .replace(/æ/g, 'ae')
     .replace(/œ/g, 'oe')
-    .replace(/[\p{Pd}−]/gu, '-')
+    .replace(/[\p{Pd}\u2212]/gu, '-')
     .replace(/\s+/gu, ' ');
 }
 
@@ -253,10 +256,14 @@ function zaehle(text, nadel) {
  */
 export function findeVerboteneBegriffe(text) {
   const gefaltet = falte(text);
-  const kompakt = gefaltet.replace(/[^\p{L}\p{N}%]/gu, '');
+  // Satzzeichen und Zeilenumbrüche trennen Segmente; innerhalb eines Segments verbinden Striche und Leerraum.
+  const segmente = text
+    .normalize('NFKD')
+    .split(/[.,;:!?\n\r\u0085\u2028\u2029]/u)
+    .map((segment) => falte(segment).replace(/[^\p{L}\p{N}%]/gu, ''));
   const funde = [];
   for (const [nadel, name] of KOMPAKT) {
-    const anzahl = zaehle(kompakt, nadel);
+    const anzahl = segmente.reduce((summe, segment) => summe + zaehle(segment, nadel), 0);
     for (let i = 0; i < anzahl; i++) funde.push(name);
   }
   const gruen = gefaltet.match(GRUEN)?.length ?? 0;
@@ -519,13 +526,27 @@ export function htmlZuText(html) {
   );
 }
 
-/** Sammelt alle Zeichenketten eines JSON-Wertes (Werte und Schlüssel). */
-function sammleStrings(wert) {
-  if (typeof wert === 'string') return [wert];
-  if (Array.isArray(wert)) return wert.flatMap(sammleStrings);
-  if (istObjekt(wert))
-    return Object.entries(wert).flatMap(([schluessel, v]) => [schluessel, ...sammleStrings(v)]);
-  return [];
+/**
+ * Sammelt alle Zeichenketten eines JSON-Wertes (Werte und Schlüssel) mit einem expliziten Stapel: Auch sehr tiefe
+ * Verschachtelung löst keinen RangeError aus.
+ */
+function sammleStrings(wurzel) {
+  const ausgabe = [];
+  const stapel = [wurzel];
+  while (stapel.length > 0) {
+    const wert = stapel.pop();
+    if (typeof wert === 'string') {
+      ausgabe.push(wert);
+    } else if (Array.isArray(wert)) {
+      for (let i = wert.length - 1; i >= 0; i--) stapel.push(wert[i]);
+    } else if (istObjekt(wert)) {
+      const eintraege = Object.entries(wert);
+      for (let i = eintraege.length - 1; i >= 0; i--) {
+        stapel.push(eintraege[i][1], eintraege[i][0]);
+      }
+    }
+  }
+  return ausgabe;
 }
 
 /** JSON: alle Zeichenketten; ist das JSON ungültig, bleibt der Rohtext. */
@@ -558,7 +579,9 @@ export function decodeCss(text) {
 /** Dekodiert den Inhalt einer Datei je nach Endung zu prüfbarem Text. */
 export function dekodiere(name, text) {
   const endung = extname(name).toLowerCase();
-  if (endung === '.json' || endung === '.webmanifest') return decodeJson(text);
+  if (endung === '.json' || endung === '.webmanifest' || endung === '.map') {
+    return decodeJson(text);
+  }
   if (endung === '.js' || endung === '.mjs') return decodeJs(text);
   if (endung === '.css') return decodeCss(text);
   if (HTML_ENDUNGEN.includes(endung)) return htmlZuText(text);
@@ -599,6 +622,13 @@ export async function lintDist(
       befunde.push({ code: 'FORBIDDEN_TERM', detail: `${rel} (Pfad): „${begriff}“` });
     }
     const endung = extname(name).toLowerCase();
+    if (UNGEPRUEFT_ENDUNGEN.includes(endung)) {
+      befunde.push({
+        code: 'UNCHECKED_FILE',
+        detail: `${rel}: Dateityp ${endung} kann nicht geprüft werden und ist nicht erlaubt`,
+      });
+      continue;
+    }
     if (BINAER_ENDUNGEN.includes(endung)) continue;
     let text = await readFile(pfad, 'utf8');
     if (endung === '.html' || endung === '.htm') {

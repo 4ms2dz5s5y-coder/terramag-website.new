@@ -78,6 +78,14 @@ async function sammle(page, pfad, register) {
   );
   const befreit = befreiteElemente(elemente, register);
   const daten = await page.evaluate((befreit) => {
+    // Pseudo-Elemente aller Elemente, befreite eingeschlossen, bevor irgendetwas entfernt wird. Nicht am Klon befestigt.
+    const pseudo = [...document.querySelectorAll('*')]
+      .flatMap((el) => [
+        getComputedStyle(el, '::before').content,
+        getComputedStyle(el, '::after').content,
+      ])
+      .filter((wert) => wert && wert !== 'none' && wert !== 'normal')
+      .join('');
     const INLINE = [
       'a',
       'abbr',
@@ -107,19 +115,7 @@ async function sammle(page, pfad, register) {
       'u',
       'var',
     ];
-    // Pseudo-Elemente an ihrer Stelle im Text einfügen, damit „klima“ und „neutral“ aus getrennten Elementen zusammenlesen.
-    const live = [...document.querySelectorAll('*')];
-    const pseudos = live.map((el) => [
-      getComputedStyle(el, '::before').content,
-      getComputedStyle(el, '::after').content,
-    ]);
-    live.forEach((el, index) => el.setAttribute('data-pruef-id', String(index)));
     const kopie = document.documentElement.cloneNode(true);
-    for (const el of kopie.querySelectorAll('[data-pruef-id]')) {
-      const [vor, nach] = pseudos[Number(el.getAttribute('data-pruef-id'))];
-      if (vor && vor !== 'none' && vor !== 'normal') el.prepend(vor);
-      if (nach && nach !== 'none' && nach !== 'normal') el.append(nach);
-    }
     const verweise = [...kopie.querySelectorAll('[data-claim]')];
     for (const index of befreit) verweise[index]?.remove();
     for (const el of [...kopie.querySelectorAll('*')]) {
@@ -137,9 +133,21 @@ async function sammle(page, pfad, register) {
     };
     sammleVorlagen(document);
     const alleElemente = [...document.querySelectorAll('*')];
-    const attribute = ['title', 'alt', 'aria-label', 'placeholder', 'value', 'href', 'src'];
+    const attribute = [
+      'title',
+      'alt',
+      'aria-label',
+      'aria-description',
+      'aria-valuetext',
+      'aria-roledescription',
+      'placeholder',
+      'value',
+      'href',
+      'src',
+    ];
     return {
       gesamt: kopie.textContent,
+      pseudo,
       vorlagen,
       metas: [...document.querySelectorAll('meta')]
         .map((m) => m.getAttribute('content'))
@@ -154,6 +162,7 @@ async function sammle(page, pfad, register) {
   }, befreit);
   return [
     daten.gesamt,
+    daten.pseudo,
     ...daten.vorlagen,
     ...daten.metas,
     ...daten.attribute,
@@ -218,4 +227,10 @@ test('Befreiung: exakter Text einer belegten Aussage ist frei, Zusatztext im sel
       'FORBIDDEN_TERM /__fixtures/claims-befreiung.html: klimaneutral',
     ]),
   );
+});
+
+test('Befreites Element: Text aus ::before wird trotzdem geprüft', async ({ page }) => {
+  const register = registerGeprueft(PROBE_REGISTER);
+  const text = await sammle(page, '/__fixtures/claims-befreit-pseudo.html', register);
+  expect(findeVerboteneBegriffe(text)).toEqual(['nachhaltig']);
 });

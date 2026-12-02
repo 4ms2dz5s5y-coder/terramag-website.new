@@ -322,7 +322,7 @@ test('GUARDED_GLOBS: vollständige Liste der geschützten Pfade', () => {
   ]);
 });
 
-test('content/claims.json ist geschützt: jede Änderung am Aussagen-Register braucht den Product-Owner-Label', () => {
+test('content/claims.json ist geschützt: Änderungen brauchen das Label policy-exception', () => {
   assert.ok(matchesAny('content/claims.json', GUARDED_GLOBS));
   assert.ok(!matchesAny('content/claims.jsonx', GUARDED_GLOBS));
   assert.ok(!matchesAny('content/other.json', GUARDED_GLOBS));
