@@ -518,7 +518,23 @@ export function decodeHtmlEntities(text) {
  * Begriffssuche und wird nie als HTML ausgegeben.
  */
 export function htmlTextContent(html) {
-  return decodeHtmlEntities(html.replace(/<[^>]*>/g, '').replace(/[<>]/g, ''));
+  return decodeHtmlEntities(ohneTags(html));
+}
+
+/**
+ * Entfernt Tags mit einer Zeichenschleife statt mit einem Ersetzungsmuster: Jedes „<“ beginnt einen Tag bis zum
+ * nächsten „>“; ein „>“ ohne offenen Tag entfällt. So bleibt keine spitze Klammer übrig, auch nicht bei
+ * verschachtelten oder unvollständigen Tags. Linear in der Länge der Eingabe.
+ */
+function ohneTags(html) {
+  let text = '';
+  let imTag = false;
+  for (const zeichen of html) {
+    if (zeichen === '<') imTag = true;
+    else if (zeichen === '>') imTag = false;
+    else if (!imTag) text += zeichen;
+  }
+  return text;
 }
 
 /** HTML als Text für die Prüfung: Inline-Tags verbinden, alle anderen Tags trennen mit einem Leerzeichen. */
