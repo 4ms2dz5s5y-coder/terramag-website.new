@@ -20,7 +20,10 @@
       "scripts/serve-dist.mjs",
       "scripts/contrast-check.mjs",
       "scripts/placeholder-guard.mjs",
-      "scripts/placeholder-integration.mjs"
+      "scripts/placeholder-integration.mjs",
+      "scripts/sitemap.mjs",
+      "scripts/sitemap-integration.mjs",
+      "scripts/meta-check.mjs"
     ],
     "lines": 100,
     "branches": 95

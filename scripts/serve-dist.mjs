@@ -50,6 +50,19 @@ async function locate(base, rel) {
   return (await isKind(file, 'isFile')) ? file : null;
 }
 
+/**
+ * Antwort für eine unbekannte Adresse: dist/404.html mit Status 404, wenn es die Datei gibt (wie Cloudflare Pages).
+ * Fixtures und fehlende oder unlesbare 404.html ergeben die schlichte Textantwort.
+ */
+async function notFound(req, res, ctx, headers, fixture) {
+  if (!fixture) {
+    const seite = await locate(ctx.root, '/404.html');
+    const body = seite ? await ctx.readFile(seite).catch(() => null) : null;
+    if (body !== null) return send(req, res, 404, headers, MIME_TYPES['.html'], body);
+  }
+  return send(req, res, 404, headers, TEXT, Buffer.from('Nicht gefunden'));
+}
+
 function send(req, res, status, headers, type, body) {
   res.writeHead(status, { ...headers, 'content-type': type, 'content-length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
@@ -83,14 +96,10 @@ async function handle(req, res, ctx) {
   if (found === OUTSIDE) {
     return send(req, res, 403, headers, TEXT, Buffer.from('Zugriff verweigert'));
   }
-  if (found === null) {
-    return send(req, res, 404, headers, TEXT, Buffer.from('Nicht gefunden'));
-  }
+  if (found === null) return notFound(req, res, ctx, headers, fixture);
   // Datei zwischen stat und readFile entfernt: wie fehlend behandeln.
   const body = await ctx.readFile(found).catch(() => null);
-  if (body === null) {
-    return send(req, res, 404, headers, TEXT, Buffer.from('Nicht gefunden'));
-  }
+  if (body === null) return notFound(req, res, ctx, headers, fixture);
   return send(
     req,
     res,
