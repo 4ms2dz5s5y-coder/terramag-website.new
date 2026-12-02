@@ -1,6 +1,6 @@
-// Astro-Integration der Aussagen-Prüfung: Nach jedem Build (nicht nur in Produktion) prüft sie das Register und die
-// HTML-Seiten im Ausgabeordner (siehe claims-lint.mjs). Befunde brechen den Build ab. Abhängigkeiten sind
-// austauschbar, damit die Tests sie ersetzen können.
+// Astro-Integration der Aussagen-Prüfung: Nach jedem Build (nicht nur in Produktion) prüft sie das Register, die
+// Verweise der HTML-Seiten und die Textdateien im Ausgabeordner (siehe claims-lint.mjs). Die Seiten selbst prüft
+// der Browser-Test (tests/e2e/claims.spec.mjs). Befunde brechen den Build ab. Abhängigkeiten sind austauschbar.
 import { fileURLToPath } from 'node:url';
 import { lintDist as pruefeDist, readRegister as ladeRegister } from './claims-lint.mjs';
 

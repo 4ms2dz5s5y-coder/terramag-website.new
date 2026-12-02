@@ -89,15 +89,16 @@ test('ein Fehler beim Lesen des Registers bricht den Build ab', async () => {
   );
 });
 
-test('ohne eigene Lintfunktion prüft die Integration den echten Ordner', async () => {
+test('ohne eigene Lintfunktion prüft die Integration den echten Ordner (Textdateien, HTML nur über den Browser-Test)', async () => {
   const wurzel = mkdtempSync(join(tmpdir(), 'claims-int-'));
   wurzeln.push(wurzel);
-  writeFileSync(join(wurzel, 'index.html'), '<html><body><p>klimaneutral</p></body></html>');
+  writeFileSync(join(wurzel, 'robots.txt'), 'Hinweis: klimaneutral');
   const integration = claimsIntegration({ readRegister: async () => GUELTIG });
   await assert.rejects(
     () => integration.hooks['astro:build:done']({ dir: pathToFileURL(wurzel + '/') }),
-    /CLAIM_LINT: 1 Befund[\s\S]*FORBIDDEN_TERM: index\.html/,
+    /CLAIM_LINT: 1 Befund[\s\S]*FORBIDDEN_TERM: robots\.txt/,
   );
-  writeFileSync(join(wurzel, 'index.html'), '<html><body><p>Text</p></body></html>');
+  writeFileSync(join(wurzel, 'robots.txt'), 'Text');
+  writeFileSync(join(wurzel, 'index.html'), '<html><body><p>klimaneutral</p></body></html>');
   await integration.hooks['astro:build:done']({ dir: pathToFileURL(wurzel + '/') });
 });

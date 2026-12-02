@@ -1,10 +1,11 @@
-// Aussagen-Register und Aussagen-Prüfung: Die Datei content/claims.json listet jede öffentliche Aussage mit Quelle und
-// Freigabe. Nach dem Build prüft dieses Modul die HTML-Seiten im Ausgabeordner: Jeder Verweis (data-claim="ID") muss auf
-// eine freigegebene Aussage zeigen, und verbotene Begriffe dürfen nur innerhalb einer qualifizierten Aussage stehen.
-// Die Prüfung läuft als Astro-Integration (scripts/claims-integration.mjs); Fehler sind typisiert (CLAIM_*, FORBIDDEN_TERM).
-// Das Register ist striktes JSON (scripts/strict-json.mjs), kein YAML: JSON führt keinen Code aus und braucht keine Abhängigkeit.
+// Aussagen-Register und Aussagen-Prüfung im Build: Die Datei content/claims.json listet jede öffentliche Aussage mit
+// Quelle und Freigabe. Der Build prüft das Register, die Verweise (data-claim="ID") in den HTML-Seiten und alle
+// Textdateien im Ausgabeordner (.txt, .xml, .json, .js, .mjs, .css, .svg, .webmanifest) auf verbotene Begriffe.
+// Die HTML-Seiten selbst prüft ein Browser-Test (tests/e2e/claims.spec.mjs), weil nur der Browser Titel, Attribute,
+// JSON-LD und den sichtbaren Text zuverlässig liefert. Die Befunde sind typisiert (CLAIM_*, FORBIDDEN_TERM).
+// Das Register ist striktes JSON (scripts/strict-json.mjs), kein YAML: JSON führt keinen Code aus.
 import { readdir as lesOrdner, readFile as liesDatei } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from './coverage-lib.mjs';
 import { parseStrict } from './strict-json.mjs';
@@ -12,6 +13,11 @@ import { parseStrict } from './strict-json.mjs';
 /** Pfad des Registers im Repository. */
 export const REGISTER_PFAD = fileURLToPath(new URL('../content/claims.json', import.meta.url));
 const DIST_STANDARD = fileURLToPath(new URL('../dist/', import.meta.url));
+
+/** Die einzige Stelle, die Aussagen freigibt (OD-36). Änderungen an content/claims.json sind dem Product Owner vorbehalten. */
+export const FREIGABE_STELLE = 'Product Owner';
+/** Textdateien im Ausgabeordner, die der Build als Klartext prüft. Ausnahmen gibt es nicht. */
+export const TEXTDATEIEN = ['.txt', '.xml', '.json', '.js', '.mjs', '.css', '.svg', '.webmanifest'];
 
 const BEKANNTE_SCHLUESSEL = [
   'id',
@@ -35,118 +41,79 @@ const QUALIFIZIERT_ARTEN = ['fact', 'qualitative'];
 const ID_MUSTER = /^[A-Za-z0-9_-]+$/;
 const SHA256_MUSTER = /^[0-9a-f]{64}$/;
 const DATUM_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
+const VERWEIS_MUSTER = /data-claim\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 
 /**
- * Zwischen den Buchstaben eines Begriffs darf ein Abstand stehen: Zeilenumbrüche (<br>) und Blockgrenzen (Tags wie <p>)
- * erzeugen einen Abstand im Text, damit „Nach<br>haltig“ wie „nachhaltig“ gefunden wird.
+ * Faltet Text für die Begriffsprüfung: NFKD-Zerlegung, Kombinationszeichen, Format- und Unsichtbare Zeichen entfernen,
+ * kleinschreiben, ß, æ und œ auflösen, alle Striche auf „-“ abbilden und Leerraum zu einzelnen Leerzeichen verdichten.
+ * Danach gilt ö als o, ü als u und so weiter.
  */
-function lose(wort) {
-  return [...wort].join('\\s*');
+export function falte(text) {
+  return text
+    .normalize('NFKD')
+    .replace(/[\p{M}\p{Cf}\u00ad\u200b-\u200f\u2060-\u2064\ufeff]/gu, '')
+    .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .replace(/æ/g, 'ae')
+    .replace(/œ/g, 'oe')
+    .replace(/[\p{Pd}−]/gu, '-')
+    .replace(/\s+/gu, ' ');
+}
+
+/** Endungen hinter „grün“ (Adjektiv, Komparativ, Superlativ). Die Liste ist fest, damit die Suche linear bleibt. */
+const GRUEN_ENDUNGEN = 'ere|erer|eres|eren|erem|er|es|en|em|e|ste|ster|stes|sten|stem|st';
+
+/**
+ * Verbotene Begriffe (siehe CONTRIBUTING, Abschnitt „Aussagen-Register“). Die Muster laufen auf gefaltetem Text und
+ * haben keine verschachtelten Quantoren; die Laufzeit wächst linear mit der Länge des Textes.
+ */
+const BEGRIFFE = [
+  { name: 'klimaneutral', muster: /klimaneutral/gu },
+  { name: 'co2-neutral', muster: /co2[- ]?neutral/gu },
+  { name: 'umweltfreundlich', muster: /umweltfreundlich/gu },
+  { name: 'nachhaltig', muster: /nachhaltig/gu },
+  { name: 'ökologisch', muster: /okologisch|oekologisch/gu },
+  { name: 'emissionsfrei', muster: /emissionsfrei/gu },
+  { name: 'netto-null', muster: /netto[- ]?null/gu },
+  {
+    name: '100 % recycelbar',
+    muster: /(?:100[- ]?(?:%|prozent(?:ig)?) ?|vollstandig[- ]?)recyc(?:el|le)bar/gu,
+  },
+  {
+    name: 'grün',
+    muster: new RegExp(
+      `(?<![\\p{L}\\p{N}])[\\p{L}\\p{N}]*gru(?:e)?n(?:${GRUEN_ENDUNGEN})?(?![\\p{L}\\p{N}])`,
+      'gu',
+    ),
+  },
+];
+
+/**
+ * Liefert die gefundenen verbotenen Begriffe (je Treffer ein Eintrag mit dem Namen aus der Liste), leer heißt ohne Befund.
+ * Der Text wird vorher mit falte() gefaltet, Rohtext ist also erlaubt.
+ */
+export function findeVerboteneBegriffe(text) {
+  const gefaltet = falte(text);
+  const funde = [];
+  for (const { name, muster } of BEGRIFFE) {
+    const anzahl = gefaltet.match(muster)?.length ?? 0;
+    for (let i = 0; i < anzahl; i++) funde.push(name);
+  }
+  return funde;
 }
 
 /**
- * Verbotene Begriffe (siehe CONTRIBUTING, Abschnitt „Aussagen-Register“). Wortstämme gelten auch in
- * Zusammensetzungen; „grün“ nur als Adjektiv in seinen Beugungen, damit „Grünfläche“ nicht gemeldet wird.
+ * IDs der Aussagen, die im sichtbaren Text einer Seite verbotene Begriffe qualifizieren: freigegeben und von der Art
+ * fact oder qualitative. Der Browser-Test nutzt diese Liste.
  */
-export const VERBOTENE_BEGRIFFE = [
-  { name: 'klimaneutral', muster: new RegExp(lose('klimaneutral'), 'giu') },
-  {
-    name: 'CO2-neutral',
-    muster: new RegExp(`${lose('co')}\\s*[2²₂]\\s*-?\\s*${lose('neutral')}`, 'giu'),
-  },
-  { name: 'umweltfreundlich', muster: new RegExp(lose('umweltfreundlich'), 'giu') },
-  {
-    name: 'grün',
-    muster: new RegExp(`(?<!\\p{L})${lose('grün')}(?:e|er|es|en|em)?(?!\\p{L})`, 'giu'),
-  },
-  { name: 'nachhaltig', muster: new RegExp(lose('nachhaltig'), 'giu') },
-  { name: 'ökologisch', muster: new RegExp(`${lose('ökologisch')}|${lose('oekologisch')}`, 'giu') },
-  { name: 'emissionsfrei', muster: new RegExp(lose('emissionsfrei'), 'giu') },
-  {
-    name: '100 % recycelbar',
-    muster: new RegExp(
-      `100\\s*(?:%|${lose('prozent')})\\s*(?:${lose('recycelbar')}|${lose('recyclebar')})`,
-      'giu',
-    ),
-  },
-  { name: 'Netto-Null', muster: new RegExp(`${lose('netto')}[\\s-]?${lose('null')}`, 'giu') },
-];
-
-/** Benannte Entitäten, die in Seiten vorkommen. Unbekannte bleiben stehen und treffen dann kein Wort. */
-const BENANNTE_ENTITAETEN = new Map(
-  Object.entries({
-    amp: '&',
-    lt: '<',
-    gt: '>',
-    quot: '"',
-    apos: "'",
-    nbsp: '\u00a0',
-    shy: '\u00ad',
-    auml: 'ä',
-    Auml: 'Ä',
-    ouml: 'ö',
-    Ouml: 'Ö',
-    uuml: 'ü',
-    Uuml: 'Ü',
-    szlig: 'ß',
-    sup2: '²',
-    sub2: '₂',
-    euro: '€',
-    ndash: '–',
-    mdash: '—',
-    middot: '·',
-  }),
-);
-
-/** Unsichtbare Zeichen, die ein Wort auseinanderziehen könnten (etwa „kli&shy;maneutral“). Sie fallen weg. */
-const UNSICHTBAR = /[\u00ad\u200b-\u200d\u2060\ufeff]/u;
-/** Auszeichnungen im Fließtext: Ihr Tag trennt kein Wort („kli<b>maneutral</b>“ bleibt ein Wort). */
-const INLINE_ELEMENTE = new Set([
-  'a',
-  'abbr',
-  'b',
-  'bdi',
-  'bdo',
-  'cite',
-  'code',
-  'data',
-  'del',
-  'dfn',
-  'em',
-  'font',
-  'i',
-  'ins',
-  'kbd',
-  'mark',
-  'q',
-  's',
-  'samp',
-  'small',
-  'span',
-  'strong',
-  'sub',
-  'sup',
-  'time',
-  'u',
-  'var',
-]);
-/** Elemente ohne Endmarke: sie kommen nicht auf den Stapel. */
-const LEERE_ELEMENTE = new Set([
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'param',
-  'source',
-  'track',
-  'wbr',
-]);
+export function qualifizierteIds(register) {
+  return listeAussagen(register)
+    .filter(
+      (aussage) =>
+        aussage && FREIGEGEBEN.includes(aussage.state) && QUALIFIZIERT_ARTEN.includes(aussage.kind),
+    )
+    .map((aussage) => aussage.id);
+}
 
 /** Prüft, ob ein Wert ein einfaches Objekt ist (kein Array, kein null). */
 function istObjekt(wert) {
@@ -234,9 +201,11 @@ function pruefeAussage(aussage, nummer, ids, befunde) {
       detail: `${kennung}: Zustand ${aussage.state} gehört nicht in das öffentliche Register`,
     });
   }
-  const freigabe = typeof aussage.approver === 'string' ? aussage.approver.trim() : '';
-  if (FREIGEGEBEN.includes(aussage.state) && freigabe === '') {
-    befunde.push({ code: 'CLAIM_UNAPPROVED', detail: `${kennung}: ohne approver freigegeben` });
+  if (FREIGEGEBEN.includes(aussage.state) && aussage.approver !== FREIGABE_STELLE) {
+    befunde.push({
+      code: 'CLAIM_UNAPPROVED',
+      detail: `${kennung}: freigegeben ohne Freigabe durch „${FREIGABE_STELLE}“`,
+    });
   }
 
   if (aussage.kind === 'fact' || aussage.kind === 'third-party') {
@@ -273,11 +242,15 @@ export function validateRegister(obj) {
 }
 
 /**
- * Liefert die IDs aller Verweise (Elemente mit data-claim="ID") einer Seite, in Dokumentreihenfolge.
- * Verweise in Kommentaren, Skripten und Stilen zählen nicht.
+ * Liefert die IDs aller Verweise (data-claim="ID") in einer HTML-Seite. Die Suche ist eine einfache Zeichenkettenprüfung:
+ * Ein falscher Treffer kann nur einen falschen Fehler auslösen, nie einen echten Verweis verbergen.
  */
 export function findClaimRefs(html) {
-  return scanPage(html).refs;
+  const refs = [];
+  for (const treffer of html.matchAll(VERWEIS_MUSTER)) {
+    refs.push(treffer[1] ?? treffer[2] ?? treffer[3]);
+  }
+  return refs;
 }
 
 /**
@@ -297,137 +270,8 @@ export function checkRefs(refs, register) {
   return befunde;
 }
 
-/** Wandelt Entitäten einer Textstelle in Zeichen um. Unbekannte benannte Entitäten bleiben stehen. */
-export function decodeEntities(text) {
-  return text.replace(
-    /&(?:#x([0-9a-fA-F]+)|#([0-9]+)|([A-Za-z][A-Za-z0-9]*));/g,
-    (ganz, hex, dezimal, name) => {
-      if (name !== undefined) return BENANNTE_ENTITAETEN.get(name) ?? ganz;
-      const codepunkt = hex !== undefined ? parseInt(hex, 16) : parseInt(dezimal, 10);
-      return codepunkt > 0x10ffff ? '�' : String.fromCodePoint(codepunkt);
-    },
-  );
-}
-
-/** Liest den Wert eines Attributs aus dem Attributtext eines Tags; fehlt es, ist das Ergebnis undefined. */
-function attribut(attribute, name) {
-  const treffer = new RegExp(
-    `(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\`]+))`,
-    'i',
-  ).exec(attribute);
-  if (!treffer) return undefined;
-  return decodeEntities(treffer[1] ?? treffer[2] ?? treffer[3]);
-}
-
-/**
- * Zerlegt eine Seite in Verweise und sichtbaren Text. Jedes Zeichen des Textes trägt die ID der innersten
- * data-claim-Elternstelle (oder null). Tags werden ohne Leerzeichen entfernt, damit „kli<b>maneutral</b>“
- * als ein Wort gilt. Inhalt von script, style und Kommentaren fällt weg; der Inhalt von meta[content] zählt.
- */
-export function scanPage(html) {
-  const ohne = html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<![^>]*>/g, '')
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
-  const refs = [];
-  const stapel = [];
-  let text = '';
-  const owners = [];
-  let zeiger = 0;
-
-  const aktuelleAussage = () => {
-    for (let i = stapel.length - 1; i >= 0; i--) {
-      if (stapel[i].claim !== null) return stapel[i].claim;
-    }
-    return null;
-  };
-  const schreibe = (roh) => {
-    const owner = aktuelleAussage();
-    for (const zeichen of decodeEntities(roh)) {
-      if (UNSICHTBAR.test(zeichen)) continue;
-      text += zeichen;
-      for (let k = 0; k < zeichen.length; k++) owners.push(owner);
-    }
-  };
-
-  for (const treffer of ohne.matchAll(
-    /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g,
-  )) {
-    schreibe(ohne.slice(zeiger, treffer.index));
-    zeiger = treffer.index + treffer[0].length;
-    const name = treffer[2].toLowerCase();
-    const attribute = treffer[3];
-    if (!INLINE_ELEMENTE.has(name)) {
-      text += ' ';
-      owners.push(aktuelleAussage());
-    }
-
-    if (treffer[1] === '/') {
-      let i = stapel.length - 1;
-      while (i >= 0 && stapel[i].name !== name) i--;
-      if (i >= 0) stapel.length = i;
-      continue;
-    }
-    const claim = attribut(attribute, 'data-claim');
-    if (claim !== undefined) refs.push(claim);
-    if (name === 'meta') {
-      const inhalt = attribut(attribute, 'content');
-      if (inhalt !== undefined) {
-        schreibe(' ');
-        schreibe(inhalt);
-        schreibe(' ');
-      }
-    }
-    if (!LEERE_ELEMENTE.has(name) && !/\/\s*$/.test(attribute)) {
-      stapel.push({ name, claim: claim ?? null });
-    }
-  }
-  schreibe(ohne.slice(zeiger));
-  return { refs, text, owners };
-}
-
-/** Wahr, wenn die Aussage mit dieser ID ein verbotenes Wort in ihrem Text qualifizieren darf. */
-function istQualifiziert(id, register) {
-  const aussage = findeAussage(register, id);
-  return (
-    aussage !== undefined &&
-    FREIGEGEBEN.includes(aussage.state) &&
-    QUALIFIZIERT_ARTEN.includes(aussage.kind)
-  );
-}
-
-/**
- * Findet verbotene Begriffe im sichtbaren Text einer Seite. Ein Treffer ist erlaubt, wenn er ganz innerhalb
- * eines Elements mit data-claim steht, dessen Aussage freigegeben und vom Typ fact oder qualitative ist.
- * Rückgabe: { term (der gefundene Text), regel (Name des Begriffs), index }.
- */
-export function findForbiddenTerms(html, register) {
-  const seite = scanPage(html);
-  const funde = [];
-  for (const { name, muster } of VERBOTENE_BEGRIFFE) {
-    for (const treffer of seite.text.matchAll(muster)) {
-      const start = treffer.index;
-      const ende = start + treffer[0].length;
-      if (!istErlaubt(seite.owners, start, ende, register)) {
-        funde.push({ term: treffer[0], regel: name, index: start });
-      }
-    }
-  }
-  return funde.sort((a, b) => a.index - b.index);
-}
-
-/** Wahr, wenn alle Zeichen des Treffers zur selben qualifizierten Aussage gehören. */
-function istErlaubt(owners, start, ende, register) {
-  const id = owners[start];
-  if (id === null) return false;
-  for (let i = start + 1; i < ende; i++) {
-    if (owners[i] !== id) return false;
-  }
-  return istQualifiziert(id, register);
-}
-
-/** Liefert alle HTML-Dateien unterhalb von distDir als { pfad, rel } (rel mit /), sortiert. */
-async function findeHtmlDateien(distDir, readdir) {
+/** Liefert alle Dateien unterhalb von distDir als { pfad, rel, name } (rel mit /), sortiert. */
+async function findeDateien(distDir, readdir) {
   const funde = [];
   async function durchsuche(ordner, rel) {
     for (const eintrag of await readdir(ordner, { withFileTypes: true })) {
@@ -435,8 +279,8 @@ async function findeHtmlDateien(distDir, readdir) {
       const relativ = rel === '' ? eintrag.name : `${rel}/${eintrag.name}`;
       if (eintrag.isDirectory()) {
         await durchsuche(pfad, relativ);
-      } else if (eintrag.isFile() && eintrag.name.endsWith('.html')) {
-        funde.push({ pfad, rel: relativ });
+      } else if (eintrag.isFile()) {
+        funde.push({ pfad, rel: relativ, name: eintrag.name });
       }
     }
   }
@@ -445,8 +289,9 @@ async function findeHtmlDateien(distDir, readdir) {
 }
 
 /**
- * Prüft das Register und alle HTML-Seiten unterhalb von distDir. Rückgabe: Liste aus { code, detail }; leer heißt
- * ohne Befund. Die Details nennen die Datei (relativ zu dist). readdir und readFile sind austauschbar (Tests).
+ * Prüft das Register, die Verweise aller HTML-Seiten und alle Textdateien unterhalb von distDir. Rückgabe: Liste aus
+ * { code, detail }; leer heißt ohne Befund. Die Details nennen die Datei (relativ zu dist). readdir und readFile sind
+ * austauschbar (Tests).
  */
 export async function lintDist(
   distDir,
@@ -454,23 +299,25 @@ export async function lintDist(
   { readdir = lesOrdner, readFile = liesDatei } = {},
 ) {
   const befunde = validateRegister(register);
-  for (const { pfad, rel } of await findeHtmlDateien(distDir, readdir)) {
-    const html = await readFile(pfad, 'utf8');
-    for (const befund of checkRefs(findClaimRefs(html), register)) {
-      befunde.push({ code: befund.code, detail: `${rel}: ${befund.detail}` });
-    }
-    for (const fund of findForbiddenTerms(html, register)) {
-      befunde.push({
-        code: 'FORBIDDEN_TERM',
-        detail: `${rel}: „${fund.term}“ (${fund.regel})`,
-      });
+  for (const { pfad, rel, name } of await findeDateien(distDir, readdir)) {
+    const endung = extname(name);
+    if (endung === '.html') {
+      const html = await readFile(pfad, 'utf8');
+      for (const befund of checkRefs(findClaimRefs(html), register)) {
+        befunde.push({ code: befund.code, detail: `${rel}: ${befund.detail}` });
+      }
+    } else if (TEXTDATEIEN.includes(endung)) {
+      const text = await readFile(pfad, 'utf8');
+      for (const begriff of findeVerboteneBegriffe(text)) {
+        befunde.push({ code: 'FORBIDDEN_TERM', detail: `${rel}: „${begriff}“` });
+      }
     }
   }
   return befunde;
 }
 
 /**
- * Liest und parst das Register. Syntaxfehler und doppelte Schlüssel werden als CLAIM_SCHEMA gemeldet (Error).
+ * Parst den Text des Registers. Syntaxfehler und doppelte Schlüssel werden als CLAIM_SCHEMA-Error geworfen.
  */
 export function parseRegister(text) {
   try {
@@ -508,7 +355,8 @@ export async function main({
     for (const { code, detail } of befunde) log.error(`${code}: ${detail}`);
     return 1;
   }
-  log.log(`Aussagen-Register: ${listeAussagen(register).length} Einträge, keine Befunde.`);
+  const anzahl = listeAussagen(register).length;
+  log.log(`Aussagen-Register: ${anzahl} Einträge, keine Befunde.`);
   return 0;
 }
 
