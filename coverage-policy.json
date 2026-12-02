@@ -23,7 +23,9 @@
       "scripts/placeholder-integration.mjs",
       "scripts/sitemap.mjs",
       "scripts/sitemap-integration.mjs",
-      "scripts/meta-check.mjs"
+      "scripts/meta-check.mjs",
+      "scripts/claims-lint.mjs",
+      "scripts/claims-integration.mjs"
     ],
     "lines": 100,
     "branches": 95

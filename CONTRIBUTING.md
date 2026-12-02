@@ -153,6 +153,33 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 - Relay-Adressen (etwa von Apple) sind in Metadaten nicht erlaubt (OD-31): Sie sind persönliche Adressen. Commits des Product Owners laufen über die noreply-Adresse von GitHub (Einstellung „Keep my email addresses private“).
 - Team- und Impressumsdaten kommen ausschließlich aus den Produktions-Umgebungsvariablen `TM_TEAM_JSON` und `TM_IMPRESSUM_JSON`. In der ersten Version erscheinen nur Namen: keine Fotos, Rollen oder Lebensläufe.
 
+## Aussagen-Register (Claims)
+
+Jede öffentliche Aussage mit Quelle oder Einordnung steht im Register `content/claims.json`. Die Seiten verweisen nur auf Aussagen aus dem Register. Der Build prüft das Register und die fertigen Seiten bei jedem Lauf.
+
+- **Format.** `{ "claims": [ { "id", "text_de", "kind", "source_url", "source_retrieved", "archive_hash", "approver", "state" } ] }`. Die Datei ist striktes JSON; doppelte Schlüssel lehnt der Lesevorgang ab (`scripts/strict-json.mjs`).
+- **Arten (`kind`).** `fact`: Tatsache, braucht eine Quelle. `third-party`: Aussage eines Dritten, braucht eine Quelle. `qualitative`: Einordnung ohne eigene Quelle.
+- **Quelle.** `source_url` nur als https-Adresse, `source_retrieved` als Datum `YYYY-MM-DD` (ein echtes Datum), `archive_hash` als SHA-256 in 64 Hex-Zeichen der archivierten Fassung. Bei `fact` und `third-party` sind alle drei Pflicht. Bei `qualitative` dürfen sie fehlen; sind sie angegeben, müssen sie vollständig und gültig sein.
+- **Freigabe (`approver`).** Bei freigegebenen Aussagen Pflicht; eingetragen wird die freigebende Stelle, bei Aussagen dieses Projekts „Product Owner“.
+- **Zustände (`state`).** `approved`: freigegeben. `published`: freigegeben und auf den Seiten verwendet. `retired`: zurückgezogen, darf auf keiner Seite mehr stehen. `draft` und `in_review` gehören in das private Planungs-Repository (Architektur §18); im öffentlichen Register sind sie ein Fehler (`CLAIM_UNAPPROVED`).
+- **Komponente.** `src/components/Claim.astro` gibt `<span data-claim="ID">Text</span>` aus dem Register aus. Eine unbekannte ID bricht den Build mit `CLAIM_UNKNOWN` ab. Die Seiten nutzen die Komponente noch nicht; sie kommt mit den Inhaltspaketen.
+- **Prüfung.** `scripts/claims-lint.mjs` läuft als Astro-Integration `scripts/claims-integration.mjs` im Hook `astro:build:done` (eingetragen in `astro.config.mjs`). Sie läuft bei jedem Build, nicht nur in Produktion. Jeder Befund bricht `npm run build` ab, und der Fehler listet alle Befunde mit Datei auf.
+- **Typisierte Befunde.**
+  - `CLAIM_SCHEMA`: unbekannte oder fehlende Schlüssel, falsche Typen, ungültige oder doppelte `id`, unvollständige Quelle bei `qualitative`.
+  - `CLAIM_NO_SOURCE`: `fact` oder `third-party` ohne gültige https-Quelle, Datum oder Hash.
+  - `CLAIM_UNAPPROVED`: `draft` oder `in_review` im Register, freigegeben ohne `approver`, Verweis auf eine zurückgezogene oder nicht freigegebene Aussage.
+  - `CLAIM_UNKNOWN`: Verweis (`data-claim`) auf eine ID, die nicht im Register steht.
+  - `FORBIDDEN_TERM`: verbotener Begriff im sichtbaren Text einer Seite, außer innerhalb eines qualifizierten Verweises.
+- **Verbotene Begriffe.** klimaneutral; CO2-neutral und CO₂-neutral (auch mit Leerzeichen statt Bindestrich); umweltfreundlich; grün nur als Adjektiv (grün, grüne, grüner, grünes, grünen, grünem; Zusammensetzungen wie „Grünfläche“ bleiben erlaubt); nachhaltig (auch in Zusammensetzungen); ökologisch (auch oekologisch); emissionsfrei; „100 % recycelbar“ mit Prozentzeichen oder „Prozent“, auch ohne Leerzeichen und mit der Schreibweise recyclebar; Netto-Null. Groß- und Kleinschreibung spielen keine Rolle.
+- **Was die Prüfung liest.** Den sichtbaren Text: Tags, Kommentare, Skripte und Stile fallen weg, benannte und numerische Entitäten werden dekodiert, unsichtbare Zeichen (etwa weicher Trennstrich) entfallen. Auszeichnungen im Fließtext (`<b>`, `<span>`) trennen kein Wort, Blockelemente und Zeilenumbrüche (`<p>`, `<br>`) trennen. Gelesen werden auch der Titel und der Inhalt von `<meta content>` (etwa die Beschreibung). Alternativtexte und Titel-Attribute werden nicht geprüft.
+- **Ausnahme.** Ein verbotener Begriff ist nur erlaubt, wenn er ganz innerhalb eines Elements mit `data-claim` steht, dessen Aussage freigegeben ist und die Art `fact` oder `qualitative` hat. Eine `third-party`-Aussage oder eine zurückgezogene Aussage qualifiziert nicht.
+- **Nicht in diesem Paket.** `CONSENT_MISSING` (Einwilligung) und `LEGAL_UNREVIEWED` (rechtliche Prüfung) gehören zu den Paketen Team und Recht und sind hier nicht umgesetzt.
+- **Abweichungen vom Arbeitspaket P-CONTRACT-01.**
+  - Das Register ist striktes JSON statt YAML. Das braucht keine YAML-Abhängigkeit, und JSON führt keinen Code aus.
+  - Die Prüfung läuft als Astro-Integration im Build statt als eigener Schritt. Die CI erzwingt sie über die bestehenden Build-Schritte; der Workflow bleibt unverändert.
+  - `findForbiddenTerms(html, register)` nimmt die Seite und das Register entgegen, nicht nur einen Text, weil die Ausnahme vom umgebenden `data-claim`-Element abhängt.
+- **Tests.** `npm run test:coverage` prüft `scripts/claims-lint.mjs` und `scripts/claims-integration.mjs` als kritische Pfade (100 % Zeilen, 95 % Zweige). Die Testdateien `scripts/claims-lint.test.mjs` und `scripts/claims-integration.test.mjs` enthalten je ein Fixture für jeden Befund sowie ein gültiges Register.
+
 ## Seitengerüst (Astro)
 
 - Build: `npm run build` erzeugt die statische Seite in `dist/`. Tests: `npm run test` (Einheiten), `npm run test:coverage` (mit Abdeckung), `npm run test:e2e` (Browser-Tests gegen `dist/`; zuerst `npm run build`). Für lokale Browser-Tests kann `PLAYWRIGHT_CHROMIUM_EXECUTABLE` auf einen vorhandenen Chromium zeigen.
