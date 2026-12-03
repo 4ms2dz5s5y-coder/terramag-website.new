@@ -51,13 +51,14 @@ Bestanden nur, wenn für L1 und L2 je **genau ein** gültiges Protokoll auf dem 
 
 **Wer Häkchen, Label und Entscheidungen setzt (OD-36, OD-38).** Die Prüf-Agenten haben nur Lesezugriff; der Agent trägt ihre Protokolle unverändert ein. Der Agent darf `/disposition`-Zeilen für P2 schreiben. Die Häkchen unter „Product Owner“ und das Label `policy-exception` setzt er nur, wenn **jede** geänderte Datei aus „Sensible Pfade“ auf dieser Liste steht:
 
-- `content/claims.json` (jede neue oder geänderte Aussage hat eine Freigabe des Product Owners mit Nachweis im Planungs-Repository; `approver` bleibt „Product Owner“);
-- `tests/**` (Browser-Tests);
+- `content/claims.json`: jeder neue oder geänderte Eintrag (alle Felder, nicht nur `text_de`) ist vom Product Owner freigegeben, mit wörtlicher Antwort als Nachweis (EV) im Planungs-Repository; die EV-Nummer steht in der Beschreibung; `approver` bleibt „Product Owner“;
 - `.github/pull_request_template.md`.
+
+`tests/**` steht bewusst nicht auf der Liste: Die Browser-Tests setzen Prüfungen durch (z. B. Verbotsbegriffe, Seitengerüst, Header). Dass der Product Owner einer Aussage zugestimmt hat, bestätigt nur der Agent; das ist ein Restrisiko nach OD-28.
 
 Weitere Bedingungen: L1 und L2 melden auf dem aktuellen head SHA `approve`, kein P0/P1 ist offen, und alle Checks sind grün außer den Meldungen, die das Label aufhebt. Jedes selbst gesetzte Häkchen und jede Entscheidung steht in der Beschreibung mit „gesetzt vom Agenten nach OD-36“ bzw. „nach OD-38“.
 
-**Alles andere nur der Product Owner** (nie der Agent): Häkchen und Label für jede andere Datei aus „Sensible Pfade“, insbesondere `scripts/**` (alle Prüfskripte, auch `pii-scan.mjs` und `claims-lint.mjs`), `.github/workflows/**`, `.review/**`, `public/_headers`, `public/_redirects`, `src/middleware.*`, `functions/**`, `wrangler.*`, `package.json`, `package-lock.json` und alle Konfigurationsdateien; dazu das Label `coverage-exception` und jedes Release nach `production`. Grund: Der Agent darf die Prüfungen seiner eigenen Arbeit nicht abschalten können.
+**Alles andere nur der Product Owner** (nie der Agent): Häkchen und Label für jede andere Datei aus „Sensible Pfade“, insbesondere `tests/**` (alle Browser-Tests und Fixtures), `scripts/**` (alle Prüfskripte, auch `pii-scan.mjs` und `claims-lint.mjs`), `.github/workflows/**`, `.review/**`, `public/_headers`, `public/_redirects`, `src/middleware.*`, `functions/**`, `wrangler.*`, `package.json`, `package-lock.json` und alle Konfigurationsdateien; dazu das Label `coverage-exception` und jedes Release nach `production`. Grund: Der Agent darf die Prüfungen seiner eigenen Arbeit nicht abschalten können.
 
 **Grenzen (OD-28).** Agent und Product Owner teilen ein Konto. Das Gate stellt Vollständigkeit und Aktualität fest, nicht, wer ein Protokoll oder eine Entscheidung geschrieben hat. Das verwendete Modell der Prüf-Agenten steht nicht im Repository; gepinnt sind Schema-Version und Prompt-Hash. Ein Rückbau des Gates sperrt alle Merges (fail closed) und braucht eine dokumentierte Umgehung durch den Product Owner.
 

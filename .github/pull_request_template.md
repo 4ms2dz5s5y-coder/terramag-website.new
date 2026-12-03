@@ -21,7 +21,7 @@ Paket:
 - [ ] Keine Drittanbieter-Einbindungen, Cookies oder Tracking
 - [ ] Jede neue Aussage mit Zahl hat eine freigegebene Quelle
 - [ ] Label `coverage-exception` nicht gesetzt (setzt nur der Product Owner)
-- [ ] Label `policy-exception` nicht gesetzt, oder vom Agenten nach OD-38 gesetzt (nur wenn alle sensiblen Dateien auf der Liste in CONTRIBUTING stehen)
+- [ ] Label `policy-exception` nicht gesetzt, oder vom Agenten nach OD-38 gesetzt (nur wenn jede geänderte sensible Datei auf der Positivliste nach OD-38 in CONTRIBUTING, Abschnitt „Wer Häkchen, Label und Entscheidungen setzt“, steht)
 - [ ] Keine allgemeinen Umweltversprechen (z. B. „klimaneutral“); keine fremden Logos oder Marken ohne schriftliche Zustimmung
 
 **Sensible Pfade geändert?** (Liste: `CONTRIBUTING.md`, Abschnitt „Sensible Pfade“, identisch mit `GUARDED_GLOBS`)
@@ -29,7 +29,7 @@ Ja / Nein. Falls ja, welche Dateien:
 
 ## Product Owner (Agent nur nach OD-38)
 
-<!-- Dieses Häkchen setzt der Product Owner. Der Agent nur nach OD-38 (Liste in CONTRIBUTING, Vermerk „gesetzt vom Agenten nach OD-38“). -->
+<!-- Dieses Häkchen setzt der Product Owner. Der Agent nur nach OD-38 (Positivliste in CONTRIBUTING, Vermerk „gesetzt vom Agenten nach OD-38“). -->
 
 - [ ] Dateiliste des PR selbst geprüft; alle sensiblen Pfade Zeile für Zeile gelesen (oder: laut Dateiliste keine geändert)
 
@@ -41,7 +41,7 @@ Ja / Nein. Falls ja, welche Dateien:
 
 ## Product Owner: Entscheidungen und CI-Änderungen (Agent nur nach OD-36/OD-38)
 
-<!-- Diesen Abschnitt bearbeitet der Product Owner. Der Agent schreibt /disposition-Zeilen nach OD-36 und setzt das Häkchen nur nach OD-38 (Liste in CONTRIBUTING), jeweils mit Vermerk.
+<!-- Diesen Abschnitt bearbeitet der Product Owner. Der Agent schreibt /disposition-Zeilen nach OD-36 und setzt das Häkchen nur nach OD-38 (Positivliste in CONTRIBUTING), jeweils mit Vermerk.
      Je offenem P2 eine Zeile: /disposition L1-1 accept|reject|defer Begründung -->
 
 - [ ] CI-Änderung vom Product Owner geprüft
