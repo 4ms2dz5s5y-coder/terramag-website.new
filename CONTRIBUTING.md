@@ -49,7 +49,9 @@ Bestanden nur, wenn für L1 und L2 je **genau ein** gültiges Protokoll auf dem 
 
 Ändert ein Pull Request `.github/**`, `.review/**`, `scripts/**`, `.gitleaks.toml`, `osv-scanner.toml`, `pii-large-blobs.json`, `license-policy.json`, `coverage-policy.json` oder `coverage-baseline.json`, schreibt der Job eine Warnung in die Job-Zusammenfassung und bleibt rot, bis der Product Owner in der Beschreibung das Häkchen `- [x] CI-Änderung vom Product Owner geprüft` setzt. Das Ändern der Beschreibung startet die CI neu (Ereignis `edited`).
 
-**Nur der Product Owner** setzt das Häkchen und schreibt `/disposition`-Zeilen, nie der Agent. Die Prüf-Agenten haben nur Lesezugriff; der Agent trägt ihre Protokolle unverändert ein.
+**Wer Häkchen, Label und Entscheidungen setzt (OD-36, OD-38).** Die Prüf-Agenten haben nur Lesezugriff; der Agent trägt ihre Protokolle unverändert ein. Der Agent setzt die Häkchen „Nur Product Owner“, das Label `policy-exception` und `/disposition`-Zeilen für P2 selbst, wenn L1 und L2 auf dem aktuellen head SHA `approve` melden, kein P0/P1 offen ist und alle Checks grün sind. Jedes selbst gesetzte Häkchen und jede Entscheidung steht in der Beschreibung mit „gesetzt vom Agenten nach OD-36“ bzw. „nach OD-38“. Neue oder geänderte Aussagen in `content/claims.json` brauchen eine Freigabe des Product Owners mit Nachweis im Planungs-Repository.
+
+**Nur der Product Owner** (nie der Agent): Häkchen und Label für Änderungen an der Prüfkette selbst (`.github/workflows/**`, `.review/**`, `scripts/policy-guard.mjs`, `scripts/review-record-check.mjs`, `scripts/coverage-*.mjs`, Senken von `coverage-policy.json`, `license-policy.json`, Ausnahmen in `.gitleaks.toml` und `osv-scanner.toml`), das Label `coverage-exception` und jedes Release nach `production`. Grund: Der Agent darf die Prüfungen seiner eigenen Arbeit nicht abschalten können.
 
 **Grenzen (OD-28).** Agent und Product Owner teilen ein Konto. Das Gate stellt Vollständigkeit und Aktualität fest, nicht, wer ein Protokoll oder eine Entscheidung geschrieben hat. Das verwendete Modell der Prüf-Agenten steht nicht im Repository; gepinnt sind Schema-Version und Prompt-Hash. Ein Rückbau des Gates sperrt alle Merges (fail closed) und braucht eine dokumentierte Umgehung durch den Product Owner.
 
@@ -89,7 +91,7 @@ Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verän
 - `.tool-versions`, `.mise.toml` (Werkzeugversionen)
 - `**/.dev.vars*` (lokale Umgebungsdateien), `src/middleware.*` (Anfrageverarbeitung), `**/wrangler.*` (Cloudflare-Konfiguration)
 
-**Jede Änderung an diesen Pfaden macht den Check `ci` rot**, bis der Product Owner die Änderung gelesen und das Label `policy-exception` gesetzt hat. Ein Pull Request, der einen dieser Pfade ändert, listet ihn in der Vorlage auf. Der Product Owner liest diese Änderungen Zeile für Zeile. Das Häkchen dafür setzt nur der Product Owner selbst, nie der Agent.
+**Jede Änderung an diesen Pfaden macht den Check `ci` rot**, bis das Label `policy-exception` gesetzt ist. Ein Pull Request, der einen dieser Pfade ändert, listet ihn in der Vorlage auf. Wer Häkchen und Label setzen darf, steht unter „Wer Häkchen, Label und Entscheidungen setzt“; Änderungen an der Prüfkette liest der Product Owner selbst Zeile für Zeile.
 
 ## Abdeckung
 
@@ -106,7 +108,7 @@ Das Label `coverage-exception` erlaubt, die Abdeckungs-Basislinie oder -Richtlin
 
 Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json`, neue Erlaubnisse oder Ausnahmen) oder den Geheimnisscan (`.gitleaks.toml`) gegenüber dem gemeinsamen Vorfahren von Basis und Pull Request zu ändern. Der Richtlinien-Wächter (`npm run policy-guard`) meldet solche Änderungen sonst als Verstoß.
 
-**Geschützte Dateien.** Der Richtlinien-Wächter meldet jede Änderung an den Pfaden aus „Sensible Pfade“ als `GUARDED_FILE_CHANGED`. Das Label `policy-exception` hebt auch diese Meldung auf. Es setzt nur der Product Owner.
+**Geschützte Dateien.** Der Richtlinien-Wächter meldet jede Änderung an den Pfaden aus „Sensible Pfade“ als `GUARDED_FILE_CHANGED`. Das Label `policy-exception` hebt auch diese Meldung auf (wer es setzt: siehe „Wer Häkchen, Label und Entscheidungen setzt“).
 
 **Inline-Ausnahmen.** Ein Inline-Marker zum Abschalten des Geheimnisscans in einer hinzugefügten Zeile (der Suppression-Marker von gitleaks) meldet der Wächter als `INLINE_SUPPRESSION`. Dieser Verstoß lässt sich durch kein Label aufheben. Der Wächter prüft dafür jeden Commit der Reihe `mb..HEAD` (nicht nur den Endstand): ein Marker, den ein Zwischen-Commit hinzufügt und ein späterer Commit wieder entfernt, bleibt ein Verstoß. Der Marker wird zusätzlich im vollständigen Inhalt jeder geänderten Datei gesucht, auch in Binärdateien und bei `-diff`-Attribut (dort zeigt git keine Zeilen). Ein Marker, der schon im gemeinsamen Vorfahren stand, zählt nicht; eine Zunahme der Anzahl zählt. Ein Zusammenführungs-Commit (etwa der Merge-Commit, den GitHub für einen Pull Request bildet) wird nur gegen seinen ersten Elternteil geprüft (`--diff-merges=first-parent`, git ab 2.31). Der Stand der Basis gilt dort nicht als hinzugefügt.
 
@@ -116,7 +118,7 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 
 **gitleaks.** In Pull Requests gelten die Regeln aus `.gitleaks.toml` der Basis. Jede `.gitleaksignore` im Stand wird vor dem Scan gelöscht und fehlt im Export; der Wächter meldet sie zusätzlich. Der Export des Arbeitsbaums liest jeden Blob von HEAD direkt (nicht `git archive`, das `export-ignore` beachtet).
 
-**Git-LFS-Zeiger.** Ein hinzugefügter Blob, der mit dem Kopf `version https://git-lfs.github.com/spec/v1` beginnt, meldet der Wächter als `LFS_POINTER_ADDED`. Das Label `policy-exception` hebt es auf; es setzt nur der Product Owner.
+**Git-LFS-Zeiger.** Ein hinzugefügter Blob, der mit dem Kopf `version https://git-lfs.github.com/spec/v1` beginnt, meldet der Wächter als `LFS_POINTER_ADDED`. Das Label `policy-exception` hebt es auf.
 
 **Automatisches Mergen.** Ein Pull Request mit geschützten Dateien darf nicht automatisch gemergt werden. Ist Auto-Merge aktiv (`PR_AUTO_MERGE`), meldet der Wächter `AUTO_MERGE_ON_GUARDED`: der Product Owner muss geschützte Pull Requests nach dem Lesen manuell mergen. Dieser Verstoß lässt sich durch kein Label aufheben.
 
@@ -134,9 +136,9 @@ Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json
 
 **Arbeitskopie.** Der Wächter prüft nur einen sauberen Stand. Ist die Arbeitskopie nicht sauber, bricht er mit Exit-Code 2 ab, damit Dateiliste und Inhalte aus demselben Stand (HEAD) stammen.
 
-**Binärdateien.** Der Wächter meldet jede neue oder geänderte Datei, die git als binär klassifiziert (`BINARY_FILE_ADDED`). Ausgenommen sind nur Bild- und Schriftformate, deren Inhalt zur Endung passt: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.ico`, `.woff2` (Dateisignatur, also die ersten Bytes der Datei). Eine Datei mit falscher Signatur wird gemeldet. Das Label `policy-exception` hebt die Meldung auf; es setzt nur der Product Owner.
+**Binärdateien.** Der Wächter meldet jede neue oder geänderte Datei, die git als binär klassifiziert (`BINARY_FILE_ADDED`). Ausgenommen sind nur Bild- und Schriftformate, deren Inhalt zur Endung passt: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`, `.ico`, `.woff2` (Dateisignatur, also die ersten Bytes der Datei). Eine Datei mit falscher Signatur wird gemeldet. Das Label `policy-exception` hebt die Meldung auf.
 
-**Verbleibendes Risiko (OD-28).** Ein Pull Request kann den Wächter (`scripts/policy-guard.mjs`), die Prüfkette (`.github/workflows/`) und die Prüfskripte selbst ändern. Der Wächter kann sich also nicht gegen eine Änderung seiner eigenen Datei oder des Workflows absichern. Deshalb liest der Product Owner jede Änderung an diesen Dateien Zeile für Zeile. Der Wächter sorgt dafür, dass solche Änderungen als roter Check sichtbar werden, solange das Label fehlt. Das Label setzt nur der Product Owner, nie der Agent. Jede Ausnahme in `license-policy.json` nennt zusätzlich eine prüfende Person im Feld `reviewer`.
+**Verbleibendes Risiko (OD-28).** Ein Pull Request kann den Wächter (`scripts/policy-guard.mjs`), die Prüfkette (`.github/workflows/`) und die Prüfskripte selbst ändern. Der Wächter kann sich also nicht gegen eine Änderung seiner eigenen Datei oder des Workflows absichern. Deshalb liest der Product Owner jede Änderung an diesen Dateien Zeile für Zeile. Der Wächter sorgt dafür, dass solche Änderungen als roter Check sichtbar werden, solange das Label fehlt. Für diese Dateien setzt das Label nur der Product Owner, nie der Agent (OD-36, OD-38). Jede Ausnahme in `license-policy.json` nennt zusätzlich eine prüfende Person im Feld `reviewer`.
 
 **Absichtliche Umgehung der Scanner (Rest zu OD-28).** PII-Scan und gitleaks fangen versehentliche und leicht verschleierte personenbezogene Daten und Geheimnisse, auch in Base64, in Bildern als data-URI und in den oben genannten komprimierten Formaten; was sie nicht lesen können, melden sie. Absichtlich kodierte Inhalte (verschlüsselt, in Base64, Hex oder anderen Alphabeten, in kurze Stücke zerlegt, in Bild- oder Schriftdateien versteckt) erkennt kein Scanner zuverlässig. Wer so etwas absichtlich tut, könnte ebenso den Workflow ändern; beides deckt nur das zeilenweise Lesen durch den Product Owner ab. Lange Kodierungen in einem Diff sind deshalb immer zu dekodieren und zu lesen, bevor das Label gesetzt wird. Eine Regel, die Kodierungen pauschal meldet, wurde geprüft und verworfen: Sie war mit einfachen Mitteln zu umgehen und meldete gewöhnliche Inhalte (Bilder als data-URI, öffentliche Schlüssel).
 
@@ -165,8 +167,8 @@ Jede öffentliche Aussage mit Quelle oder Einordnung steht im Register `content/
 - **Quelle.** `source_url` nur als https-Adresse, `source_retrieved` als echtes Datum `YYYY-MM-DD`, `archive_hash` als SHA-256 in 64 Hex-Zeichen der archivierten Fassung. Bei `fact` und `third-party` sind alle drei Pflicht. Bei `qualitative` dürfen sie fehlen; sind sie angegeben, müssen sie vollständig und gültig sein.
 - **Zustände (`state`).** `approved` und `published`: freigegeben (`published` zusätzlich auf den Seiten verwendet). `retired`: zurückgezogen, darf auf keiner Seite mehr stehen. `draft` und `in_review` gehören in das private Planungs-Repository (Architektur §18); im öffentlichen Register sind sie ein Fehler (`CLAIM_UNAPPROVED`).
 - **Freigabe (`approver`).** Bei `approved` und `published` prüft der Code, dass `approver` genau „Product Owner“ lautet. Das prüft den Eintrag, nicht den Nachweis, wer die Freigabe erteilt hat.
-- **Änderungen am Register.** `content/claims.json` steht in „Sensible Pfade“ (`GUARDED_GLOBS` in `scripts/policy-guard.mjs`). Jede Änderung meldet der Wächter als `GUARDED_FILE_CHANGED`, solange nicht das Label `policy-exception` gesetzt ist. Dieses Label setzt nur der Product Owner, der Agent nie (OD-36).
-- **Komponente.** `src/components/Claim.astro` gibt `<span data-claim="ID">Text</span>` aus dem Register aus. Eine unbekannte ID bricht den Build mit `CLAIM_UNKNOWN` ab. Hat die Aussage eine `source_url`, folgt nach dem Element ein Link „(Quelle)“; der Text im Element bleibt gleich `text_de`. Der Abbruch bei unbekannter ID ist nicht automatisiert geprüft.
+- **Änderungen am Register.** `content/claims.json` steht in „Sensible Pfade“ (`GUARDED_GLOBS` in `scripts/policy-guard.mjs`). Jede Änderung meldet der Wächter als `GUARDED_FILE_CHANGED`, solange nicht das Label `policy-exception` gesetzt ist. Das Label setzt der Agent nach OD-38, wenn jede neue oder geänderte Aussage vom Product Owner freigegeben ist (Nachweis im Planungs-Repository); `approver` bleibt „Product Owner“.
+- **Komponente.** `src/components/Claim.astro` gibt `<span data-claim="ID">Text</span>` aus dem Register aus. Eine unbekannte ID bricht den Build mit `CLAIM_UNKNOWN` ab. Hat die Aussage eine `source_url`, folgt nach dem Element ein Link „(Quelle)“ mit dem zugänglichen Namen „Quelle: <Host>“; der Text im Element bleibt gleich `text_de`. Der Abbruch bei unbekannter ID ist nicht automatisiert geprüft.
 
 ### Was wo geprüft wird
 
@@ -258,7 +260,7 @@ Außerdem gilt: Zufallstreffer sind möglich. Die kompakte Suche verbindet Wört
 
 ## Navigation, Seiten und Platzhalter
 
-- Fertig sind `/`, `/technologie/` und `/markt/` (Freigaben EV-026 und EV-027). Die Entwürfe und Freigaben liegen im privaten Planungs-Repository unter `plan/content-drafts/` bzw. `plan/evidence/`.
+- Fertig sind `/`, `/technologie/` und `/markt/` Entwürfe und Freigaben liegen im privaten Planungs-Repository.
 - Die Hauptnavigation steht in `src/components/Nav.astro`, die Fußzeile mit Kontaktzeile und den Links zu Impressum und Datenschutz in `src/components/Footer.astro`. Beide binden `src/layouts/Base.astro` ein. Neue Hauptseiten werden in der Navigation ergänzt; die aktuelle Seite erhält `aria-current="page"`.
 - Seiten liegen in `src/pages/`; die Ziele der Links sind Ordner mit Schrägstrich am Ende (`/technologie/`), weil Astro `build.format: 'directory'` verwendet.
 - Eine Seite gilt als fertig, wenn sie `fertig` im Layout setzt (`<Base ... fertig={true}>`). Ohne diese Angabe ist sie ein Platzhalter. Der `<body>` trägt dann immer `data-seitenstatus="fertig"` oder `data-seitenstatus="platzhalter"`; ein Platzhalter erhält zusätzlich `<meta name="robots" content="noindex">`.
