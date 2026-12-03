@@ -10,7 +10,7 @@ const AUSSAGEN = Object.fromEntries(REGISTER.claims.map((a) => [a.id, a]));
 /** Erwartete Aussagen je fertiger Seite (aus den freigegebenen Entwürfen). */
 const SEITEN = {
   '/': ['C-MKT-01', 'C-MKT-02', 'C-MKT-04'],
-  '/technologie/': ['C-MKT-03'],
+  '/technologie/': ['C-MKT-03', 'C-MKT-05'],
   '/markt/': ['C-MKT-01', 'C-MKT-02', 'C-MKT-03', 'C-MKT-04'],
 };
 

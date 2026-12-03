@@ -166,7 +166,7 @@ Jede öffentliche Aussage mit Quelle oder Einordnung steht im Register `content/
 - **Zustände (`state`).** `approved` und `published`: freigegeben (`published` zusätzlich auf den Seiten verwendet). `retired`: zurückgezogen, darf auf keiner Seite mehr stehen. `draft` und `in_review` gehören in das private Planungs-Repository (Architektur §18); im öffentlichen Register sind sie ein Fehler (`CLAIM_UNAPPROVED`).
 - **Freigabe (`approver`).** Bei `approved` und `published` prüft der Code, dass `approver` genau „Product Owner“ lautet. Das prüft den Eintrag, nicht den Nachweis, wer die Freigabe erteilt hat.
 - **Änderungen am Register.** `content/claims.json` steht in „Sensible Pfade“ (`GUARDED_GLOBS` in `scripts/policy-guard.mjs`). Jede Änderung meldet der Wächter als `GUARDED_FILE_CHANGED`, solange nicht das Label `policy-exception` gesetzt ist. Dieses Label setzt nur der Product Owner, der Agent nie (OD-36).
-- **Komponente.** `src/components/Claim.astro` gibt `<span data-claim="ID">Text</span>` aus dem Register aus. Eine unbekannte ID bricht den Build mit `CLAIM_UNKNOWN` ab. Die Seiten nutzen die Komponente noch nicht. Dieser Abbruch ist nicht automatisiert geprüft.
+- **Komponente.** `src/components/Claim.astro` gibt `<span data-claim="ID">Text</span>` aus dem Register aus. Eine unbekannte ID bricht den Build mit `CLAIM_UNKNOWN` ab. Hat die Aussage eine `source_url`, folgt nach dem Element ein Link „(Quelle)“; der Text im Element bleibt gleich `text_de`. Der Abbruch bei unbekannter ID ist nicht automatisiert geprüft.
 
 ### Was wo geprüft wird
 
@@ -258,7 +258,7 @@ Außerdem gilt: Zufallstreffer sind möglich. Die kompakte Suche verbindet Wört
 
 ## Navigation, Seiten und Platzhalter
 
-- Fertig sind `/`, `/technologie/` und `/markt/` (Freigabe EV-026). Die Entwürfe und Freigaben liegen im Planungs-Repository unter `content-drafts/` bzw. `evidence/`.
+- Fertig sind `/`, `/technologie/` und `/markt/` (Freigaben EV-026 und EV-027). Die Entwürfe und Freigaben liegen im privaten Planungs-Repository unter `plan/content-drafts/` bzw. `plan/evidence/`.
 - Die Hauptnavigation steht in `src/components/Nav.astro`, die Fußzeile mit Kontaktzeile und den Links zu Impressum und Datenschutz in `src/components/Footer.astro`. Beide binden `src/layouts/Base.astro` ein. Neue Hauptseiten werden in der Navigation ergänzt; die aktuelle Seite erhält `aria-current="page"`.
 - Seiten liegen in `src/pages/`; die Ziele der Links sind Ordner mit Schrägstrich am Ende (`/technologie/`), weil Astro `build.format: 'directory'` verwendet.
 - Eine Seite gilt als fertig, wenn sie `fertig` im Layout setzt (`<Base ... fertig={true}>`). Ohne diese Angabe ist sie ein Platzhalter. Der `<body>` trägt dann immer `data-seitenstatus="fertig"` oder `data-seitenstatus="platzhalter"`; ein Platzhalter erhält zusätzlich `<meta name="robots" content="noindex">`.

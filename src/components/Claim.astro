@@ -10,10 +10,10 @@ const aussage = register.claims.find((eintrag) => eintrag.id === id);
 if (!aussage) {
   throw new Error(`CLAIM_UNKNOWN: Aussage „${id}“ steht nicht in content/claims.json`);
 }
-// Kurzer Name, damit der Link auf eine Zeile passt: Leerraum im Link verlängert sonst die Unterstreichung.
 const quelle = aussage.source_url;
 ---
 
 <span data-claim={id}>{aussage.text_de}</span>
 {quelle && ' '}
+{/* set:text statt Kindtext: kein Leerraum im Link, sonst reicht die Unterstreichung über das Leerzeichen hinaus. */}
 {quelle && <a class="quelle" href={quelle} rel="noopener" set:text="(Quelle)" />}

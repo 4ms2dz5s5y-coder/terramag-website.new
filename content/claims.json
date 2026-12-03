@@ -2,7 +2,7 @@
   "claims": [
     {
       "id": "C-MKT-01",
-      "text_de": "Die EU strebt bis 2030 an, dass ihre Recyclingkapazität mindestens 25 % des jährlichen Verbrauchs an strategischen Rohstoffen decken kann. Das ist ein Richtwert, keine Pflicht.",
+      "text_de": "Die EU-Verordnung 2024/1252 nennt als Richtwert für 2030, dass die Recyclingkapazität der EU mindestens 25 % des jährlichen Verbrauchs an strategischen Rohstoffen erzeugen kann.",
       "kind": "third-party",
       "source_url": "https://eur-lex.europa.eu/eli/reg/2024/1252/oj/deu",
       "source_retrieved": "2026-12-02",
@@ -32,7 +32,17 @@
     },
     {
       "id": "C-MKT-04",
-      "text_de": "Das Recycling von Dauermagneten ist möglich, findet in der EU laut EU-Verordnung aber bisher nur in kleinem Maßstab oder in Forschungsprojekten statt.",
+      "text_de": "Das Recycling von Dauermagneten ist möglich, wurde in der EU laut EU-Verordnung von 2024 aber nur in kleinem Maßstab oder in Forschungsprojekten durchgeführt.",
+      "kind": "third-party",
+      "source_url": "https://eur-lex.europa.eu/eli/reg/2024/1252/oj/deu",
+      "source_retrieved": "2026-12-02",
+      "archive_hash": "b0cf63c542a8e8e27c33ee003142554dc43214f5a96a5452fb5820b0698d37b4",
+      "state": "approved",
+      "approver": "Product Owner"
+    },
+    {
+      "id": "C-MKT-05",
+      "text_de": "Die meisten Dauermagnete enthalten laut EU-Verordnung kritische Rohstoffe wie Neodym, Praseodym, Dysprosium und Terbium.",
       "kind": "third-party",
       "source_url": "https://eur-lex.europa.eu/eli/reg/2024/1252/oj/deu",
       "source_retrieved": "2026-12-02",
