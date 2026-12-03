@@ -1,8 +1,38 @@
 ---
 import Base from '../layouts/Base.astro';
+import Claim from '../components/Claim.astro';
 ---
 
-<Base title="Technologie | ReoMag" description="ReoMag, Technologie: Inhalt folgt.">
+<Base
+  title="Technologie | ReoMag"
+  description="Wie ReoMag Seltenerdmetalle aus alten Dauermagneten zurückgewinnen will: ein wasserstoffbasiertes Recyclingverfahren, beschrieben auf Ideenebene."
+  fertig={true}
+>
   <h1>Technologie</h1>
-  <p>Hier stellen wir bald unser Verfahren vor.</p>
+
+  <section>
+    <h2>Unser Ansatz</h2>
+    <p>
+      <Claim id="C-MKT-05" /> Wir wollen diese Magnete am Ende ihrer Nutzung mit einem
+      wasserstoffbasierten Recyclingverfahren (Wasserstoffversprödung) aufschließen. Ziel ist ein
+      Material, aus dem wieder neue Magnete entstehen können.
+    </p>
+  </section>
+
+  <section>
+    <h2>Woher die Magnete kommen sollen</h2>
+    <p>
+      Als Ausgangsmaterial denken wir an ausgediente Elektromotoren und Windturbinen.{' '}
+      <Claim id="C-MKT-03" />
+      Welche Quellen sich am besten eignen, wollen wir im Laborschritt klären.
+    </p>
+  </section>
+
+  <section>
+    <h2>Stand</h2>
+    <p>
+      Das Verfahren ist eine Idee. Wir haben noch keine eigenen Messwerte und nennen deshalb keine
+      Leistungszahlen. Der nächste Schritt ist ein Machbarkeitsnachweis im Labor.
+    </p>
+  </section>
 </Base>

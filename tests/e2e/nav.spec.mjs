@@ -14,6 +14,8 @@ const FUSS = [
   { href: '/datenschutz/', text: 'Datenschutz' },
 ];
 const ZIELE = [...NAV, ...FUSS].map((link) => link.href);
+/** Fertige Seiten: indexierbar, ohne noindex. Alle übrigen sind Platzhalter. */
+const FERTIG = ['/', '/technologie/', '/markt/'];
 
 const GROESSEN = [
   ['Desktop', { width: 1280, height: 800 }],
@@ -38,11 +40,19 @@ for (const [name, viewport] of GROESSEN) {
         await expect(page.locator('h1')).toHaveCount(1);
       });
 
-      test(`Seite ${href} ist als Platzhalter mit noindex markiert`, async ({ page }) => {
-        await page.goto(href);
-        await expect(page.locator('body')).toHaveAttribute('data-seitenstatus', 'platzhalter');
-        await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
-      });
+      if (FERTIG.includes(href)) {
+        test(`Seite ${href} ist fertig und hat kein noindex`, async ({ page }) => {
+          await page.goto(href);
+          await expect(page.locator('body')).toHaveAttribute('data-seitenstatus', 'fertig');
+          await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+        });
+      } else {
+        test(`Seite ${href} ist als Platzhalter mit noindex markiert`, async ({ page }) => {
+          await page.goto(href);
+          await expect(page.locator('body')).toHaveAttribute('data-seitenstatus', 'platzhalter');
+          await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
+        });
+      }
     }
 
     for (const { href } of NAV) {

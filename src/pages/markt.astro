@@ -1,8 +1,40 @@
 ---
 import Base from '../layouts/Base.astro';
+import Claim from '../components/Claim.astro';
 ---
 
-<Base title="Markt | ReoMag" description="ReoMag, Markt: Inhalt folgt.">
+<Base
+  title="Markt | ReoMag"
+  description="Warum das Recycling von Dauermagneten in der EU wichtig wird: Seltenerdmetalle sind strategische Rohstoffe, und die EU will mehr selbst recyceln."
+  fertig={true}
+>
   <h1>Markt</h1>
-  <p>Hier folgen bald Angaben zum Markt.</p>
+
+  <section>
+    <h2>Strategische Rohstoffe</h2>
+    <p>
+      <Claim id="C-MKT-02" />
+    </p>
+  </section>
+
+  <section>
+    <h2>Das Ziel der EU</h2>
+    <p>
+      <Claim id="C-MKT-01" />
+    </p>
+  </section>
+
+  <section>
+    <h2>Wo Dauermagnete stecken</h2>
+    <p>
+      <Claim id="C-MKT-03" />
+    </p>
+  </section>
+
+  <section>
+    <h2>Die Lücke</h2>
+    <p>
+      <Claim id="C-MKT-04" /> Hier setzt ReoMag an.
+    </p>
+  </section>
 </Base>
