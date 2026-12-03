@@ -267,6 +267,7 @@ test('GUARDED_GLOBS: vollständige Liste der geschützten Pfade', () => {
     'coverage-policy.json',
     'coverage-baseline.json',
     'license-policy.json',
+    'content/claims.json',
     'pii-large-blobs.json',
     'osv-scanner.toml',
     '.review/**',
@@ -321,10 +322,17 @@ test('GUARDED_GLOBS: vollständige Liste der geschützten Pfade', () => {
   ]);
 });
 
+test('content/claims.json ist geschützt: Änderungen brauchen das Label policy-exception', () => {
+  assert.ok(matchesAny('content/claims.json', GUARDED_GLOBS));
+  assert.ok(!matchesAny('content/claims.jsonx', GUARDED_GLOBS));
+  assert.ok(!matchesAny('content/other.json', GUARDED_GLOBS));
+});
+
 test('GUARDED_GLOBS: Muster treffen geschützte Pfade, nicht aber gewöhnliche Dateien', () => {
   const hits = [
     '.github/workflows/ci.yml',
     'scripts/a/b.mjs',
+    'content/claims.json',
     'package.json',
     'docs/.gitattributes',
     'eslint.config.js',

@@ -1,0 +1,12 @@
+/* Probe für die Browser-Prüfung: Pseudo-Elemente mit Textfragmenten. */
+.klima::before {
+  content: 'klima';
+}
+.neutral::after {
+  content: 'neutral';
+}
+
+/* Befreites Element mit Pseudo-Text (Probe für die Befreiung). */
+.pre::before {
+  content: 'nachhaltig';
+}
