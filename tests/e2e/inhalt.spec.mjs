@@ -50,6 +50,8 @@ for (const [pfad, erwartet] of Object.entries(SEITEN)) {
         expect(rel, id).toBe('noopener');
         expect(target, id).toBeNull();
         expect(linktext, id).toBe('(Quelle)');
+        // Zugänglicher Name enthält den sichtbaren Text „Quelle“ am Anfang (WCAG 2.5.3) und den Host der Quelle.
+        expect(name, id).toMatch(/^Quelle: /);
         expect(name, id).toBe(`Quelle: ${new URL(aussage.source_url).hostname}`);
       }
     });
