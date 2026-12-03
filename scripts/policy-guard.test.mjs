@@ -268,6 +268,7 @@ test('GUARDED_GLOBS: vollständige Liste der geschützten Pfade', () => {
     'coverage-baseline.json',
     'license-policy.json',
     'content/claims.json',
+    'CONTRIBUTING.md',
     'pii-large-blobs.json',
     'osv-scanner.toml',
     '.review/**',
@@ -322,8 +323,9 @@ test('GUARDED_GLOBS: vollständige Liste der geschützten Pfade', () => {
   ]);
 });
 
-test('content/claims.json ist geschützt: Änderungen brauchen das Label policy-exception', () => {
+test('content/claims.json und CONTRIBUTING.md sind geschützt: Änderungen brauchen das Label policy-exception', () => {
   assert.ok(matchesAny('content/claims.json', GUARDED_GLOBS));
+  assert.ok(matchesAny('CONTRIBUTING.md', GUARDED_GLOBS));
   assert.ok(!matchesAny('content/claims.jsonx', GUARDED_GLOBS));
   assert.ok(!matchesAny('content/other.json', GUARDED_GLOBS));
 });

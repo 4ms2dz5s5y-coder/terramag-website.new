@@ -14,7 +14,7 @@ import { parseStrict } from './strict-json.mjs';
 export const REGISTER_PFAD = fileURLToPath(new URL('../content/claims.json', import.meta.url));
 const DIST_STANDARD = fileURLToPath(new URL('../dist/', import.meta.url));
 
-/** Die einzige Freigabe-Stelle. Die Prüfung verlangt approver === diesen Wert; Änderungen am Register sind dem Product Owner vorbehalten (OD-36). */
+/** Die einzige Freigabe-Stelle. Die Prüfung verlangt approver === diesen Wert; jede Aussage braucht die Freigabe des Product Owners (OD-38). */
 export const FREIGABE_STELLE = 'Product Owner';
 
 /** Binärdateien (Schriften, Bilder, Medien): Ihr Inhalt wird nicht geprüft; der Dateiname schon. */

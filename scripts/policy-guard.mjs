@@ -4,7 +4,7 @@
 // jede Änderung von .gitleaks.toml. Zusätzlich meldet der Wächter jede Änderung geschützter Pfade
 // (GUARDED_FILE_CHANGED): Prüfkette, Abhängigkeiten, Konfiguration, Veröffentlichung. Die Liste steht
 // in CONTRIBUTING.md unter "Sensible Pfade" und muss dort identisch sein (ein Test prüft das).
-// Ausnahme für diese Meldung nur mit Label "policy-exception", das allein der Product Owner setzt (OD-28).
+// Ausnahme für diese Meldung nur mit Label "policy-exception", das der Product Owner setzt, der Agent nur nach der Positivliste OD-38 in CONTRIBUTING.md (OD-28).
 // Nie per Label aufhebbar sind: der Inline-Marker zum Abschalten des Geheimnisscans (INLINE_SUPPRESSION),
 // .npmrc-Schlüssel außerhalb der Erlaubnisliste (NPMRC_KEY_FORBIDDEN), automatisches Mergen geschützter
 // Pull Requests (AUTO_MERGE_ON_GUARDED), npm-shrinkwrap.json im Stand HEAD (SHRINKWRAP_FORBIDDEN), Paketquellen
@@ -136,6 +136,7 @@ export const GUARDED_GLOBS = [
   'coverage-baseline.json',
   'license-policy.json',
   'content/claims.json',
+  'CONTRIBUTING.md',
   'pii-large-blobs.json',
   'osv-scanner.toml',
   '.review/**',

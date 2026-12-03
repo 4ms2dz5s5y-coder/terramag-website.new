@@ -47,11 +47,11 @@ Protokolle werden streng gelesen: ein doppelter JSON-Schlüssel macht ein Protok
 
 Bestanden nur, wenn für L1 und L2 je **genau ein** gültiges Protokoll auf dem aktuellen head SHA steht, mit dem Prompt-Hash der Basis, Urteil `approve`, ohne offene P0/P1, und jeder offene P2 eine Entscheidung des Product Owners hat: eine eigene Zeile `/disposition L1-1 accept|reject|defer <Begründung>`. Protokolle älterer Stände zählen nicht. Fehlercodes: `RECORD_MISSING`, `RECORD_STALE`, `RECORD_MALFORMED` (auch: Beschreibung über 64 KB, kein gültiges JSON, Codeblock nicht geschlossen), `RECORD_DUPLICATE`, `PROMPT_MISMATCH`, `REVIEW_BLOCKED`, `P0P1_OPEN`, `P2_UNDISPOSITIONED`, `CI_CHANGE_UNCONFIRMED`.
 
-Ändert ein Pull Request `.github/**`, `.review/**`, `scripts/**`, `.gitleaks.toml`, `osv-scanner.toml`, `pii-large-blobs.json`, `license-policy.json`, `coverage-policy.json` oder `coverage-baseline.json`, schreibt der Job eine Warnung in die Job-Zusammenfassung und bleibt rot, bis der Product Owner in der Beschreibung das Häkchen `- [x] CI-Änderung vom Product Owner geprüft` setzt. Das Ändern der Beschreibung startet die CI neu (Ereignis `edited`).
+Ändert ein Pull Request `.github/**`, `.review/**`, `scripts/**`, `.gitleaks.toml`, `osv-scanner.toml`, `pii-large-blobs.json`, `license-policy.json`, `coverage-policy.json` oder `coverage-baseline.json`, schreibt der Job eine Warnung in die Job-Zusammenfassung und bleibt rot, bis in der Beschreibung das Häkchen `- [x] CI-Änderung vom Product Owner geprüft` steht (wer es setzen darf: siehe „Wer Häkchen, Label und Entscheidungen setzt“). Das Ändern der Beschreibung startet die CI neu (Ereignis `edited`).
 
 **Wer Häkchen, Label und Entscheidungen setzt (OD-36, OD-38).** Die Prüf-Agenten haben nur Lesezugriff; der Agent trägt ihre Protokolle unverändert ein. Der Agent darf `/disposition`-Zeilen für P2 schreiben. Die Häkchen unter „Product Owner“ und das Label `policy-exception` setzt er nur, wenn **jede** geänderte Datei aus „Sensible Pfade“ auf dieser Liste steht:
 
-- `content/claims.json`: jeder neue oder geänderte Eintrag (alle Felder, nicht nur `text_de`) ist vom Product Owner freigegeben, mit wörtlicher Antwort als Nachweis (EV) im Planungs-Repository; die EV-Nummer steht in der Beschreibung; `approver` bleibt „Product Owner“;
+- `content/claims.json`: jeder neue, geänderte oder gelöschte Eintrag (alle Felder, nicht nur `text_de`) ist vom Product Owner freigegeben, mit wörtlicher Antwort als Nachweis (EV) im Planungs-Repository; die EV-Nummer steht in der Beschreibung; `approver` bleibt „Product Owner“;
 - `.github/pull_request_template.md`.
 
 `tests/**` steht bewusst nicht auf der Liste: Die Browser-Tests setzen Prüfungen durch (z. B. Verbotsbegriffe, Seitengerüst, Header). Dass der Product Owner einer Aussage zugestimmt hat, bestätigt nur der Agent; das ist ein Restrisiko nach OD-28.
@@ -82,7 +82,8 @@ Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verän
 - `.gitleaks.toml`, `.gitleaksignore` (Geheimnis-Prüfung; die Ausnahmedatei ist zusätzlich nie erlaubt, siehe „Nie per Label aufhebbar“)
 - `.prettierrc`, `.prettierignore`, `.editorconfig`, `eslint.config.*`, `*.config.*`
 - `coverage-policy.json`, `coverage-baseline.json`, `license-policy.json` (Abdeckung und Lizenz)
-- `content/claims.json` (Aussagen-Register; Änderungen nur durch den Product Owner, siehe „Aussagen-Register (Claims)“)
+- `content/claims.json` (Aussagen-Register; Freigabe jeder Aussage durch den Product Owner, siehe „Aussagen-Register (Claims)“)
+- `CONTRIBUTING.md` (diese Regeln, auch die Positivliste nach OD-38; nur der Product Owner gibt Änderungen frei)
 - `pii-large-blobs.json` (geprüfte große Dateien), `osv-scanner.toml` (Ausnahmen der Schwachstellenprüfung), `.review/**` (Prüfverfahren: Schema, Prompts, Bewertungskorpus)
 - `public/_headers`, `public/_redirects`
 - `astro.config.*`, `functions/**`, `wrangler.*`
