@@ -312,32 +312,56 @@ test('Rohtext wird intern gefaltet', () => {
 
 // --- Laufzeit -----------------------------------------------------------------------------------
 
-test('Laufzeit: viele Leerzeichen und Tags nach „co2“ bleiben unter 500 ms', () => {
-  const text = 'co2' + ' '.repeat(200000) + '<a'.repeat(100000);
-  const start = performance.now();
-  assert.deepEqual(findeVerboteneBegriffe(text), []);
-  assert.ok(performance.now() - start < 500, 'zu langsam');
+/**
+ * Laufzeit linear statt fester Millisekunden: Die vierfache Eingabe darf höchstens zehnmal so lange dauern
+ * (quadratisch wäre etwa sechzehnmal), und die große Eingabe bleibt unter 5 s. Feste Grenzen wie 500 ms scheitern
+ * auf langsameren CI-Rechnern mit Abdeckungsmessung, ohne dass sich der Code geändert hat.
+ */
+function pruefeLinear(erzeuge, pruefe) {
+  // Je Größe dreimal messen und den schnellsten Lauf nehmen: Einzelne GC-Pausen verfälschen das Verhältnis sonst.
+  const miss = (n) => {
+    const text = erzeuge(n);
+    let best = Infinity;
+    for (let lauf = 0; lauf < 3; lauf += 1) {
+      const start = performance.now();
+      pruefe(findeVerboteneBegriffe(text));
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
+  };
+  miss(1); // Aufwärmen (JIT)
+  const klein = Math.max(miss(1), 1);
+  const gross = miss(4);
+  assert.ok(gross < 5000, `zu langsam: ${gross.toFixed(0)} ms`);
+  assert.ok(gross / klein < 10, `nicht linear: ${klein.toFixed(0)} ms → ${gross.toFixed(0)} ms`);
+}
+
+test('Laufzeit linear: viele Leerzeichen und Tags nach „co2“', () => {
+  pruefeLinear(
+    (n) => 'co2' + ' '.repeat(50000 * n) + '<a'.repeat(25000 * n),
+    (treffer) => assert.deepEqual(treffer, []),
+  );
 });
 
-test('Laufzeit: langes Wort mit vielen „gru“ bleibt unter 500 ms', () => {
-  const text = 'a'.repeat(200000) + 'gru'.repeat(50000) + 'x';
-  const start = performance.now();
-  findeVerboteneBegriffe(text);
-  assert.ok(performance.now() - start < 500, 'zu langsam');
+test('Laufzeit linear: langes Wort mit vielen „gru“', () => {
+  pruefeLinear(
+    (n) => 'a'.repeat(50000 * n) + 'gru'.repeat(12500 * n) + 'x',
+    () => {},
+  );
 });
 
-test('Laufzeit: viele Satzzeichen und Zeilenumbrüche bleiben unter 500 ms', () => {
-  const text = 'klima.\n'.repeat(100000) + 'neutral';
-  const start = performance.now();
-  assert.deepEqual(findeVerboteneBegriffe(text), []);
-  assert.ok(performance.now() - start < 500, 'zu langsam');
+test('Laufzeit linear: viele Satzzeichen und Zeilenumbrüche', () => {
+  pruefeLinear(
+    (n) => 'klima.\n'.repeat(25000 * n) + 'neutral',
+    (treffer) => assert.deepEqual(treffer, []),
+  );
 });
 
-test('Laufzeit: viele Trennzeichen zwischen Teilen eines Begriffs bleiben unter 500 ms', () => {
-  const text = ('klima' + ' - '.repeat(20000) + 'neutral ').repeat(5);
-  const start = performance.now();
-  assert.equal(findeVerboteneBegriffe(text).length, 5);
-  assert.ok(performance.now() - start < 500, 'zu langsam');
+test('Laufzeit linear: viele Trennzeichen zwischen Teilen eines Begriffs', () => {
+  pruefeLinear(
+    (n) => ('klima' + ' - '.repeat(5000 * n) + 'neutral ').repeat(5),
+    (treffer) => assert.equal(treffer.length, 5),
+  );
 });
 
 // --- Dekodierung je Dateityp --------------------------------------------------------------------
@@ -354,6 +378,21 @@ test('Entitäten: unbekannte, mit Semikolon unbekannte und zu große Werte bleib
   assert.equal(decodeHtmlEntities('&foo; &unknown &amp; &#x110000;'), '&foo; &unknown & \ufffd');
   assert.equal(decodeHtmlEntities('&lt;tag&gt;'), '<tag>');
   assert.equal(decodeHtmlEntities('&#65;'), 'A');
+});
+
+test('htmlTextContent behält Text nach einem „<“ ohne schließendes „>“', () => {
+  assert.equal(htmlTextContent('a<b'), 'ab');
+  assert.equal(
+    htmlTextContent('Die Anlage speichert 90 % der Energie.< klimaneutral'),
+    'Die Anlage speichert 90 % der Energie. klimaneutral',
+  );
+  assert.equal(htmlTextContent('klimaneutral<3 nachhaltig'), 'klimaneutral3 nachhaltig');
+  assert.equal(htmlTextContent('a<b>c'), 'ac');
+});
+
+test('htmlTextContent entfernt auch verschachtelte Tag-Reste (<<script>script>)', () => {
+  assert.equal(htmlTextContent('a<<script>script>b'), 'ascriptb');
+  assert.equal(htmlTextContent('x <scr<b>ipt> y'), 'x ipt y');
 });
 
 test('htmlTextContent entfernt Tags ohne Abstand (wie textContent) und dekodiert', () => {
