@@ -92,7 +92,7 @@ a {
   color: var(--farbe-akzent-dunkel);
 }
 
-/* Quellenlink hinter einer Aussage: klein und gedämpft, Kontrast nach tokens.css (4,5:1 auf Hintergrund und Fläche). */
+/* Quellenlink hinter einer Aussage: klein und gedämpft, Kontrast mindestens 4,5:1 auf Hintergrund und Fläche (geprüft von scripts/contrast-check.mjs). */
 .quelle {
   font-size: var(--groesse-klein);
   color: var(--farbe-text-gedaempft);
