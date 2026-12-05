@@ -939,3 +939,19 @@ test('Aufruf als Skript: Befunde setzen den Exit-Code auf 1, saubere Ordner auf 
   assert.equal(befund.status, 1);
   assert.match(befund.stderr, /FORBIDDEN_TERM/);
 });
+
+test('lintDist: unbekannte Dateitypen sind UNCHECKED_FILE (Standard: ablehnen, L1-15)', async () => {
+  const fs = dateien({
+    '/dist/modul.wasm': 'klimaneutral',
+    '/dist/brief.docx': 'harmlos',
+    '/dist/LIESMICH': 'harmlos',
+    '/dist/_redirects': '/a /b 301',
+    '/dist/index.html': '<p>ok</p>',
+  });
+  const befunde = await lintDist('/dist', GUELTIG, fs);
+  assert.deepEqual(befunde.map((b) => [b.code, b.detail.split(':')[0]]).sort(), [
+    ['UNCHECKED_FILE', 'LIESMICH'],
+    ['UNCHECKED_FILE', 'brief.docx'],
+    ['UNCHECKED_FILE', 'modul.wasm'],
+  ]);
+});

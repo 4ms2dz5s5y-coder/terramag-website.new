@@ -37,6 +37,20 @@ export const BINAER_ENDUNGEN = [
 /** Container mit nicht lesbarem Inhalt: nicht erlaubt, bis eine Prüfung dafür existiert (UNCHECKED_FILE). */
 export const UNGEPRUEFT_ENDUNGEN = ['.pdf', '.zip', '.gz', '.br'];
 const HTML_ENDUNGEN = ['.html', '.htm', '.svg', '.xml'];
+/** Textformate, die als Text gelesen und geprüft werden. Alles andere ist UNCHECKED_FILE (Standard: ablehnen). */
+export const TEXT_ENDUNGEN = [
+  ...HTML_ENDUNGEN,
+  '.css',
+  '.js',
+  '.mjs',
+  '.json',
+  '.txt',
+  '.webmanifest',
+  '.md',
+  '.map',
+];
+/** Textdateien ohne Endung, die Cloudflare Pages liest. */
+export const TEXT_NAMEN = ['_headers', '_redirects'];
 
 const BEKANNTE_SCHLUESSEL = [
   'id',
@@ -653,6 +667,13 @@ export async function lintDist(
       continue;
     }
     if (BINAER_ENDUNGEN.includes(endung)) continue;
+    if (!TEXT_ENDUNGEN.includes(endung) && !(endung === '' && TEXT_NAMEN.includes(name))) {
+      befunde.push({
+        code: 'UNCHECKED_FILE',
+        detail: `${rel}: unbekannter Dateityp ${endung || '(ohne Endung)'} ist nicht erlaubt (Standard: ablehnen)`,
+      });
+      continue;
+    }
     let text = await readFile(pfad, 'utf8');
     if (endung === '.html' || endung === '.htm') {
       for (const befund of checkRefs(findClaimRefs(text), register)) {

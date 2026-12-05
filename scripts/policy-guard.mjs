@@ -33,11 +33,24 @@ import {
 } from './coverage-lib.mjs';
 import { argValue } from './diff-coverage.mjs';
 import { parsePolicy } from './license-check.mjs';
+import { splitBody } from './review-record-check.mjs';
 
 export const EXIT_OK = 0;
 export const EXIT_VIOLATION = 1;
 export const EXIT_INPUT = 2;
 export const LABEL = 'policy-exception';
+/**
+ * Positivliste nach OD-38: Nur wenn jede geänderte geschützte Datei hierauf passt, darf der Agent das Label selbst
+ * setzen. Für alles andere hebt das Label Meldungen nur mit dem Häkchen des Product Owners auf (OWNER_BOX_RE).
+ */
+export const AGENT_ALLOWLIST_GLOBS = ['content/claims.json', '.github/pull_request_template.md'];
+/** Häkchen des Product Owners in der PR-Beschreibung (außerhalb von Codeblöcken und Kommentaren). */
+export const OWNER_BOX_RE =
+  /^ {0,3}[-*] \[[xX]\] Dateiliste des PR selbst geprüft; alle sensiblen Pfade Zeile für Zeile gelesen/;
+/** Vermerk, mit dem der Agent selbst gesetzte Häkchen oder Labels kennzeichnet (OD-38). */
+export const AGENT_MARKER_RE = /gesetzt vom Agenten nach OD-38/i;
+export const OWNER_REVIEW_CODE = 'OWNER_REVIEW_UNCONFIRMED';
+export const AGENT_SCOPE_CODE = 'AGENT_WAIVER_OUT_OF_SCOPE';
 export const LICENSE_FILE = 'license-policy.json';
 export const GITLEAKS_FILE = '.gitleaks.toml';
 /** Inline-Marker zum Abschalten des Geheimnisscans. Zur Laufzeit zusammengesetzt, damit er nicht im Quelltext steht. */
@@ -607,9 +620,50 @@ function changedSince(mb, cwd) {
   return parseNumstat(out);
 }
 
+/**
+ * Prüft, ob das Label die Meldungen aufheben darf (OD-38). waived: aufhebbare Meldungen; changedGuarded: geänderte
+ * geschützte Dateien; body: PR-Beschreibung. Liegt etwas außerhalb der Positivliste (eine geschützte Datei oder eine
+ * andere aufhebbare Meldung als GUARDED_FILE_CHANGED), braucht das Label das Häkchen des Product Owners und darf
+ * keinen Agenten-Vermerk tragen. Eine nicht lesbare Beschreibung zählt als ohne Häkchen (fail closed).
+ */
+export function waiverViolations(waived, changedGuarded, body) {
+  const outside = changedGuarded.filter((f) => !matchesAny(f, AGENT_ALLOWLIST_GLOBS));
+  const otherCodes = waived.filter((v) => v.code !== 'GUARDED_FILE_CHANGED').map((v) => v.code);
+  if (outside.length === 0 && otherCodes.length === 0) return [];
+  let lines;
+  try {
+    lines = splitBody(typeof body === 'string' ? body : '').outside;
+  } catch {
+    lines = [];
+  }
+  const detail = { files: outside, codes: [...new Set(otherCodes)] };
+  if (lines.some((l) => AGENT_MARKER_RE.test(l))) {
+    return [
+      {
+        code: AGENT_SCOPE_CODE,
+        ...detail,
+        message:
+          'agent-set waiver covers files outside the OD-38 allow-list; only the Product Owner may waive these',
+      },
+    ];
+  }
+  if (!lines.some((l) => OWNER_BOX_RE.test(l))) {
+    return [
+      {
+        code: OWNER_REVIEW_CODE,
+        ...detail,
+        message:
+          'label needs the Product Owner box "Dateiliste des PR selbst geprüft" for files outside the OD-38 allow-list',
+      },
+    ];
+  }
+  return [];
+}
+
 /** CLI-Lauf (--base <ref>). Gibt den Exit-Code zurück; Meldungen gehen an log. */
 export function main(argv, env = process.env, log = console, cwd = process.cwd()) {
   let violations;
+  let changedGuarded;
   try {
     const base = argValue(argv, 'base');
     if (!base) throw new Error('USAGE: npm run policy-guard -- --base <ref>');
@@ -629,12 +683,13 @@ export function main(argv, env = process.env, log = console, cwd = process.cwd()
     const lockfileText = tree.some((e) => e.path === 'package-lock.json')
       ? gitBuffer(['show', 'HEAD:package-lock.json'], cwd).toString('utf8')
       : null;
+    changedGuarded = changedPaths(mb, [], cwd).filter((f) => matchesAny(f, GUARDED_GLOBS));
     violations = policyViolations({
       prevLicense: prevLicense === null ? null : parsePolicy(JSON.parse(prevLicense)),
       nextLicense: parsePolicy(JSON.parse(readText(cwd, LICENSE_FILE))),
       prevGitleaks,
       nextGitleaks: readText(cwd, GITLEAKS_FILE),
-      changedGuarded: changedPaths(mb, [], cwd).filter((f) => matchesAny(f, GUARDED_GLOBS)),
+      changedGuarded,
       added: [...addedSince(mb, cwd), ...commitAddedLines(mb, cwd)],
       files,
       markerFiles: [...markerIncreases(mb, files, cwd), ...commitMarkerFiles(mb, cwd)],
@@ -651,9 +706,14 @@ export function main(argv, env = process.env, log = console, cwd = process.cwd()
     log.log('Richtlinien-Wächter: keine Abschwächung gegenüber der Basis.');
     return EXIT_OK;
   }
-  // Mit Label gilt nur der nicht aufhebbare Teil weiter als Verstoß; alle anderen Meldungen sind ausgenommen.
+  // Mit Label gilt der nicht aufhebbare Teil weiter als Verstoß. Die übrigen Meldungen hebt das Label nur auf,
+  // wenn alles auf der Positivliste OD-38 liegt oder das Häkchen des Product Owners gesetzt ist.
   const labeled = parseLabels(env.PR_LABELS).includes(LABEL);
   const blocking = violations.filter((v) => !labeled || NON_WAIVABLE.has(v.code));
+  if (labeled) {
+    const waived = violations.filter((v) => !NON_WAIVABLE.has(v.code));
+    blocking.push(...waiverViolations(waived, changedGuarded, env.PR_BODY));
+  }
   if (blocking.length === 0) {
     log.log(
       `Richtlinien-Wächter: ${violations.length} Abschwächung(en) durch Label "${LABEL}" ausgenommen.`,

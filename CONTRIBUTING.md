@@ -56,6 +56,8 @@ Bestanden nur, wenn für L1 und L2 je **genau ein** gültiges Protokoll auf dem 
 
 `tests/**` steht bewusst nicht auf der Liste: Die Browser-Tests setzen Prüfungen durch (z. B. Verbotsbegriffe, Seitengerüst, Header). Dass der Product Owner einer Aussage zugestimmt hat, bestätigt nur der Agent; das ist ein Restrisiko nach OD-28.
 
+**Technische Durchsetzung (P-SEC-01).** Der Richtlinien-Wächter prüft die Positivliste (`AGENT_ALLOWLIST_GLOBS` in `scripts/policy-guard.mjs`). Mit Label hebt er Meldungen ohne weiteres nur auf, wenn jede geänderte geschützte Datei auf der Liste steht und keine andere aufhebbare Meldung vorliegt (z. B. `BINARY_FILE_ADDED`). Sonst braucht das Label zusätzlich das Häkchen „Dateiliste des PR selbst geprüft“ in der Beschreibung (`OWNER_REVIEW_UNCONFIRMED`). Steht in der Beschreibung der Vermerk „gesetzt vom Agenten nach OD-38“, bleibt der Check in diesem Fall rot (`AGENT_WAIVER_OUT_OF_SCOPE`). Grenze (OD-28): Agent und Product Owner teilen ein Konto; der Wächter sieht nicht, wer das Häkchen gesetzt hat. Er macht aber jede Ausnahme außerhalb der Liste an einem sichtbaren Häkchen fest.
+
 Weitere Bedingungen: L1 und L2 melden auf dem aktuellen head SHA `approve`, kein P0/P1 ist offen, und alle Checks sind grün außer den Meldungen, die das Label aufhebt. Jedes selbst gesetzte Häkchen und jede Entscheidung steht in der Beschreibung mit „gesetzt vom Agenten nach OD-36“ bzw. „nach OD-38“.
 
 **Alles andere nur der Product Owner** (nie der Agent): Häkchen und Label für jede andere Datei aus „Sensible Pfade“, insbesondere `tests/**` (alle Browser-Tests und Fixtures), `scripts/**` (alle Prüfskripte, auch `pii-scan.mjs` und `claims-lint.mjs`), `.github/workflows/**`, `.review/**`, `public/_headers`, `public/_redirects`, `src/middleware.*`, `functions/**`, `wrangler.*`, `package.json`, `package-lock.json` und alle Konfigurationsdateien; dazu das Label `coverage-exception` und jedes Release nach `production`. Grund: Der Agent darf die Prüfungen seiner eigenen Arbeit nicht abschalten können.
@@ -116,7 +118,7 @@ Das Label `coverage-exception` erlaubt, die Abdeckungs-Basislinie oder -Richtlin
 
 Das Label `policy-exception` erlaubt, die Lizenzrichtlinie (`license-policy.json`, neue Erlaubnisse oder Ausnahmen) oder den Geheimnisscan (`.gitleaks.toml`) gegenüber dem gemeinsamen Vorfahren von Basis und Pull Request zu ändern. Der Richtlinien-Wächter (`npm run policy-guard`) meldet solche Änderungen sonst als Verstoß.
 
-**Geschützte Dateien.** Der Richtlinien-Wächter meldet jede Änderung an den Pfaden aus „Sensible Pfade“ als `GUARDED_FILE_CHANGED`. Das Label `policy-exception` hebt auch diese Meldung auf (wer es setzt: siehe „Wer Häkchen, Label und Entscheidungen setzt“).
+**Geschützte Dateien.** Der Richtlinien-Wächter meldet jede Änderung an den Pfaden aus „Sensible Pfade“ als `GUARDED_FILE_CHANGED`. Das Label `policy-exception` hebt auch diese Meldung auf; außerhalb der Positivliste OD-38 nur zusammen mit dem Häkchen des Product Owners (siehe „Technische Durchsetzung“).
 
 **Inline-Ausnahmen.** Ein Inline-Marker zum Abschalten des Geheimnisscans in einer hinzugefügten Zeile (der Suppression-Marker von gitleaks) meldet der Wächter als `INLINE_SUPPRESSION`. Dieser Verstoß lässt sich durch kein Label aufheben. Der Wächter prüft dafür jeden Commit der Reihe `mb..HEAD` (nicht nur den Endstand): ein Marker, den ein Zwischen-Commit hinzufügt und ein späterer Commit wieder entfernt, bleibt ein Verstoß. Der Marker wird zusätzlich im vollständigen Inhalt jeder geänderten Datei gesucht, auch in Binärdateien und bei `-diff`-Attribut (dort zeigt git keine Zeilen). Ein Marker, der schon im gemeinsamen Vorfahren stand, zählt nicht; eine Zunahme der Anzahl zählt. Ein Zusammenführungs-Commit (etwa der Merge-Commit, den GitHub für einen Pull Request bildet) wird nur gegen seinen ersten Elternteil geprüft (`--diff-merges=first-parent`, git ab 2.31). Der Stand der Basis gilt dort nicht als hinzugefügt.
 
@@ -185,7 +187,7 @@ Jede öffentliche Aussage mit Quelle oder Einordnung steht im Register `content/
   - die Verweise (`data-claim`) aller HTML-Seiten gegen das Register;
   - alle Dateien im Ausgabeordner außer Binärdateien, nach Dateityp dekodiert: JSON, `.webmanifest` und `.map` als Zeichenketten; `.js` und `.mjs` mit `\uXXXX`, `\u{…}` und `\xXX`; `.css` mit CSS-Escapes; `.svg`, `.xml`, `.htm` und `.html` ohne Tags, mit Entitäten (auch ohne Semikolon);
   - alle Pfad- und Dateinamen im Ausgabeordner.
-- **Nicht lesbare Container** (`.pdf`, `.zip`, `.gz`, `.br`) erzeugen `UNCHECKED_FILE`. Solche Dateien sind nicht erlaubt, bis eine Prüfung für sie existiert.
+- **Nicht lesbare Container** (`.pdf`, `.zip`, `.gz`, `.br`) und **jeder unbekannte Dateityp** erzeugen `UNCHECKED_FILE` (Standard: ablehnen). Gelesen werden nur Textformate (`TEXT_ENDUNGEN`: `.html`, `.htm`, `.svg`, `.xml`, `.css`, `.js`, `.mjs`, `.json`, `.txt`, `.webmanifest`, `.md`, `.map`) und `_headers`, `_redirects`; Binärformate (`BINAER_ENDUNGEN`) werden nur am Namen geprüft. Ein neuer Typ braucht eine Änderung an `scripts/claims-lint.mjs`.
 - **Binärdateien ohne Prüfung** (Schriften, Bilder, Medien): woff, woff2, ttf, otf, png, jpg, jpeg, gif, webp, avif, ico, mp4, webm, mp3. Nur ihr Name wird geprüft.
 - **Browser** (`tests/e2e/claims.spec.mjs`, Teil von `npm run test:e2e`). Jede HTML-Seite des Builds wird in Chromium geladen. Gesammelt werden:
   - die ::before- und ::after-Inhalte (einschließlich `attr()`) aller Elemente, befreite eingeschlossen, vor jeder Entfernung; sie fließen als eigene Liste ein;
@@ -235,7 +237,7 @@ Außerdem gilt: Zufallstreffer sind möglich. Die kompakte Suche verbindet Wört
 - `CLAIM_UNAPPROVED`: `draft` oder `in_review` im Register; `approved` oder `published` ohne `approver` „Product Owner“; Verweis auf eine zurückgezogene oder nicht freigegebene Aussage.
 - `CLAIM_UNKNOWN`: Verweis auf eine ID, die nicht im Register steht.
 - `FORBIDDEN_TERM`: verbotener Begriff im Register (`qualitative`), in einer Datei oder einem Pfad des Ausgabeordners, oder im Text, Attribut, Pseudo-Element, JSON-LD oder Meta-Inhalt einer Seite.
-- `UNCHECKED_FILE`: Datei mit nicht lesbarem Inhalt (`.pdf`, `.zip`, `.gz`, `.br`).
+- `UNCHECKED_FILE`: Datei mit nicht lesbarem Inhalt (`.pdf`, `.zip`, `.gz`, `.br`) oder unbekanntem Dateityp.
 
 ### Nicht in diesem Paket
 
