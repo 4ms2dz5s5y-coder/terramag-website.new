@@ -46,7 +46,7 @@ export const LABEL = 'policy-exception';
 export const AGENT_ALLOWLIST_GLOBS = ['content/claims.json'];
 /** Häkchen des Product Owners in der PR-Beschreibung (außerhalb von Codeblöcken und Kommentaren). */
 export const OWNER_BOX_RE =
-  /^ {0,3}[-*] \[[xX]\] Dateiliste des PR selbst geprüft; alle sensiblen Pfade Zeile für Zeile gelesen/;
+  /^ {0,3}[-*+] \[[xX]\] Dateiliste des PR selbst geprüft; alle sensiblen Pfade Zeile für Zeile gelesen/;
 /** Vermerk, mit dem der Agent selbst gesetzte Häkchen oder Labels kennzeichnet (OD-38). */
 export const AGENT_MARKER_RE = /gesetzt vom Agenten nach OD-38/i;
 export const OWNER_REVIEW_CODE = 'OWNER_REVIEW_UNCONFIRMED';
@@ -623,13 +623,16 @@ function changedSince(mb, cwd) {
 /** Unsichtbare Zeichen (Nullbreite, Formatzeichen), die ein Vermerk oder Häkchen verstecken könnten. */
 const UNSICHTBAR_RE = /[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
 
+/** Codepunkt aus einer numerischen Entität; ungültige oder zu große Werte werden U+FFFD statt Absturz. */
+function zeichenAusCodepunkt(n) {
+  return Number.isSafeInteger(n) && n <= 0x10ffff ? String.fromCodePoint(n) : '\uFFFD';
+}
+
 /** Text für die Vermerk-Suche: ohne unsichtbare Zeichen, jeder Leerraum (auch NBSP) als ein Leerzeichen. */
 export function normalizeMarkerText(text) {
   return text
-    .replace(/&#x([0-9a-f]+);?/gi, (_, h) =>
-      String.fromCodePoint(Number.parseInt(h, 16) % 0x110000),
-    )
-    .replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(Number(d) % 0x110000))
+    .replace(/&#x([0-9a-f]+);?/gi, (_, h) => zeichenAusCodepunkt(Number.parseInt(h, 16)))
+    .replace(/&#(\d+);?/g, (_, d) => zeichenAusCodepunkt(Number(d)))
     .replace(/&nbsp;/gi, ' ')
     .replace(UNSICHTBAR_RE, '')
     .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-')

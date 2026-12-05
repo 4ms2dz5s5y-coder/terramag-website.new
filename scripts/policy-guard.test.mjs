@@ -1464,6 +1464,19 @@ test('waiverViolations: Agenten-Vermerk wird auch versteckt erkannt (Selbstausku
   assert.equal(normalizeMarkerText('a\u200B b\t\nc'), 'a b c');
 });
 
+test('normalizeMarkerText: übergroße numerische Entitäten werden U+FFFD statt Absturz (L1-7)', () => {
+  assert.equal(normalizeMarkerText('a&#' + '9'.repeat(400) + ';b'), 'a\uFFFDb');
+  assert.equal(normalizeMarkerText('a&#x' + 'f'.repeat(300) + ';b'), 'a\uFFFDb');
+  assert.equal(normalizeMarkerText('&#x110000;&#1114111;'), '\uFFFD\u{10FFFF}');
+});
+
+test('waiverViolations: Häkchen mit Plus als Listenzeichen gilt (L1-8)', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const body = OWNER_BODY.replace(/^- \[x\] Dateiliste/m, '+ [x] Dateiliste');
+  assert.notEqual(body, OWNER_BODY);
+  assert.deepEqual(waiverViolations(guarded, ['tests/e2e/a.spec.mjs'], body), []);
+});
+
 test('waiverViolations: Häkchen in zuklappbarem Bereich oder Codezaun in Liste zählt nicht', () => {
   const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
   const files = ['tests/e2e/a.spec.mjs'];
