@@ -1376,18 +1376,13 @@ test('main: .gitleaksignore im PR meldet GITLEAKSIGNORE_FORBIDDEN, auch mit Labe
 
 test('waiverViolations: nur Positivliste OD-38 braucht kein Häkchen', () => {
   const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
-  assert.deepEqual(AGENT_ALLOWLIST_GLOBS, [
-    'content/claims.json',
-    '.github/pull_request_template.md',
-  ]);
+  assert.deepEqual(AGENT_ALLOWLIST_GLOBS, ['content/claims.json']);
   assert.deepEqual(waiverViolations(guarded, ['content/claims.json'], ''), []);
-  assert.deepEqual(
-    waiverViolations(
-      guarded,
-      ['content/claims.json', '.github/pull_request_template.md'],
-      undefined,
-    ),
-    [],
+  assert.deepEqual(waiverViolations(guarded, ['content/claims.json'], undefined), []);
+  // Die PR-Vorlage steht nicht auf der Liste: Sie könnte das Häkchen vorbelegen.
+  assert.equal(
+    waiverViolations(guarded, ['.github/pull_request_template.md'], '')[0]?.code,
+    OWNER_REVIEW_CODE,
   );
   // Mit Agenten-Vermerk bleibt die Positivliste erlaubt.
   assert.deepEqual(
@@ -1508,4 +1503,61 @@ test('main: gelöschte geschützte Datei mit Label braucht das Häkchen', (t) =>
     out.error.some((l) => l.startsWith(`${OWNER_REVIEW_CODE}:`) && l.includes('.prettierrc')),
   );
   assert.equal(main(['--base', 'main'], OWNER_ENV, logger().log, dir), 0);
+});
+
+test('waiverViolations: symbolischer Link oder Gitlink auf der Positivliste braucht das Häkchen', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const files = ['content/claims.json'];
+  for (const mode of ['120000', '160000']) {
+    const [v] = waiverViolations(guarded, files, '', [{ path: 'content/claims.json', mode }]);
+    assert.equal(v?.code, OWNER_REVIEW_CODE, mode);
+    assert.deepEqual(v.files, ['content/claims.json']);
+  }
+  for (const mode of ['100644', '100755']) {
+    assert.deepEqual(
+      waiverViolations(guarded, files, '', [{ path: 'content/claims.json', mode }]),
+      [],
+    );
+  }
+});
+
+test('waiverViolations: Beschreibung aus der unveränderten Vorlage mit Häkchen besteht', () => {
+  const template = readFileSync(
+    join(fileURLToPath(new URL('..', import.meta.url)), '.github/pull_request_template.md'),
+    'utf8',
+  );
+  const body = template.replace(
+    '- [ ] Dateiliste des PR selbst geprüft',
+    '- [x] Dateiliste des PR selbst geprüft',
+  );
+  assert.notEqual(body, template);
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  assert.deepEqual(waiverViolations(guarded, ['tests/e2e/a.spec.mjs'], body), []);
+  assert.equal(
+    waiverViolations(guarded, ['tests/e2e/a.spec.mjs'], template)[0]?.code,
+    OWNER_REVIEW_CODE,
+  );
+});
+
+test('waiverViolations: eingerückter Codezaun unter Listeneintrag; Vermerk mit Entitäten oder Bindestrich-Varianten', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const files = ['tests/e2e/a.spec.mjs'];
+  for (const body of [
+    '- foo\n    ```\n  ' + OWNER_BODY + '    ```\n',
+    '- foo\n\t~~~\n' + OWNER_BODY + '\t~~~\n',
+  ]) {
+    assert.equal(waiverViolations(guarded, files, body)[0]?.code, OWNER_REVIEW_CODE, body);
+  }
+  for (const marker of [
+    '&#103;esetzt vom Agenten nach OD-38',
+    '&#x67;esetzt vom Agenten&nbsp;nach OD-38',
+    'gesetzt vom Agenten nach OD\u201138',
+    'gesetzt vom Agenten nach OD\u221238',
+  ]) {
+    assert.equal(
+      waiverViolations(guarded, files, OWNER_BODY + marker)[0]?.code,
+      AGENT_SCOPE_CODE,
+      marker,
+    );
+  }
 });

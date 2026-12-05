@@ -43,7 +43,7 @@ export const LABEL = 'policy-exception';
  * Positivliste nach OD-38: Nur wenn jede geänderte geschützte Datei hierauf passt, darf der Agent das Label selbst
  * setzen. Für alles andere hebt das Label Meldungen nur mit dem Häkchen des Product Owners auf (OWNER_BOX_RE).
  */
-export const AGENT_ALLOWLIST_GLOBS = ['content/claims.json', '.github/pull_request_template.md'];
+export const AGENT_ALLOWLIST_GLOBS = ['content/claims.json'];
 /** Häkchen des Product Owners in der PR-Beschreibung (außerhalb von Codeblöcken und Kommentaren). */
 export const OWNER_BOX_RE =
   /^ {0,3}[-*] \[[xX]\] Dateiliste des PR selbst geprüft; alle sensiblen Pfade Zeile für Zeile gelesen/;
@@ -625,26 +625,41 @@ const UNSICHTBAR_RE = /[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEF
 
 /** Text für die Vermerk-Suche: ohne unsichtbare Zeichen, jeder Leerraum (auch NBSP) als ein Leerzeichen. */
 export function normalizeMarkerText(text) {
-  return text.replace(UNSICHTBAR_RE, '').replace(/\s+/g, ' ');
+  return text
+    .replace(/&#x([0-9a-f]+);?/gi, (_, h) =>
+      String.fromCodePoint(Number.parseInt(h, 16) % 0x110000),
+    )
+    .replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(Number(d) % 0x110000))
+    .replace(/&nbsp;/gi, ' ')
+    .replace(UNSICHTBAR_RE, '')
+    .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-')
+    .replace(/\s+/g, ' ');
 }
 
 /**
  * Fail closed für Häkchen, die GitHub nicht sichtbar oder als Code darstellt: zuklappbare Bereiche (<details>)
- * und Codezäune hinter einem Listenzeichen, die splitBody nicht als Zaun erkennt.
+ * und Codezäune hinter einem Listenzeichen oder eingerückt unter einem Listeneintrag, die splitBody nicht erkennt.
  */
-const VERDECKT_RE = /<details\b|^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:`{3,}|~{3,})/im;
+const VERDECKT_RE =
+  /<details\b|^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:`{3,}|~{3,})|^(?: {4,}|\t)[ \t]*(?:`{3,}|~{3,})/im;
 
 /**
  * Prüft, ob das Label die Meldungen aufheben darf (OD-38). waived: aufhebbare Meldungen; changedGuarded: geänderte
- * geschützte Dateien (auch gelöschte und umbenannte); body: PR-Beschreibung. Liegt etwas außerhalb der Positivliste
+ * geschützte Dateien (auch gelöschte und umbenannte); body: PR-Beschreibung; tree: HEAD-Baum (Pfad, Modus). Liegt etwas außerhalb der Positivliste
  * (eine geschützte Datei oder eine andere aufhebbare Meldung als GUARDED_FILE_CHANGED), braucht das Label das
  * Häkchen des Product Owners und darf keinen Agenten-Vermerk tragen. Der Vermerk ist eine Selbstauskunft des
  * Agenten: Er wird überall in der Beschreibung gesucht (auch in Kommentaren und Codeblöcken, ohne unsichtbare
  * Zeichen), kann aber weggelassen werden; das ist ein Restrisiko nach OD-28 (ein Konto). Eine nicht lesbare
  * Beschreibung, ein zuklappbarer Bereich oder ein Codezaun in einer Liste zählt als ohne Häkchen (fail closed).
  */
-export function waiverViolations(waived, changedGuarded, body) {
-  const outside = changedGuarded.filter((f) => !matchesAny(f, AGENT_ALLOWLIST_GLOBS));
+export function waiverViolations(waived, changedGuarded, body, tree = []) {
+  // Eine Datei der Positivliste zählt nur als reguläre Datei (oder gelöscht); ein symbolischer Link oder Gitlink
+  // dort könnte auf Inhalte zeigen, die der Diff nicht zeigt.
+  const modes = new Map(tree.map((e) => [e.path, e.mode]));
+  const regular = (f) => !modes.has(f) || ['100644', '100755'].includes(modes.get(f));
+  const outside = changedGuarded.filter(
+    (f) => !matchesAny(f, AGENT_ALLOWLIST_GLOBS) || !regular(f),
+  );
   const otherCodes = waived.filter((v) => v.code !== 'GUARDED_FILE_CHANGED').map((v) => v.code);
   if (outside.length === 0 && otherCodes.length === 0) return [];
   const text = typeof body === 'string' ? body : '';
@@ -684,6 +699,7 @@ export function waiverViolations(waived, changedGuarded, body) {
 export function main(argv, env = process.env, log = console, cwd = process.cwd()) {
   let violations;
   let changedGuarded;
+  let headTreeForWaiver;
   try {
     const base = argValue(argv, 'base');
     if (!base) throw new Error('USAGE: npm run policy-guard -- --base <ref>');
@@ -695,6 +711,7 @@ export function main(argv, env = process.env, log = console, cwd = process.cwd()
     const prevLicense = readAtRef(mb, LICENSE_FILE, cwd);
     const prevGitleaks = readAtRef(mb, GITLEAKS_FILE, cwd);
     const tree = headTree(cwd);
+    headTreeForWaiver = tree;
     const gitlinks = new Set(tree.filter((e) => e.mode === GITLINK_MODE).map((e) => e.path));
     // Jede geänderte Datei (außer Gitlinks) erhält ihren HEAD-Inhalt für Signatur-, Marker- und LFS-Prüfung.
     const files = changedSince(mb, cwd)
@@ -732,7 +749,7 @@ export function main(argv, env = process.env, log = console, cwd = process.cwd()
   const blocking = violations.filter((v) => !labeled || NON_WAIVABLE.has(v.code));
   if (labeled) {
     const waived = violations.filter((v) => !NON_WAIVABLE.has(v.code));
-    blocking.push(...waiverViolations(waived, changedGuarded, env.PR_BODY));
+    blocking.push(...waiverViolations(waived, changedGuarded, env.PR_BODY, headTreeForWaiver));
   }
   if (blocking.length === 0) {
     log.log(
