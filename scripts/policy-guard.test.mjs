@@ -1489,7 +1489,7 @@ test('waiverViolations: Häkchen in zuklappbarem Bereich oder Codezaun in Liste 
     assert.equal(waiverViolations(guarded, files, body)[0]?.code, OWNER_REVIEW_CODE, body);
   }
   // CRLF und Stern als Listenzeichen sind gültig.
-  assert.deepEqual(waiverViolations(guarded, files, OWNER_BODY.replace('\n', '\r\n')), []);
+  assert.deepEqual(waiverViolations(guarded, files, OWNER_BODY.replaceAll('\n', '\r\n')), []);
   assert.deepEqual(waiverViolations(guarded, files, OWNER_BODY.replace('- [x]', '* [X]')), []);
 });
 
