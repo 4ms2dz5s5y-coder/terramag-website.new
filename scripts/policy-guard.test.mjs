@@ -53,6 +53,11 @@ import {
   NPMRC_CODE,
   GITLEAKSIGNORE_CODE,
   gitleaksIgnoreViolations,
+  waiverViolations,
+  AGENT_ALLOWLIST_GLOBS,
+  OWNER_REVIEW_CODE,
+  AGENT_SCOPE_CODE,
+  normalizeMarkerText,
 } from './policy-guard.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./policy-guard.mjs', import.meta.url));
@@ -127,6 +132,11 @@ function prRepo(files, { mainChange } = {}) {
 }
 
 const rm = (t, dir) => t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+/** PR-Beschreibung mit dem Häkchen des Product Owners (OD-38). */
+const OWNER_BODY =
+  '- [x] Dateiliste des PR selbst geprüft; alle sensiblen Pfade Zeile für Zeile gelesen (oder: laut Dateiliste keine geändert)\n';
+const OWNER_ENV = { PR_LABELS: '["policy-exception"]', PR_BODY: OWNER_BODY };
 
 test('licenseWeakenings: ohne Basis nichts zu vergleichen', () => {
   assert.deepEqual(licenseWeakenings(null, { allow: ['GPL-3.0'], exceptions: [EX] }), []);
@@ -621,10 +631,7 @@ test('main: erste Einführung ohne Basisdateien ist keine Abschwächung, nur ges
   const { log, out } = logger();
   assert.equal(main(['--base', 'main'], {}, log, dir), 1);
   assert.ok(out.error.length > 0 && out.error.every((l) => l.startsWith('GUARDED_FILE_CHANGED:')));
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, logger().log, dir),
-    0,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, logger().log, dir), 0);
 });
 
 test('main: neue Erlaubnis und geänderter Geheimnisscan → Exit 1 mit Codes', (t) => {
@@ -656,7 +663,7 @@ test('main: Label policy-exception waives Abschwächungen', (t) => {
   const { dir } = changeRepo((d) => writeFileSync(join(d, GITLEAKS_FILE), ''));
   rm(t, dir);
   const { log, out } = logger();
-  const env = { PR_LABELS: '["x","policy-exception"]' };
+  const env = { PR_LABELS: '["x","policy-exception"]', PR_BODY: OWNER_BODY };
   assert.equal(main(['--base', 'main'], env, log, dir), 0);
   assert.equal(out.error.length, 0);
   assert.match(out.log[0], /ausgenommen/);
@@ -683,7 +690,7 @@ test('main: geschützte Datei im PR → GUARDED_FILE_CHANGED, Label hebt es auf'
     assert.ok(line.includes(f), f);
   }
   const waived = logger();
-  assert.equal(main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, waived.log, dir), 0);
+  assert.equal(main(['--base', 'main'], OWNER_ENV, waived.log, dir), 0);
   assert.equal(waived.out.error.length, 0);
 });
 
@@ -755,10 +762,7 @@ test('main: Inline-Marker in einer hinzugefügten Zeile → INLINE_SUPPRESSION, 
   assert.equal(main(['--base', 'main'], {}, log, dir), 1);
   assert.ok(out.error.some((l) => l.startsWith(`${INLINE_CODE}:`) && l.includes('docs.txt')));
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${INLINE_CODE}:`)));
 });
 
@@ -775,7 +779,7 @@ test('main: Label hebt nur die übrigen Verstöße auf, nicht den Inline-Marker'
   });
   rm(t, dir);
   const { log, out } = logger();
-  assert.equal(main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, log, dir), 1);
+  assert.equal(main(['--base', 'main'], OWNER_ENV, log, dir), 1);
   assert.ok(out.error.some((l) => l.startsWith(`${INLINE_CODE}:`)));
   assert.ok(!out.error.some((l) => l.startsWith('GUARDED_FILE_CHANGED:')));
   assert.ok(!out.error.some((l) => l.startsWith('GITLEAKS_CONFIG_CHANGED:')));
@@ -802,10 +806,7 @@ test('main: Marker in einer Datei mit NUL-Byte → INLINE_SUPPRESSION, auch mit 
   assert.ok(out.error.some((l) => l.startsWith(`${INLINE_CODE}:`) && l.includes('daten.txt')));
   assert.ok(out.error.some((l) => l.startsWith(`${BINARY_CODE}:`)));
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${INLINE_CODE}:`)));
   assert.ok(!labeled.out.error.some((l) => l.startsWith(`${BINARY_CODE}:`)));
 });
@@ -822,10 +823,7 @@ test('main: Marker in einer Datei mit "-diff"-Attribut → INLINE_SUPPRESSION, m
     plain.out.error.some((l) => l.startsWith(`${INLINE_CODE}:`) && l.includes('versteckt.txt')),
   );
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${INLINE_CODE}:`)));
 });
 
@@ -871,10 +869,7 @@ test('main: Binärdatei .txt ohne Marker → BINARY_FILE_ADDED, mit Label unauff
     plain.out.error[0].startsWith(`${BINARY_CODE}:`) && plain.out.error[0].includes('daten.txt'),
   );
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    0,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 0);
   assert.equal(labeled.out.error.length, 0);
 });
 
@@ -909,10 +904,7 @@ test('CLI: Exit-Codes über den Prozess', (t) => {
   const changed = changeRepo((d) => writeFileSync(join(d, GITLEAKS_FILE), 'geändert\n'));
   rm(t, changed.dir);
   assert.equal(run(changed.dir, ['--base', 'main']).status, 1);
-  assert.equal(
-    run(changed.dir, ['--base', 'main'], { PR_LABELS: '["policy-exception"]' }).status,
-    0,
-  );
+  assert.equal(run(changed.dir, ['--base', 'main'], OWNER_ENV).status, 0);
 });
 
 test('main: Dateiname mit Tabulator, Zeilenumbruch und Anführungszeichen ist geschützt', (t) => {
@@ -947,10 +939,7 @@ test('main: .npmrc mit Schlüssel außerhalb der Erlaubnisliste → NPMRC_KEY_FO
     plain.out.error.some((l) => l.startsWith(`${NPMRC_CODE}:`) && l.includes('node-options')),
   );
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${NPMRC_CODE}:`)));
   assert.ok(!labeled.out.error.some((l) => l.startsWith('GUARDED_FILE_CHANGED:')));
 });
@@ -967,7 +956,7 @@ test('main: .npmrc mit erlaubten Schlüsseln erzeugt keinen NPMRC-Verstoß', (t)
   const { dir } = prRepo({ '.npmrc': 'registry=https://registry.npmjs.org/\nfund=false\n' });
   rm(t, dir);
   const { log, out } = logger();
-  assert.equal(main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, log, dir), 0);
+  assert.equal(main(['--base', 'main'], OWNER_ENV, log, dir), 0);
   assert.equal(out.error.length, 0);
 });
 
@@ -977,19 +966,14 @@ test('main: Auto-Merge bei geschützter Datei → AUTO_MERGE_ON_GUARDED, auch mi
     writeFileSync(join(d, 'scripts', 'x.mjs'), 'export {};\n');
   });
   rm(t, dir);
-  const env = { PR_AUTO_MERGE: 'true', PR_LABELS: '["policy-exception"]' };
+  const env = { PR_AUTO_MERGE: 'true', ...OWNER_ENV };
   const { log, out } = logger();
   assert.equal(main(['--base', 'main'], env, log, dir), 1);
   assert.ok(out.error.some((l) => l.startsWith(`${AUTO_MERGE_CODE}:`)));
   assert.ok(!out.error.some((l) => l.startsWith('GUARDED_FILE_CHANGED:')));
   // Ohne Auto-Merge nur der übliche Verstoß, der durch das Label entfällt
   assert.equal(
-    main(
-      ['--base', 'main'],
-      { PR_AUTO_MERGE: 'false', PR_LABELS: '["policy-exception"]' },
-      logger().log,
-      dir,
-    ),
+    main(['--base', 'main'], { PR_AUTO_MERGE: 'false', ...OWNER_ENV }, logger().log, dir),
     0,
   );
 });
@@ -1105,10 +1089,7 @@ test('main: npm-shrinkwrap.json im PR → SHRINKWRAP_FORBIDDEN, auch mit Label',
   assert.equal(main(['--base', 'main'], {}, plain.log, dir), 1);
   assert.ok(plain.out.error.some((l) => l.startsWith(`${SHRINKWRAP_CODE}:`)));
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${SHRINKWRAP_CODE}:`)));
 });
 
@@ -1122,10 +1103,7 @@ test('main: package-lock.json mit fremder Quelle → LOCKFILE_SOURCE_FORBIDDEN, 
   assert.equal(main(['--base', 'main'], {}, log, dir), 1);
   assert.ok(out.error.some((l) => l.startsWith(`${LOCKFILE_SOURCE_CODE}:`)));
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${LOCKFILE_SOURCE_CODE}:`)));
 });
 
@@ -1136,10 +1114,7 @@ test('main: package-lock.json mit nur registry-Quellen ist unauffällig', (t) =>
   const { dir } = changeRepo((d) => writeFileSync(join(d, 'package-lock.json'), good));
   rm(t, dir);
   assert.equal(main(['--base', 'main'], {}, logger().log, dir), 1); // nur GUARDED_FILE_CHANGED
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, logger().log, dir),
-    0,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, logger().log, dir), 0);
 });
 
 test('main: Gitlink im PR → GITLINK_FORBIDDEN, auch mit Label', (t) => {
@@ -1159,10 +1134,7 @@ test('main: Gitlink im PR → GITLINK_FORBIDDEN, auch mit Label', (t) => {
   assert.equal(main(['--base', 'main'], {}, log, dir), 1);
   assert.ok(out.error.some((l) => l.startsWith(`${GITLINK_CODE}:`) && l.includes('"sub"')));
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${GITLINK_CODE}:`)));
 });
 
@@ -1172,10 +1144,7 @@ test('main: Git-LFS-Zeiger im PR → LFS_POINTER_ADDED, mit Label aufhebbar', (t
   const { log, out } = logger();
   assert.equal(main(['--base', 'main'], {}, log, dir), 1);
   assert.ok(out.error.some((l) => l.startsWith(`${LFS_CODE}:`) && l.includes('gross.bin')));
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, logger().log, dir),
-    0,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, logger().log, dir), 0);
 });
 
 test('main: Marker in Zwischen-Commit, später gelöscht → INLINE_SUPPRESSION, auch mit Label', (t) => {
@@ -1191,10 +1160,7 @@ test('main: Marker in Zwischen-Commit, später gelöscht → INLINE_SUPPRESSION,
   assert.equal(main(['--base', 'main'], {}, log, dir), 1);
   assert.ok(out.error.some((l) => l.startsWith(`${INLINE_CODE}:`) && l.includes('hinweis.txt')));
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${INLINE_CODE}:`)));
 });
 
@@ -1323,10 +1289,7 @@ test('main: .npmrc als symbolischer Link → NPMRC_KEY_FORBIDDEN, auch mit Label
   assert.equal(main(['--base', 'main'], {}, plain.log, dir), 1);
   assert.ok(plain.out.error.some((l) => l.startsWith(`${NPMRC_CODE}:`) && l.includes('"120000"')));
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${NPMRC_CODE}:`)));
 });
 
@@ -1337,7 +1300,7 @@ test('main: .npmrc mit Ausführungsrecht (100755) ist unauffällig; mit Label au
   });
   rm(t, dir);
   const { log, out } = logger();
-  assert.equal(main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, log, dir), 0);
+  assert.equal(main(['--base', 'main'], OWNER_ENV, log, dir), 0);
   assert.equal(out.error.length, 0);
 });
 
@@ -1354,10 +1317,7 @@ test('main: .npmrc als Gitlink → NPMRC_KEY_FORBIDDEN und GITLINK_FORBIDDEN, au
   git('update-index', '--add', '--cacheinfo', `160000,${subSha},.npmrc`);
   git('commit', '-qm', 'PR');
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${NPMRC_CODE}:`)));
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${GITLINK_CODE}:`)));
 });
@@ -1366,10 +1326,7 @@ test('main: registry mit fremdem Host → NPMRC_KEY_FORBIDDEN, auch mit Label', 
   const { dir } = prRepo({ '.npmrc': 'registry=https://example.invalid/\n' });
   rm(t, dir);
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(
     labeled.out.error.some((l) => l.startsWith(`${NPMRC_CODE}:`) && l.includes('registry')),
   );
@@ -1413,9 +1370,207 @@ test('main: .gitleaksignore im PR meldet GITLEAKSIGNORE_FORBIDDEN, auch mit Labe
   const { dir } = prRepo({ 'sub/.gitleaksignore': 'abc:datei:regel:1\n' });
   rm(t, dir);
   const labeled = logger();
-  assert.equal(
-    main(['--base', 'main'], { PR_LABELS: '["policy-exception"]' }, labeled.log, dir),
-    1,
-  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, labeled.log, dir), 1);
   assert.ok(labeled.out.error.some((l) => l.startsWith(`${GITLEAKSIGNORE_CODE}:`)));
+});
+
+test('waiverViolations: nur Positivliste OD-38 braucht kein Häkchen', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  assert.deepEqual(AGENT_ALLOWLIST_GLOBS, ['content/claims.json']);
+  assert.deepEqual(waiverViolations(guarded, ['content/claims.json'], ''), []);
+  assert.deepEqual(waiverViolations(guarded, ['content/claims.json'], undefined), []);
+  // Die PR-Vorlage steht nicht auf der Liste: Sie könnte das Häkchen vorbelegen.
+  assert.equal(
+    waiverViolations(guarded, ['.github/pull_request_template.md'], '')[0]?.code,
+    OWNER_REVIEW_CODE,
+  );
+  // Mit Agenten-Vermerk bleibt die Positivliste erlaubt.
+  assert.deepEqual(
+    waiverViolations(guarded, ['content/claims.json'], 'Label gesetzt vom Agenten nach OD-38\n'),
+    [],
+  );
+});
+
+test('waiverViolations: außerhalb der Positivliste nur mit Häkchen und ohne Agenten-Vermerk', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const files = ['content/claims.json', 'tests/e2e/a.spec.mjs'];
+  const [ohne] = waiverViolations(guarded, files, '');
+  assert.equal(ohne.code, OWNER_REVIEW_CODE);
+  assert.deepEqual(ohne.files, ['tests/e2e/a.spec.mjs']);
+  assert.deepEqual(waiverViolations(guarded, files, OWNER_BODY), []);
+  // Häkchen leer, im Codeblock, eingerückt oder im Kommentar zählt nicht.
+  for (const body of [
+    '- [ ] Dateiliste des PR selbst geprüft; alle sensiblen Pfade Zeile für Zeile gelesen\n',
+    '```\n' + OWNER_BODY + '```\n',
+    '    ' + OWNER_BODY,
+    '<!-- ' + OWNER_BODY.trim() + ' -->\n',
+  ]) {
+    assert.equal(waiverViolations(guarded, files, body)[0]?.code, OWNER_REVIEW_CODE, body);
+  }
+  // Nicht geschlossener Codeblock: fail closed.
+  assert.equal(waiverViolations(guarded, files, OWNER_BODY + '```\n')[0]?.code, OWNER_REVIEW_CODE);
+  // Agenten-Vermerk außerhalb der Positivliste blockiert auch mit Häkchen.
+  const [agent] = waiverViolations(guarded, files, OWNER_BODY + 'gesetzt vom Agenten nach OD-38\n');
+  assert.equal(agent.code, AGENT_SCOPE_CODE);
+  assert.deepEqual(agent.files, ['tests/e2e/a.spec.mjs']);
+});
+
+test('waiverViolations: andere aufhebbare Meldungen brauchen das Häkchen, auch ohne geschützte Datei', () => {
+  const binary = [{ code: 'BINARY_FILE_ADDED', files: ['public/a.pdf'] }];
+  const [v] = waiverViolations(binary, [], '');
+  assert.equal(v.code, OWNER_REVIEW_CODE);
+  assert.deepEqual(v.codes, ['BINARY_FILE_ADDED']);
+  assert.deepEqual(waiverViolations(binary, [], OWNER_BODY), []);
+});
+
+test('main: Label ohne Häkchen hebt nur die Positivliste OD-38 auf', (t) => {
+  const claims = prRepo({ 'content/claims.json': '{"claims":[]}\n' });
+  rm(t, claims.dir);
+  const label = { PR_LABELS: '["policy-exception"]' };
+  assert.equal(main(['--base', 'main'], label, logger().log, claims.dir), 0);
+
+  const tests = prRepo({
+    'content/claims.json': '{"claims":[]}\n',
+    'tests/e2e/x.spec.mjs': 'export {};\n',
+  });
+  rm(t, tests.dir);
+  const { log, out } = logger();
+  assert.equal(main(['--base', 'main'], label, log, tests.dir), 1);
+  const line = out.error.find((l) => l.startsWith(`${OWNER_REVIEW_CODE}:`));
+  assert.ok(line);
+  assert.ok(line.includes('tests/e2e/x.spec.mjs'));
+  assert.ok(!line.includes('content/claims.json'));
+  assert.equal(main(['--base', 'main'], OWNER_ENV, logger().log, tests.dir), 0);
+  const agent = logger();
+  const body = OWNER_BODY + 'Häkchen gesetzt vom Agenten nach OD-38\n';
+  assert.equal(main(['--base', 'main'], { ...label, PR_BODY: body }, agent.log, tests.dir), 1);
+  assert.ok(agent.out.error.some((l) => l.startsWith(`${AGENT_SCOPE_CODE}:`)));
+});
+
+test('waiverViolations: Agenten-Vermerk wird auch versteckt erkannt (Selbstauskunft, OD-28)', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const files = ['tests/e2e/a.spec.mjs'];
+  for (const marker of [
+    'gesetzt vom Agenten nach OD-38',
+    'gesetzt  vom\u00A0Agenten nach OD-38',
+    'gesetzt vom Age\u200Bnten nach OD-38',
+    '<!-- gesetzt vom Agenten nach OD-38 -->',
+    '```\ngesetzt vom Agenten nach OD-38\n```',
+    'GESETZT VOM AGENTEN NACH OD-38',
+  ]) {
+    const [v] = waiverViolations(guarded, files, OWNER_BODY + marker + '\n');
+    assert.equal(v?.code, AGENT_SCOPE_CODE, marker);
+  }
+  assert.equal(normalizeMarkerText('a\u200B b\t\nc'), 'a b c');
+});
+
+test('normalizeMarkerText: übergroße numerische Entitäten werden U+FFFD statt Absturz (L1-7)', () => {
+  assert.equal(normalizeMarkerText('a&#' + '9'.repeat(400) + ';b'), 'a\uFFFDb');
+  assert.equal(normalizeMarkerText('a&#x' + 'f'.repeat(300) + ';b'), 'a\uFFFDb');
+  assert.equal(normalizeMarkerText('&#x110000;&#1114111;'), '\uFFFD\u{10FFFF}');
+});
+
+test('waiverViolations: Häkchen mit Plus als Listenzeichen gilt (L1-8)', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const body = OWNER_BODY.replace(/^- \[x\] Dateiliste/m, '+ [x] Dateiliste');
+  assert.notEqual(body, OWNER_BODY);
+  assert.deepEqual(waiverViolations(guarded, ['tests/e2e/a.spec.mjs'], body), []);
+});
+
+test('waiverViolations: Häkchen in zuklappbarem Bereich oder Codezaun in Liste zählt nicht', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const files = ['tests/e2e/a.spec.mjs'];
+  for (const body of [
+    '<details>\n\n' + OWNER_BODY + '\n</details>\n',
+    '<DETAILS open>\n\n' + OWNER_BODY,
+    '- ```\n' + OWNER_BODY,
+    '1. ~~~\n' + OWNER_BODY,
+  ]) {
+    assert.equal(waiverViolations(guarded, files, body)[0]?.code, OWNER_REVIEW_CODE, body);
+  }
+  // CRLF und Stern als Listenzeichen sind gültig.
+  assert.deepEqual(waiverViolations(guarded, files, OWNER_BODY.replaceAll('\n', '\r\n')), []);
+  assert.deepEqual(waiverViolations(guarded, files, OWNER_BODY.replace('- [x]', '* [X]')), []);
+});
+
+test('waiverViolations: Meldung nennt den Grund auch ohne geschützte Datei', () => {
+  const [v] = waiverViolations(
+    [{ code: 'LFS_POINTER_ADDED', files: ['a.bin'] }],
+    [],
+    'gesetzt vom Agenten nach OD-38',
+  );
+  assert.equal(v.code, AGENT_SCOPE_CODE);
+  assert.deepEqual(v.files, []);
+  assert.match(v.message, /findings other than GUARDED_FILE_CHANGED/);
+});
+
+test('main: gelöschte geschützte Datei mit Label braucht das Häkchen', (t) => {
+  const { dir } = changeRepo((d) => rmSync(join(d, '.prettierrc')), {
+    extra: { '.prettierrc': '{}\n' },
+  });
+  rm(t, dir);
+  const label = { PR_LABELS: '["policy-exception"]' };
+  const { log, out } = logger();
+  assert.equal(main(['--base', 'main'], label, log, dir), 1);
+  assert.ok(
+    out.error.some((l) => l.startsWith(`${OWNER_REVIEW_CODE}:`) && l.includes('.prettierrc')),
+  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, logger().log, dir), 0);
+});
+
+test('waiverViolations: symbolischer Link oder Gitlink auf der Positivliste braucht das Häkchen', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const files = ['content/claims.json'];
+  for (const mode of ['120000', '160000']) {
+    const [v] = waiverViolations(guarded, files, '', [{ path: 'content/claims.json', mode }]);
+    assert.equal(v?.code, OWNER_REVIEW_CODE, mode);
+    assert.deepEqual(v.files, ['content/claims.json']);
+  }
+  for (const mode of ['100644', '100755']) {
+    assert.deepEqual(
+      waiverViolations(guarded, files, '', [{ path: 'content/claims.json', mode }]),
+      [],
+    );
+  }
+});
+
+test('waiverViolations: Beschreibung aus der unveränderten Vorlage mit Häkchen besteht', () => {
+  const template = readFileSync(
+    join(fileURLToPath(new URL('..', import.meta.url)), '.github/pull_request_template.md'),
+    'utf8',
+  );
+  const body = template.replace(
+    '- [ ] Dateiliste des PR selbst geprüft',
+    '- [x] Dateiliste des PR selbst geprüft',
+  );
+  assert.notEqual(body, template);
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  assert.deepEqual(waiverViolations(guarded, ['tests/e2e/a.spec.mjs'], body), []);
+  assert.equal(
+    waiverViolations(guarded, ['tests/e2e/a.spec.mjs'], template)[0]?.code,
+    OWNER_REVIEW_CODE,
+  );
+});
+
+test('waiverViolations: eingerückter Codezaun unter Listeneintrag; Vermerk mit Entitäten oder Bindestrich-Varianten', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const files = ['tests/e2e/a.spec.mjs'];
+  for (const body of [
+    '- foo\n    ```\n  ' + OWNER_BODY + '    ```\n',
+    '- foo\n\t~~~\n' + OWNER_BODY + '\t~~~\n',
+  ]) {
+    assert.equal(waiverViolations(guarded, files, body)[0]?.code, OWNER_REVIEW_CODE, body);
+  }
+  for (const marker of [
+    '&#103;esetzt vom Agenten nach OD-38',
+    '&#x67;esetzt vom Agenten&nbsp;nach OD-38',
+    'gesetzt vom Agenten nach OD\u201138',
+    'gesetzt vom Agenten nach OD\u221238',
+  ]) {
+    assert.equal(
+      waiverViolations(guarded, files, OWNER_BODY + marker)[0]?.code,
+      AGENT_SCOPE_CODE,
+      marker,
+    );
+  }
 });

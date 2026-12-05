@@ -337,6 +337,8 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           PR_AUTO_MERGE: ${{ github.event.pull_request.auto_merge != null }}
+          # Beschreibung nur als Umgebungsvariable (nie im Skripttext): Häkchen des Product Owners für das Label (OD-38).
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: node "$PRUEFSKRIPTE/policy-guard.mjs" --base "origin/$BASE_REF"
       - name: PII-Scan der Historie ab HEAD
         # Bei Pull Requests die Kopie aus der Basis, bei Pushes auf main die Skripte des Stands selbst.

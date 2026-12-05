@@ -33,11 +33,24 @@ import {
 } from './coverage-lib.mjs';
 import { argValue } from './diff-coverage.mjs';
 import { parsePolicy } from './license-check.mjs';
+import { splitBody } from './review-record-check.mjs';
 
 export const EXIT_OK = 0;
 export const EXIT_VIOLATION = 1;
 export const EXIT_INPUT = 2;
 export const LABEL = 'policy-exception';
+/**
+ * Positivliste nach OD-38: Nur wenn jede geänderte geschützte Datei hierauf passt, darf der Agent das Label selbst
+ * setzen. Für alles andere hebt das Label Meldungen nur mit dem Häkchen des Product Owners auf (OWNER_BOX_RE).
+ */
+export const AGENT_ALLOWLIST_GLOBS = ['content/claims.json'];
+/** Häkchen des Product Owners in der PR-Beschreibung (außerhalb von Codeblöcken und Kommentaren). */
+export const OWNER_BOX_RE =
+  /^ {0,3}[-*+] \[[xX]\] Dateiliste des PR selbst geprüft; alle sensiblen Pfade Zeile für Zeile gelesen/;
+/** Vermerk, mit dem der Agent selbst gesetzte Häkchen oder Labels kennzeichnet (OD-38). */
+export const AGENT_MARKER_RE = /gesetzt vom Agenten nach OD-38/i;
+export const OWNER_REVIEW_CODE = 'OWNER_REVIEW_UNCONFIRMED';
+export const AGENT_SCOPE_CODE = 'AGENT_WAIVER_OUT_OF_SCOPE';
 export const LICENSE_FILE = 'license-policy.json';
 export const GITLEAKS_FILE = '.gitleaks.toml';
 /** Inline-Marker zum Abschalten des Geheimnisscans. Zur Laufzeit zusammengesetzt, damit er nicht im Quelltext steht. */
@@ -607,9 +620,89 @@ function changedSince(mb, cwd) {
   return parseNumstat(out);
 }
 
+/** Unsichtbare Zeichen (Nullbreite, Formatzeichen), die ein Vermerk oder Häkchen verstecken könnten. */
+const UNSICHTBAR_RE = /[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
+
+/** Codepunkt aus einer numerischen Entität; ungültige oder zu große Werte werden U+FFFD statt Absturz. */
+function zeichenAusCodepunkt(n) {
+  return Number.isSafeInteger(n) && n <= 0x10ffff ? String.fromCodePoint(n) : '\uFFFD';
+}
+
+/** Text für die Vermerk-Suche: ohne unsichtbare Zeichen, jeder Leerraum (auch NBSP) als ein Leerzeichen. */
+export function normalizeMarkerText(text) {
+  return text
+    .replace(/&#x([0-9a-f]+);?/gi, (_, h) => zeichenAusCodepunkt(Number.parseInt(h, 16)))
+    .replace(/&#(\d+);?/g, (_, d) => zeichenAusCodepunkt(Number(d)))
+    .replace(/&nbsp;/gi, ' ')
+    .replace(UNSICHTBAR_RE, '')
+    .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-')
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Fail closed für Häkchen, die GitHub nicht sichtbar oder als Code darstellt: zuklappbare Bereiche (<details>)
+ * und Codezäune hinter einem Listenzeichen oder eingerückt unter einem Listeneintrag, die splitBody nicht erkennt.
+ */
+const VERDECKT_RE =
+  /<details\b|^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:`{3,}|~{3,})|^(?: {4,}|\t)[ \t]*(?:`{3,}|~{3,})/im;
+
+/**
+ * Prüft, ob das Label die Meldungen aufheben darf (OD-38). waived: aufhebbare Meldungen; changedGuarded: geänderte
+ * geschützte Dateien (auch gelöschte und umbenannte); body: PR-Beschreibung; tree: HEAD-Baum (Pfad, Modus). Liegt etwas außerhalb der Positivliste
+ * (eine geschützte Datei oder eine andere aufhebbare Meldung als GUARDED_FILE_CHANGED), braucht das Label das
+ * Häkchen des Product Owners und darf keinen Agenten-Vermerk tragen. Der Vermerk ist eine Selbstauskunft des
+ * Agenten: Er wird überall in der Beschreibung gesucht (auch in Kommentaren und Codeblöcken, ohne unsichtbare
+ * Zeichen), kann aber weggelassen werden; das ist ein Restrisiko nach OD-28 (ein Konto). Eine nicht lesbare
+ * Beschreibung, ein zuklappbarer Bereich oder ein Codezaun in einer Liste zählt als ohne Häkchen (fail closed).
+ */
+export function waiverViolations(waived, changedGuarded, body, tree = []) {
+  // Eine Datei der Positivliste zählt nur als reguläre Datei (oder gelöscht); ein symbolischer Link oder Gitlink
+  // dort könnte auf Inhalte zeigen, die der Diff nicht zeigt.
+  const modes = new Map(tree.map((e) => [e.path, e.mode]));
+  const regular = (f) => !modes.has(f) || ['100644', '100755'].includes(modes.get(f));
+  const outside = changedGuarded.filter(
+    (f) => !matchesAny(f, AGENT_ALLOWLIST_GLOBS) || !regular(f),
+  );
+  const otherCodes = waived.filter((v) => v.code !== 'GUARDED_FILE_CHANGED').map((v) => v.code);
+  if (outside.length === 0 && otherCodes.length === 0) return [];
+  const text = typeof body === 'string' ? body : '';
+  const detail = { files: outside, codes: [...new Set(otherCodes)] };
+  const scope =
+    outside.length > 0
+      ? 'files outside the OD-38 allow-list'
+      : 'findings other than GUARDED_FILE_CHANGED';
+  if (AGENT_MARKER_RE.test(normalizeMarkerText(text))) {
+    return [
+      {
+        code: AGENT_SCOPE_CODE,
+        ...detail,
+        message: `agent-set waiver covers ${scope}; only the Product Owner may waive these`,
+      },
+    ];
+  }
+  let lines;
+  try {
+    lines = VERDECKT_RE.test(text) ? [] : splitBody(text).outside;
+  } catch {
+    lines = [];
+  }
+  if (!lines.some((l) => OWNER_BOX_RE.test(l))) {
+    return [
+      {
+        code: OWNER_REVIEW_CODE,
+        ...detail,
+        message: `label needs the Product Owner box "Dateiliste des PR selbst geprüft" for ${scope}`,
+      },
+    ];
+  }
+  return [];
+}
+
 /** CLI-Lauf (--base <ref>). Gibt den Exit-Code zurück; Meldungen gehen an log. */
 export function main(argv, env = process.env, log = console, cwd = process.cwd()) {
   let violations;
+  let changedGuarded;
+  let headTreeForWaiver;
   try {
     const base = argValue(argv, 'base');
     if (!base) throw new Error('USAGE: npm run policy-guard -- --base <ref>');
@@ -621,6 +714,7 @@ export function main(argv, env = process.env, log = console, cwd = process.cwd()
     const prevLicense = readAtRef(mb, LICENSE_FILE, cwd);
     const prevGitleaks = readAtRef(mb, GITLEAKS_FILE, cwd);
     const tree = headTree(cwd);
+    headTreeForWaiver = tree;
     const gitlinks = new Set(tree.filter((e) => e.mode === GITLINK_MODE).map((e) => e.path));
     // Jede geänderte Datei (außer Gitlinks) erhält ihren HEAD-Inhalt für Signatur-, Marker- und LFS-Prüfung.
     const files = changedSince(mb, cwd)
@@ -629,12 +723,13 @@ export function main(argv, env = process.env, log = console, cwd = process.cwd()
     const lockfileText = tree.some((e) => e.path === 'package-lock.json')
       ? gitBuffer(['show', 'HEAD:package-lock.json'], cwd).toString('utf8')
       : null;
+    changedGuarded = changedPaths(mb, [], cwd).filter((f) => matchesAny(f, GUARDED_GLOBS));
     violations = policyViolations({
       prevLicense: prevLicense === null ? null : parsePolicy(JSON.parse(prevLicense)),
       nextLicense: parsePolicy(JSON.parse(readText(cwd, LICENSE_FILE))),
       prevGitleaks,
       nextGitleaks: readText(cwd, GITLEAKS_FILE),
-      changedGuarded: changedPaths(mb, [], cwd).filter((f) => matchesAny(f, GUARDED_GLOBS)),
+      changedGuarded,
       added: [...addedSince(mb, cwd), ...commitAddedLines(mb, cwd)],
       files,
       markerFiles: [...markerIncreases(mb, files, cwd), ...commitMarkerFiles(mb, cwd)],
@@ -651,9 +746,14 @@ export function main(argv, env = process.env, log = console, cwd = process.cwd()
     log.log('Richtlinien-Wächter: keine Abschwächung gegenüber der Basis.');
     return EXIT_OK;
   }
-  // Mit Label gilt nur der nicht aufhebbare Teil weiter als Verstoß; alle anderen Meldungen sind ausgenommen.
+  // Mit Label gilt der nicht aufhebbare Teil weiter als Verstoß. Die übrigen Meldungen hebt das Label nur auf,
+  // wenn alles auf der Positivliste OD-38 liegt oder das Häkchen des Product Owners gesetzt ist.
   const labeled = parseLabels(env.PR_LABELS).includes(LABEL);
   const blocking = violations.filter((v) => !labeled || NON_WAIVABLE.has(v.code));
+  if (labeled) {
+    const waived = violations.filter((v) => !NON_WAIVABLE.has(v.code));
+    blocking.push(...waiverViolations(waived, changedGuarded, env.PR_BODY, headTreeForWaiver));
+  }
   if (blocking.length === 0) {
     log.log(
       `Richtlinien-Wächter: ${violations.length} Abschwächung(en) durch Label "${LABEL}" ausgenommen.`,
