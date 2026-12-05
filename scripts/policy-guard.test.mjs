@@ -57,6 +57,7 @@ import {
   AGENT_ALLOWLIST_GLOBS,
   OWNER_REVIEW_CODE,
   AGENT_SCOPE_CODE,
+  normalizeMarkerText,
 } from './policy-guard.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./policy-guard.mjs', import.meta.url));
@@ -1449,4 +1450,62 @@ test('main: Label ohne Häkchen hebt nur die Positivliste OD-38 auf', (t) => {
   const body = OWNER_BODY + 'Häkchen gesetzt vom Agenten nach OD-38\n';
   assert.equal(main(['--base', 'main'], { ...label, PR_BODY: body }, agent.log, tests.dir), 1);
   assert.ok(agent.out.error.some((l) => l.startsWith(`${AGENT_SCOPE_CODE}:`)));
+});
+
+test('waiverViolations: Agenten-Vermerk wird auch versteckt erkannt (Selbstauskunft, OD-28)', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const files = ['tests/e2e/a.spec.mjs'];
+  for (const marker of [
+    'gesetzt vom Agenten nach OD-38',
+    'gesetzt  vom\u00A0Agenten nach OD-38',
+    'gesetzt vom Age\u200Bnten nach OD-38',
+    '<!-- gesetzt vom Agenten nach OD-38 -->',
+    '```\ngesetzt vom Agenten nach OD-38\n```',
+    'GESETZT VOM AGENTEN NACH OD-38',
+  ]) {
+    const [v] = waiverViolations(guarded, files, OWNER_BODY + marker + '\n');
+    assert.equal(v?.code, AGENT_SCOPE_CODE, marker);
+  }
+  assert.equal(normalizeMarkerText('a\u200B b\t\nc'), 'a b c');
+});
+
+test('waiverViolations: Häkchen in zuklappbarem Bereich oder Codezaun in Liste zählt nicht', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const files = ['tests/e2e/a.spec.mjs'];
+  for (const body of [
+    '<details>\n\n' + OWNER_BODY + '\n</details>\n',
+    '<DETAILS open>\n\n' + OWNER_BODY,
+    '- ```\n' + OWNER_BODY,
+    '1. ~~~\n' + OWNER_BODY,
+  ]) {
+    assert.equal(waiverViolations(guarded, files, body)[0]?.code, OWNER_REVIEW_CODE, body);
+  }
+  // CRLF und Stern als Listenzeichen sind gültig.
+  assert.deepEqual(waiverViolations(guarded, files, OWNER_BODY.replace('\n', '\r\n')), []);
+  assert.deepEqual(waiverViolations(guarded, files, OWNER_BODY.replace('- [x]', '* [X]')), []);
+});
+
+test('waiverViolations: Meldung nennt den Grund auch ohne geschützte Datei', () => {
+  const [v] = waiverViolations(
+    [{ code: 'LFS_POINTER_ADDED', files: ['a.bin'] }],
+    [],
+    'gesetzt vom Agenten nach OD-38',
+  );
+  assert.equal(v.code, AGENT_SCOPE_CODE);
+  assert.deepEqual(v.files, []);
+  assert.match(v.message, /findings other than GUARDED_FILE_CHANGED/);
+});
+
+test('main: gelöschte geschützte Datei mit Label braucht das Häkchen', (t) => {
+  const { dir } = changeRepo((d) => rmSync(join(d, '.prettierrc')), {
+    extra: { '.prettierrc': '{}\n' },
+  });
+  rm(t, dir);
+  const label = { PR_LABELS: '["policy-exception"]' };
+  const { log, out } = logger();
+  assert.equal(main(['--base', 'main'], label, log, dir), 1);
+  assert.ok(
+    out.error.some((l) => l.startsWith(`${OWNER_REVIEW_CODE}:`) && l.includes('.prettierrc')),
+  );
+  assert.equal(main(['--base', 'main'], OWNER_ENV, logger().log, dir), 0);
 });

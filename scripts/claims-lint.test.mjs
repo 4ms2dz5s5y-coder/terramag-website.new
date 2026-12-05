@@ -955,3 +955,16 @@ test('lintDist: unbekannte Dateitypen sind UNCHECKED_FILE (Standard: ablehnen, L
     ['UNCHECKED_FILE', 'modul.wasm'],
   ]);
 });
+
+test('lintDist: symbolische Links und Sonderdateien sind UNCHECKED_FILE', async () => {
+  const readdir = async () => [
+    { name: 'link.html', isDirectory: () => false, isFile: () => false },
+    { name: 'index.html', isDirectory: () => false, isFile: () => true },
+  ];
+  const readFile = async () => '<p>ok</p>';
+  const befunde = await lintDist('/dist', GUELTIG, { readdir, readFile });
+  assert.deepEqual(
+    befunde.map((b) => [b.code, b.detail.split(':')[0]]),
+    [['UNCHECKED_FILE', 'link.html']],
+  );
+});

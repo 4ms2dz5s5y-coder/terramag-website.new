@@ -636,6 +636,9 @@ async function findeDateien(distDir, readdir) {
         await durchsuche(pfad, relativ);
       } else if (eintrag.isFile()) {
         funde.push({ pfad, rel: relativ, name: eintrag.name });
+      } else {
+        // Symbolische Links und andere Sonderdateien werden nicht gelesen: Standard ablehnen.
+        funde.push({ pfad, rel: relativ, name: eintrag.name, sonder: true });
       }
     }
   }
@@ -654,11 +657,18 @@ export async function lintDist(
   { readdir = lesOrdner, readFile = liesDatei } = {},
 ) {
   const befunde = validateRegister(register);
-  for (const { pfad, rel, name } of await findeDateien(distDir, readdir)) {
+  for (const { pfad, rel, name, sonder } of await findeDateien(distDir, readdir)) {
     for (const begriff of findeVerboteneBegriffe(rel)) {
       befunde.push({ code: 'FORBIDDEN_TERM', detail: `${rel} (Pfad): „${begriff}“` });
     }
     const endung = extname(name).toLowerCase();
+    if (sonder) {
+      befunde.push({
+        code: 'UNCHECKED_FILE',
+        detail: `${rel}: keine reguläre Datei (z. B. symbolischer Link) ist nicht erlaubt`,
+      });
+      continue;
+    }
     if (UNGEPRUEFT_ENDUNGEN.includes(endung)) {
       befunde.push({
         code: 'UNCHECKED_FILE',

@@ -620,40 +620,60 @@ function changedSince(mb, cwd) {
   return parseNumstat(out);
 }
 
+/** Unsichtbare Zeichen (Nullbreite, Formatzeichen), die ein Vermerk oder Häkchen verstecken könnten. */
+const UNSICHTBAR_RE = /[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
+
+/** Text für die Vermerk-Suche: ohne unsichtbare Zeichen, jeder Leerraum (auch NBSP) als ein Leerzeichen. */
+export function normalizeMarkerText(text) {
+  return text.replace(UNSICHTBAR_RE, '').replace(/\s+/g, ' ');
+}
+
+/**
+ * Fail closed für Häkchen, die GitHub nicht sichtbar oder als Code darstellt: zuklappbare Bereiche (<details>)
+ * und Codezäune hinter einem Listenzeichen, die splitBody nicht als Zaun erkennt.
+ */
+const VERDECKT_RE = /<details\b|^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:`{3,}|~{3,})/im;
+
 /**
  * Prüft, ob das Label die Meldungen aufheben darf (OD-38). waived: aufhebbare Meldungen; changedGuarded: geänderte
- * geschützte Dateien; body: PR-Beschreibung. Liegt etwas außerhalb der Positivliste (eine geschützte Datei oder eine
- * andere aufhebbare Meldung als GUARDED_FILE_CHANGED), braucht das Label das Häkchen des Product Owners und darf
- * keinen Agenten-Vermerk tragen. Eine nicht lesbare Beschreibung zählt als ohne Häkchen (fail closed).
+ * geschützte Dateien (auch gelöschte und umbenannte); body: PR-Beschreibung. Liegt etwas außerhalb der Positivliste
+ * (eine geschützte Datei oder eine andere aufhebbare Meldung als GUARDED_FILE_CHANGED), braucht das Label das
+ * Häkchen des Product Owners und darf keinen Agenten-Vermerk tragen. Der Vermerk ist eine Selbstauskunft des
+ * Agenten: Er wird überall in der Beschreibung gesucht (auch in Kommentaren und Codeblöcken, ohne unsichtbare
+ * Zeichen), kann aber weggelassen werden; das ist ein Restrisiko nach OD-28 (ein Konto). Eine nicht lesbare
+ * Beschreibung, ein zuklappbarer Bereich oder ein Codezaun in einer Liste zählt als ohne Häkchen (fail closed).
  */
 export function waiverViolations(waived, changedGuarded, body) {
   const outside = changedGuarded.filter((f) => !matchesAny(f, AGENT_ALLOWLIST_GLOBS));
   const otherCodes = waived.filter((v) => v.code !== 'GUARDED_FILE_CHANGED').map((v) => v.code);
   if (outside.length === 0 && otherCodes.length === 0) return [];
-  let lines;
-  try {
-    lines = splitBody(typeof body === 'string' ? body : '').outside;
-  } catch {
-    lines = [];
-  }
+  const text = typeof body === 'string' ? body : '';
   const detail = { files: outside, codes: [...new Set(otherCodes)] };
-  if (lines.some((l) => AGENT_MARKER_RE.test(l))) {
+  const scope =
+    outside.length > 0
+      ? 'files outside the OD-38 allow-list'
+      : 'findings other than GUARDED_FILE_CHANGED';
+  if (AGENT_MARKER_RE.test(normalizeMarkerText(text))) {
     return [
       {
         code: AGENT_SCOPE_CODE,
         ...detail,
-        message:
-          'agent-set waiver covers files outside the OD-38 allow-list; only the Product Owner may waive these',
+        message: `agent-set waiver covers ${scope}; only the Product Owner may waive these`,
       },
     ];
+  }
+  let lines;
+  try {
+    lines = VERDECKT_RE.test(text) ? [] : splitBody(text).outside;
+  } catch {
+    lines = [];
   }
   if (!lines.some((l) => OWNER_BOX_RE.test(l))) {
     return [
       {
         code: OWNER_REVIEW_CODE,
         ...detail,
-        message:
-          'label needs the Product Owner box "Dateiliste des PR selbst geprüft" for files outside the OD-38 allow-list',
+        message: `label needs the Product Owner box "Dateiliste des PR selbst geprüft" for ${scope}`,
       },
     ];
   }
