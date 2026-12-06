@@ -1,2 +1,7 @@
 # Ausnahmen für osv-scanner. Jede Ausnahme hat ein Ablaufdatum und eine Begründung; der Product Owner prüft sie.
 # Geschützter Pfad (CONTRIBUTING.md, „Sensible Pfade“).
+
+[[IgnoredVulns]]
+id = "GHSA-3924-r96c-gp9w"
+ignoreUntil = 2026-12-15
+reason = "minimatch 11.0.8/11.0.9 (low, CVSS 3.7, nur Entwicklungswerkzeug eslint, kein Produktionscode). Behoben in 11.0.10 (veröffentlicht 2026-11-30); Update, sobald es 14 Tage alt ist (ab 2026-12-14)."
