@@ -37,6 +37,20 @@ export const BINAER_ENDUNGEN = [
 /** Container mit nicht lesbarem Inhalt: nicht erlaubt, bis eine Prüfung dafür existiert (UNCHECKED_FILE). */
 export const UNGEPRUEFT_ENDUNGEN = ['.pdf', '.zip', '.gz', '.br'];
 const HTML_ENDUNGEN = ['.html', '.htm', '.svg', '.xml'];
+/** Textformate, die als Text gelesen und geprüft werden. Alles andere ist UNCHECKED_FILE (Standard: ablehnen). */
+export const TEXT_ENDUNGEN = [
+  ...HTML_ENDUNGEN,
+  '.css',
+  '.js',
+  '.mjs',
+  '.json',
+  '.txt',
+  '.webmanifest',
+  '.md',
+  '.map',
+];
+/** Textdateien ohne Endung, die Cloudflare Pages liest. */
+export const TEXT_NAMEN = ['_headers', '_redirects'];
 
 const BEKANNTE_SCHLUESSEL = [
   'id',
@@ -622,6 +636,9 @@ async function findeDateien(distDir, readdir) {
         await durchsuche(pfad, relativ);
       } else if (eintrag.isFile()) {
         funde.push({ pfad, rel: relativ, name: eintrag.name });
+      } else {
+        // Symbolische Links und andere Sonderdateien werden nicht gelesen: Standard ablehnen.
+        funde.push({ pfad, rel: relativ, name: eintrag.name, sonder: true });
       }
     }
   }
@@ -640,11 +657,18 @@ export async function lintDist(
   { readdir = lesOrdner, readFile = liesDatei } = {},
 ) {
   const befunde = validateRegister(register);
-  for (const { pfad, rel, name } of await findeDateien(distDir, readdir)) {
+  for (const { pfad, rel, name, sonder } of await findeDateien(distDir, readdir)) {
     for (const begriff of findeVerboteneBegriffe(rel)) {
       befunde.push({ code: 'FORBIDDEN_TERM', detail: `${rel} (Pfad): „${begriff}“` });
     }
     const endung = extname(name).toLowerCase();
+    if (sonder) {
+      befunde.push({
+        code: 'UNCHECKED_FILE',
+        detail: `${rel}: keine reguläre Datei (z. B. symbolischer Link) ist nicht erlaubt`,
+      });
+      continue;
+    }
     if (UNGEPRUEFT_ENDUNGEN.includes(endung)) {
       befunde.push({
         code: 'UNCHECKED_FILE',
@@ -653,6 +677,13 @@ export async function lintDist(
       continue;
     }
     if (BINAER_ENDUNGEN.includes(endung)) continue;
+    if (!TEXT_ENDUNGEN.includes(endung) && !(endung === '' && TEXT_NAMEN.includes(name))) {
+      befunde.push({
+        code: 'UNCHECKED_FILE',
+        detail: `${rel}: unbekannter Dateityp ${endung || '(ohne Endung)'} ist nicht erlaubt (Standard: ablehnen)`,
+      });
+      continue;
+    }
     let text = await readFile(pfad, 'utf8');
     if (endung === '.html' || endung === '.htm') {
       for (const befund of checkRefs(findClaimRefs(text), register)) {

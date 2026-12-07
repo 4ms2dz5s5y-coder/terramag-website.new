@@ -21,7 +21,7 @@ Paket:
 - [ ] Keine Drittanbieter-Einbindungen, Cookies oder Tracking
 - [ ] Jede neue Aussage mit Zahl hat eine freigegebene Quelle
 - [ ] Label `coverage-exception` nicht gesetzt (setzt nur der Product Owner)
-- [ ] Label `policy-exception` nicht gesetzt, oder vom Agenten nach OD-38 gesetzt (nur wenn jede geänderte sensible Datei auf der Positivliste nach OD-38 in CONTRIBUTING, Abschnitt „Wer Häkchen, Label und Entscheidungen setzt“, steht)
+- [ ] Label `policy-exception` nicht gesetzt, oder vom Agenten gesetzt (nur wenn `content/claims.json` die einzige geänderte sensible Datei ist; Positivliste OD-38 in CONTRIBUTING)
 - [ ] Keine allgemeinen Umweltversprechen (z. B. „klimaneutral“); keine fremden Logos oder Marken ohne schriftliche Zustimmung
 
 **Sensible Pfade geändert?** (Liste: `CONTRIBUTING.md`, Abschnitt „Sensible Pfade“, identisch mit `GUARDED_GLOBS`)
@@ -29,7 +29,7 @@ Ja / Nein. Falls ja, welche Dateien:
 
 ## Product Owner (Agent nur nach OD-38)
 
-<!-- Dieses Häkchen setzt der Product Owner. Der Agent nur nach OD-38 (Positivliste in CONTRIBUTING, Vermerk „gesetzt vom Agenten nach OD-38“). -->
+<!-- Dieses Häkchen setzt der Product Owner. Der Agent nur nach OD-38 (Positivliste und Wortlaut des Vermerks in CONTRIBUTING). -->
 
 - [ ] Dateiliste des PR selbst geprüft; alle sensiblen Pfade Zeile für Zeile gelesen (oder: laut Dateiliste keine geändert)
 
