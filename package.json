@@ -35,6 +35,7 @@
   },
   "overrides": {
     "sharp": "npm:empty-npm-package@1.0.0",
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "7.1.2",
+    "minimatch": "11.0.10"
   }
 }
