@@ -1,8 +1,38 @@
 ---
 import Base from '../layouts/Base.astro';
+
+// Die Kontaktadresse steht wie im Fuß absichtlich entitäts-kodiert im Quelltext (P-CONTENT-CONTACT).
 ---
 
-<Base title="Kontakt | ReoMag" description="ReoMag, Kontakt: Inhalt folgt.">
+<Base
+  title="Kontakt | ReoMag"
+  description="Kontakt zu ReoMag: Schreiben Sie uns eine E-Mail, wenn Sie mehr über unser Vorhaben erfahren möchten."
+  fertig={true}
+>
   <h1>Kontakt</h1>
-  <p>Hier folgen bald die Kontaktangaben.</p>
+
+  <section>
+    <p>
+      Sie möchten mehr über ReoMag erfahren oder mit uns sprechen? Schreiben Sie uns eine E-Mail.
+      Wir melden uns so bald wie möglich.
+    </p>
+    <p>
+      <a href="&#109;&#97;&#105;&#108;&#116;&#111;&#58;&#107;&#111;&#110;&#116;&#97;&#107;&#116;&#64;&#116;&#101;&#114;&#114;&#97;&#109;&#97;&#103;&#46;&#101;&#117;">
+        &#107;&#111;&#110;&#116;&#97;&#107;&#116;&#64;&#116;&#101;&#114;&#114;&#97;&#109;&#97;&#103;&#46;&#101;&#117;
+      </a>
+    </p>
+    <p>
+      Diese Website ist kein Angebot zum Kauf oder zur Zeichnung von Anteilen oder anderen
+      Finanzprodukten.
+    </p>
+  </section>
+
+  <section>
+    <h2>Was mit Ihrer E-Mail passiert</h2>
+    <p>
+      Ihre E-Mail wird an das Postfach eines Gründers weitergeleitet. Wir nutzen Ihre Angaben nur,
+      um Ihre Anfrage zu beantworten, und löschen die E-Mail spätestens zwölf Monate nach dem
+      letzten Kontakt. Mehr dazu in der <a href="/datenschutz/">Datenschutzerklärung</a>.
+    </p>
+  </section>
 </Base>

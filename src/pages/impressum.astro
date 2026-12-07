@@ -1,8 +1,61 @@
 ---
 import Base from '../layouts/Base.astro';
+import { leseImpressum } from '../../scripts/personendaten.mjs';
+
+// Name und Anschrift kommen nur aus TM_IMPRESSUM_JSON (Produktion), nie aus dem Repository (OD-15b, OD-41).
+// Ohne die Variable bleibt die Seite Platzhalter; ein Produktionsbuild bricht dann ab.
+// Die Kontaktadresse steht wie im Fuß absichtlich entitäts-kodiert im Quelltext.
+const daten = leseImpressum(process.env);
 ---
 
-<Base title="Impressum | ReoMag" description="ReoMag, Impressum: Inhalt folgt.">
+<Base
+  title="Impressum | ReoMag"
+  description="Impressum von ReoMag (in Gründung): Anbieterkennzeichnung nach § 5 DDG."
+  fertig={daten !== null}
+>
   <h1>Impressum</h1>
-  <p>Inhalt folgt.</p>
+
+  <section>
+    <h2>Angaben gemäß § 5 Digitale-Dienste-Gesetz (DDG)</h2>
+    {daten ? (
+      <p>
+        ReoMag (in Gründung)
+        <br />
+        vertreten durch {daten.name}
+        <br />
+        {daten.strasse}
+        <br />
+        {daten.plz} {daten.ort}
+      </p>
+    ) : (
+      <p>Name und Anschrift werden vor der Veröffentlichung ergänzt.</p>
+    )}
+    <p>
+      ReoMag ist ein Gründungsvorhaben und noch keine eingetragene Gesellschaft. Es gibt daher
+      keinen Registereintrag und keine Umsatzsteuer-Identifikationsnummer.
+    </p>
+  </section>
+
+  <section>
+    <h2>Kontakt</h2>
+    <p>
+      E-Mail:{' '}
+      <a href="&#109;&#97;&#105;&#108;&#116;&#111;&#58;&#107;&#111;&#110;&#116;&#97;&#107;&#116;&#64;&#116;&#101;&#114;&#114;&#97;&#109;&#97;&#103;&#46;&#101;&#117;">
+        &#107;&#111;&#110;&#116;&#97;&#107;&#116;&#64;&#116;&#101;&#114;&#114;&#97;&#109;&#97;&#103;&#46;&#101;&#117;
+      </a>
+    </p>
+  </section>
+
+  <section>
+    <h2>Verantwortlich für den Inhalt nach § 18 Abs. 2 Medienstaatsvertrag</h2>
+    <p>{daten ? `${daten.name}, Anschrift wie oben` : 'Angaben folgen.'}</p>
+  </section>
+
+  <section>
+    <h2>Verbraucherstreitbeilegung</h2>
+    <p>
+      Wir sind nicht bereit und nicht verpflichtet, an Streitbeilegungsverfahren vor einer
+      Verbraucherschlichtungsstelle teilzunehmen.
+    </p>
+  </section>
 </Base>

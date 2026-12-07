@@ -14,8 +14,11 @@ const FUSS = [
   { href: '/datenschutz/', text: 'Datenschutz' },
 ];
 const ZIELE = [...NAV, ...FUSS].map((link) => link.href);
-/** Fertige Seiten: indexierbar, ohne noindex. Alle übrigen sind Platzhalter. */
-const FERTIG = ['/', '/technologie/', '/markt/'];
+/**
+ * Fertige Seiten: indexierbar, ohne noindex. Alle übrigen sind Platzhalter. Team, Impressum und Datenschutz
+ * sind im Test-Build Platzhalter, weil ihre Personendaten nur in Produktion gesetzt sind (personendaten.mjs).
+ */
+const FERTIG = ['/', '/technologie/', '/markt/', '/kontakt/'];
 
 const GROESSEN = [
   ['Desktop', { width: 1280, height: 800 }],

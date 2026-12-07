@@ -1,8 +1,96 @@
 ---
 import Base from '../layouts/Base.astro';
+import { leseImpressum } from '../../scripts/personendaten.mjs';
+
+// Verantwortlicher aus TM_IMPRESSUM_JSON (Produktion), nie aus dem Repository (OD-15b, OD-41).
+// Ohne die Variable bleibt die Seite Platzhalter; ein Produktionsbuild bricht dann ab.
+const daten = leseImpressum(process.env);
 ---
 
-<Base title="Datenschutz | ReoMag" description="ReoMag, Datenschutz: Inhalt folgt.">
-  <h1>Datenschutz</h1>
-  <p>Inhalt folgt.</p>
+<Base
+  title="Datenschutz | ReoMag"
+  description="Datenschutzerklärung von ReoMag: welche Daten beim Besuch dieser Website und bei einer E-Mail anfallen."
+  fertig={daten !== null}
+>
+  <h1>Datenschutzerklärung</h1>
+
+  <section>
+    <h2>Verantwortlicher</h2>
+    {daten ? (
+      <p>
+        {daten.name} für ReoMag (in Gründung)
+        <br />
+        {daten.strasse}
+        <br />
+        {daten.plz} {daten.ort}
+        <br />
+        E-Mail:{' '}
+        <a href="&#109;&#97;&#105;&#108;&#116;&#111;&#58;&#107;&#111;&#110;&#116;&#97;&#107;&#116;&#64;&#116;&#101;&#114;&#114;&#97;&#109;&#97;&#103;&#46;&#101;&#117;">
+          &#107;&#111;&#110;&#116;&#97;&#107;&#116;&#64;&#116;&#101;&#114;&#114;&#97;&#109;&#97;&#103;&#46;&#101;&#117;
+        </a>
+      </p>
+    ) : (
+      <p>Name und Anschrift werden vor der Veröffentlichung ergänzt (siehe Impressum).</p>
+    )}
+  </section>
+
+  <section>
+    <h2>Das Wichtigste in Kürze</h2>
+    <p>
+      Diese Website setzt keine Cookies, verwendet keine Analyse- oder Tracking-Werkzeuge und lädt
+      keine Inhalte von fremden Servern, auch keine Schriften. Personenbezogene Daten fallen nur an,
+      wenn Sie die Website aufrufen (technische Zugriffsdaten) oder uns eine E-Mail schreiben.
+    </p>
+  </section>
+
+  <section>
+    <h2>Hosting und Zugriffsdaten</h2>
+    <p>
+      Die Website wird bei Cloudflare, Inc. (101 Townsend St, San Francisco, CA 94107, USA)
+      bereitgestellt. Beim Aufruf verarbeitet Cloudflare technisch notwendige Daten: Ihre
+      IP-Adresse, Datum und Uhrzeit, die aufgerufene Adresse, den Browser-Typ und die verweisende
+      Seite. Das ist nötig, um die Website auszuliefern und vor Angriffen zu schützen.
+      Rechtsgrundlage ist unser berechtigtes Interesse an einem sicheren und funktionsfähigen
+      Angebot (Art. 6 Abs. 1 lit. f DSGVO). Mit Cloudflare besteht ein Vertrag zur
+      Auftragsverarbeitung. Cloudflare ist nach dem EU-US Data Privacy Framework zertifiziert (Art.
+      45 DSGVO). Wir selbst werten diese Daten nicht aus.
+    </p>
+  </section>
+
+  <section>
+    <h2>Kontakt per E-Mail</h2>
+    <p>
+      Wenn Sie uns an die oben genannte Adresse schreiben, verarbeiten wir Ihre Adresse, Ihren Namen
+      (falls angegeben) und den Inhalt Ihrer Nachricht, um Ihre Anfrage zu beantworten.
+      Rechtsgrundlage ist unser berechtigtes Interesse an der Beantwortung von Anfragen (Art. 6 Abs.
+      1 lit. f DSGVO), bei Anfragen zu einer möglichen Zusammenarbeit auch Art. 6 Abs. 1 lit. b
+      DSGVO.
+    </p>
+    <p>
+      Die Nachricht wird über den Weiterleitungsdienst von Cloudflare (Cloudflare Email Routing) an
+      das Postfach eines Gründers bei Google (Gmail) weitergeleitet und dort gespeichert. Google ist
+      ebenfalls nach dem EU-US Data Privacy Framework zertifiziert. Wir löschen Ihre Nachricht
+      spätestens zwölf Monate nach dem letzten Kontakt, sofern keine gesetzliche
+      Aufbewahrungspflicht besteht.
+    </p>
+  </section>
+
+  <section>
+    <h2>Ihre Rechte</h2>
+    <p>
+      Sie haben das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17),
+      Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch gegen
+      eine Verarbeitung auf Grundlage berechtigter Interessen (Art. 21 DSGVO). Schreiben Sie uns
+      dazu einfach eine E-Mail.
+    </p>
+    <p>
+      Sie können sich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren, zum Beispiel beim
+      Bayerischen Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach.
+    </p>
+  </section>
+
+  <section>
+    <h2>Stand</h2>
+    <p>Dezember 2026</p>
+  </section>
 </Base>

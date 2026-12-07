@@ -1,0 +1,65 @@
+// Personendaten für Impressum, Datenschutz und Team. Sie stehen nie im Repository, sondern nur in den
+// Umgebungsvariablen TM_IMPRESSUM_JSON und TM_TEAM_JSON (Cloudflare, Produktion; CONTRIBUTING, OD-15b, OD-11c).
+// Fehlt eine Variable, liefern die Funktionen null: Die Seite bleibt Platzhalter, und der Platzhalter-Wächter
+// stoppt einen Produktionsbuild. Ist eine Variable gesetzt, aber ungültig, wirft die Funktion (fail closed):
+// Lieber ein abgebrochener Build als eine Seite mit falschen oder halben Angaben.
+import { parseStrict } from './strict-json.mjs';
+
+const MAX_LAENGE = 200;
+/** Steuerzeichen und unsichtbare Formatzeichen sind in Namen und Anschriften nie gewollt. */
+const VERBOTENE_ZEICHEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+const IMPRESSUM_FELDER = ['name', 'strasse', 'plz', 'ort'];
+const TEAM_FELDER = ['name', 'consent_ref'];
+
+function text(wert, feld, wo) {
+  if (typeof wert !== 'string') throw new Error(`${wo}: ${feld} muss eine Zeichenkette sein`);
+  const t = wert.trim();
+  if (t === '') throw new Error(`${wo}: ${feld} ist leer`);
+  if (t.length > MAX_LAENGE) throw new Error(`${wo}: ${feld} ist länger als ${MAX_LAENGE} Zeichen`);
+  if (VERBOTENE_ZEICHEN.test(t))
+    throw new Error(`${wo}: ${feld} enthält Steuer- oder Formatzeichen`);
+  return t;
+}
+
+function genauDieFelder(obj, felder, wo) {
+  if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw new Error(`${wo}: muss ein Objekt sein`);
+  }
+  const unbekannt = Object.keys(obj).filter((k) => !felder.includes(k));
+  if (unbekannt.length > 0) throw new Error(`${wo}: unbekannte Felder ${unbekannt.join(', ')}`);
+  return Object.fromEntries(felder.map((f) => [f, text(obj[f], f, wo)]));
+}
+
+function leer(roh) {
+  return roh === undefined || roh === null || roh.trim() === '';
+}
+
+/**
+ * Liest TM_IMPRESSUM_JSON: {"name","strasse","plz","ort"}. Die E-Mail-Adresse ist fest (kontakt@, OD-16).
+ * Liefert null, wenn die Variable fehlt oder leer ist.
+ */
+export function leseImpressum(env = {}) {
+  const roh = env.TM_IMPRESSUM_JSON;
+  if (leer(roh)) return null;
+  const daten = genauDieFelder(parseStrict(roh), IMPRESSUM_FELDER, 'TM_IMPRESSUM_JSON');
+  if (!/^\d{5}$/.test(daten.plz)) throw new Error('TM_IMPRESSUM_JSON: plz muss fünfstellig sein');
+  return daten;
+}
+
+/**
+ * Liest TM_TEAM_JSON: [{"name","consent_ref"}, ...]. Jede Person braucht einen Verweis auf ihre schriftliche
+ * Einwilligung (consent_ref, Nachweis im Planungs-Repository). Liefert null, wenn die Variable fehlt oder leer ist.
+ */
+export function leseTeam(env = {}) {
+  const roh = env.TM_TEAM_JSON;
+  if (leer(roh)) return null;
+  const liste = parseStrict(roh);
+  if (!Array.isArray(liste) || liste.length === 0) {
+    throw new Error('TM_TEAM_JSON: muss eine nicht leere Liste sein');
+  }
+  const team = liste.map((p, i) => genauDieFelder(p, TEAM_FELDER, `TM_TEAM_JSON[${i}]`));
+  const namen = new Set(team.map((p) => p.name));
+  if (namen.size !== team.length) throw new Error('TM_TEAM_JSON: doppelter Name');
+  return team;
+}
