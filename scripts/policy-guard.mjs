@@ -657,9 +657,17 @@ const VERDECKT_RE =
  */
 export function waiverViolations(waived, changedGuarded, body, tree = []) {
   // Eine Datei der Positivliste zählt nur als reguläre Datei (oder gelöscht); ein symbolischer Link oder Gitlink
-  // dort könnte auf Inhalte zeigen, die der Diff nicht zeigt.
+  // dort könnte auf Inhalte zeigen, die der Diff nicht zeigt. Das gilt auch für jeden übergeordneten Ordner: Im
+  // rekursiven Baum stehen nur Dateien, Links und Gitlinks; ein Eintrag mit dem Pfad eines Ordners ist also kein
+  // echter Ordner (etwa "content" als Link auf einen anderen Ordner).
   const modes = new Map(tree.map((e) => [e.path, e.mode]));
-  const regular = (f) => !modes.has(f) || ['100644', '100755'].includes(modes.get(f));
+  const regular = (f) => {
+    const teile = f.split('/');
+    for (let i = 1; i < teile.length; i++) {
+      if (modes.has(teile.slice(0, i).join('/'))) return false;
+    }
+    return !modes.has(f) || ['100644', '100755'].includes(modes.get(f));
+  };
   const outside = changedGuarded.filter(
     (f) => !matchesAny(f, AGENT_ALLOWLIST_GLOBS) || !regular(f),
   );

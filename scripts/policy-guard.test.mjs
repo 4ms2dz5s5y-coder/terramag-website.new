@@ -1534,6 +1534,28 @@ test('waiverViolations: symbolischer Link oder Gitlink auf der Positivliste brau
   }
 });
 
+test('waiverViolations: übergeordneter Ordner als Link oder Gitlink braucht das Häkchen', () => {
+  const guarded = [{ code: 'GUARDED_FILE_CHANGED', files: [] }];
+  const files = ['content/claims.json'];
+  for (const mode of ['120000', '160000', '100644']) {
+    const tree = [
+      { path: 'content', mode },
+      { path: 'public/claims2.json', mode: '100644' },
+    ];
+    const [v] = waiverViolations(guarded, files, '', tree);
+    assert.equal(v?.code, OWNER_REVIEW_CODE, mode);
+    assert.deepEqual(v.files, ['content/claims.json']);
+  }
+  // Ein echter Ordner erscheint im rekursiven Baum nicht als eigener Eintrag.
+  assert.deepEqual(
+    waiverViolations(guarded, files, '', [
+      { path: 'content/claims.json', mode: '100644' },
+      { path: 'contentx', mode: '120000' },
+    ]),
+    [],
+  );
+});
+
 test('waiverViolations: Beschreibung aus der unveränderten Vorlage mit Häkchen besteht', () => {
   const template = readFileSync(
     join(fileURLToPath(new URL('..', import.meta.url)), '.github/pull_request_template.md'),
