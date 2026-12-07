@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { leseImpressum, leseTeam } from './personendaten.mjs';
+import { leseImpressum, leseTeam, rechtstextFreigegeben } from './personendaten.mjs';
 
 // Nur erfundene Testdaten (keine echten Personen, CONTRIBUTING).
 const IMPRESSUM = {
@@ -60,6 +60,7 @@ test('leseTeam: ungültige Daten werfen (fail closed)', () => {
   assert.throws(fall([{ name: 'Testperson Eins' }]), /\[0\]: consent_ref muss/);
   assert.throws(fall([{ name: 'A', consent_ref: 'EV-1', rolle: 'x' }]), /unbekannte Felder rolle/);
   assert.throws(fall(['A']), /\[0\]: muss ein Objekt/);
+  assert.throws(fall([{ name: 'A', consent_ref: ' ' }]), /\[0\]: consent_ref ist leer/);
   assert.throws(
     fall([
       { name: 'A', consent_ref: 'EV-1' },
@@ -67,4 +68,52 @@ test('leseTeam: ungültige Daten werfen (fail closed)', () => {
     ]),
     /doppelter Name/,
   );
+});
+
+const FREI = JSON.stringify({
+  impressum: { reviewed_by: 'Product Owner', approved_at: '2026-12-07' },
+  datenschutz: { reviewed_by: '', approved_at: '' },
+});
+const PROD = { TM_PRODUCTION: '1' };
+
+test('rechtstextFreigegeben: freigegeben nur mit Product Owner und Datum', () => {
+  assert.equal(rechtstextFreigegeben('impressum', { text: FREI }), true);
+  assert.equal(rechtstextFreigegeben('impressum', { text: FREI, env: PROD }), true);
+  assert.equal(rechtstextFreigegeben('datenschutz', { text: FREI }), false);
+  const anders = (eintrag) =>
+    rechtstextFreigegeben('impressum', { text: JSON.stringify({ impressum: eintrag }) });
+  assert.equal(anders({ reviewed_by: 'Agent', approved_at: '2026-12-07' }), false);
+  assert.equal(anders({ reviewed_by: 'Product Owner', approved_at: '7.12.2026' }), false);
+  assert.equal(anders({ reviewed_by: 'Product Owner', approved_at: 20261207 }), false);
+  assert.equal(anders({ reviewed_by: 'Product Owner' }), false);
+});
+
+test('rechtstextFreigegeben: ohne Freigabe in Produktion LEGAL_UNREVIEWED', () => {
+  assert.throws(
+    () => rechtstextFreigegeben('datenschutz', { text: FREI, env: PROD }),
+    /^Error: LEGAL_UNREVIEWED: datenschutz/,
+  );
+});
+
+test('rechtstextFreigegeben: fehlerhafte Datei wirft immer (fail closed)', () => {
+  const t =
+    (text, seite = 'impressum') =>
+    () =>
+      rechtstextFreigegeben(seite, { text });
+  assert.throws(t(FREI, 'team'), /unbekannter Rechtstext: team/);
+  assert.throws(t('[]'), /muss ein Objekt sein/);
+  assert.throws(t('null'), /muss ein Objekt sein/);
+  assert.throws(t('{}'), /impressum muss ein Objekt sein/);
+  assert.throws(t('{"impressum":{},"agb":{}}'), /unbekannte Einträge agb/);
+  assert.throws(t('{"impressum":[]}'), /impressum muss ein Objekt sein/);
+  assert.throws(
+    t('{"impressum":{"reviewed_by":"Product Owner","ok":true}}'),
+    /unbekannte Felder ok/,
+  );
+  assert.throws(t('{"impressum":{},"impressum":{}}'), /doppelter/);
+});
+
+test('rechtstextFreigegeben: liest content/legal.json aus dem Repository (beide offen)', () => {
+  assert.equal(rechtstextFreigegeben('impressum'), false);
+  assert.equal(rechtstextFreigegeben('datenschutz'), false);
 });

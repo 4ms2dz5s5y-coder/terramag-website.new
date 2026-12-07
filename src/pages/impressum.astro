@@ -1,17 +1,21 @@
 ---
 import Base from '../layouts/Base.astro';
-import { leseImpressum } from '../../scripts/personendaten.mjs';
+import { leseImpressum, rechtstextFreigegeben } from '../../scripts/personendaten.mjs';
+// Als Text eingebunden, damit der Build die Datei unabhängig vom Ausgabeordner findet.
+import freigaben from '../../content/legal.json?raw';
 
 // Name und Anschrift kommen nur aus TM_IMPRESSUM_JSON (Produktion), nie aus dem Repository (OD-15b, OD-41).
 // Ohne die Variable bleibt die Seite Platzhalter; ein Produktionsbuild bricht dann ab.
 // Die Kontaktadresse steht wie im Fuß absichtlich entitäts-kodiert im Quelltext.
 const daten = leseImpressum(process.env);
+// Fertig erst mit Freigabe des Rechtstexts (content/legal.json); in Produktion sonst LEGAL_UNREVIEWED.
+const freigegeben = rechtstextFreigegeben('impressum', { env: process.env, text: freigaben });
 ---
 
 <Base
   title="Impressum | ReoMag"
   description="Impressum von ReoMag (in Gründung): Anbieterkennzeichnung nach § 5 DDG."
-  fertig={daten !== null}
+  fertig={daten !== null && freigegeben}
 >
   <h1>Impressum</h1>
 
@@ -19,9 +23,7 @@ const daten = leseImpressum(process.env);
     <h2>Angaben gemäß § 5 Digitale-Dienste-Gesetz (DDG)</h2>
     {daten ? (
       <p>
-        ReoMag (in Gründung)
-        <br />
-        vertreten durch {daten.name}
+        {daten.name}
         <br />
         {daten.strasse}
         <br />
@@ -31,8 +33,9 @@ const daten = leseImpressum(process.env);
       <p>Name und Anschrift werden vor der Veröffentlichung ergänzt.</p>
     )}
     <p>
-      ReoMag ist ein Gründungsvorhaben und noch keine eingetragene Gesellschaft. Es gibt daher
-      keinen Registereintrag und keine Umsatzsteuer-Identifikationsnummer.
+      Die Website gehört zum Gründungsvorhaben ReoMag. ReoMag ist noch keine Gesellschaft; Anbieter
+      ist die oben genannte Privatperson. Es gibt daher keinen Registereintrag und keine
+      Umsatzsteuer-Identifikationsnummer.
     </p>
   </section>
 

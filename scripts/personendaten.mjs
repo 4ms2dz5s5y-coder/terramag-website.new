@@ -3,7 +3,15 @@
 // Fehlt eine Variable, liefern die Funktionen null: Die Seite bleibt Platzhalter, und der Platzhalter-Wächter
 // stoppt einen Produktionsbuild. Ist eine Variable gesetzt, aber ungültig, wirft die Funktion (fail closed):
 // Lieber ein abgebrochener Build als eine Seite mit falschen oder halben Angaben.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { parseStrict } from './strict-json.mjs';
+import { isProduction } from './placeholder-guard.mjs';
+
+/** Freigabe der Rechtstexte durch den Product Owner (P-LEGAL-IMPRESSUM, P-LEGAL-PRIVACY). Sensibler Pfad. */
+export const RECHTSTEXT_PFAD = fileURLToPath(new URL('../content/legal.json', import.meta.url));
+const RECHTSTEXTE = ['impressum', 'datenschutz'];
+const FREIGABE_FELDER = ['reviewed_by', 'approved_at'];
 
 const MAX_LAENGE = 200;
 /** Steuerzeichen und unsichtbare Formatzeichen sind in Namen und Anschriften nie gewollt. */
@@ -62,4 +70,38 @@ export function leseTeam(env = {}) {
   const namen = new Set(team.map((p) => p.name));
   if (namen.size !== team.length) throw new Error('TM_TEAM_JSON: doppelter Name');
   return team;
+}
+
+/**
+ * Prüft die Freigabe eines Rechtstexts in content/legal.json: reviewed_by "Product Owner" und approved_at als
+ * Datum JJJJ-MM-TT. Ohne Freigabe liefert die Funktion false (die Seite bleibt Platzhalter); in einem
+ * Produktionsbuild wirft sie LEGAL_UNREVIEWED. Eine fehlerhafte Datei wirft immer (fail closed).
+ */
+export function rechtstextFreigegeben(seite, { env = {}, text } = {}) {
+  if (!RECHTSTEXTE.includes(seite)) throw new Error(`unbekannter Rechtstext: ${seite}`);
+  const alle = parseStrict(text ?? readFileSync(RECHTSTEXT_PFAD, 'utf8'));
+  if (alle === null || typeof alle !== 'object' || Array.isArray(alle)) {
+    throw new Error('content/legal.json: muss ein Objekt sein');
+  }
+  const fremd = Object.keys(alle).filter((k) => !RECHTSTEXTE.includes(k));
+  if (fremd.length > 0)
+    throw new Error(`content/legal.json: unbekannte Einträge ${fremd.join(', ')}`);
+  const eintrag = alle[seite];
+  if (eintrag === null || typeof eintrag !== 'object' || Array.isArray(eintrag)) {
+    throw new Error(`content/legal.json: ${seite} muss ein Objekt sein`);
+  }
+  const unbekannt = Object.keys(eintrag).filter((k) => !FREIGABE_FELDER.includes(k));
+  if (unbekannt.length > 0) {
+    throw new Error(`content/legal.json: ${seite}: unbekannte Felder ${unbekannt.join(', ')}`);
+  }
+  const frei =
+    eintrag.reviewed_by === 'Product Owner' &&
+    typeof eintrag.approved_at === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(eintrag.approved_at);
+  if (!frei && isProduction(env)) {
+    throw new Error(
+      `LEGAL_UNREVIEWED: ${seite} ist nicht vom Product Owner freigegeben (content/legal.json)`,
+    );
+  }
+  return frei;
 }

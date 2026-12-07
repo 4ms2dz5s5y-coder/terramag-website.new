@@ -10,7 +10,10 @@ test('Kontakt: E-Mail-Link, Hinweis auf kein Angebot und Link zur Datenschutzerk
   await page.goto('/kontakt/');
   const link = page.locator('main a[href^="mailto:"]');
   await expect(link).toHaveCount(1);
-  await expect(link).toHaveAttribute('href', `mailto:${ADRESSE}`);
+  await expect(link).toHaveAttribute(
+    'href',
+    `mailto:${ADRESSE}?subject=Investorenanfrage%20ReoMag`,
+  );
   await expect(link).toHaveText(ADRESSE);
   await expect(page.locator('main')).toContainText('kein Angebot');
   await expect(page.locator('main a[href="/datenschutz/"]')).toHaveCount(1);
@@ -36,7 +39,14 @@ for (const [pfad, hinweis] of [
 test('Datenschutz nennt Cloudflare, Gmail, zwölf Monate und keine Cookies', async ({ page }) => {
   await page.goto('/datenschutz/');
   const main = page.locator('main');
-  for (const text of ['Cloudflare', 'Gmail', 'zwölf Monate', 'keine Cookies', 'BayLDA']) {
+  for (const text of [
+    'Cloudflare',
+    'Cloudflare Access',
+    'Gmail',
+    'zwölf Monate',
+    'Wir setzen keine Cookies',
+    'BayLDA',
+  ]) {
     await expect(main).toContainText(text);
   }
 });

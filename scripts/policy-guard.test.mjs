@@ -268,6 +268,7 @@ test('GUARDED_GLOBS: vollständige Liste der geschützten Pfade', () => {
     'coverage-baseline.json',
     'license-policy.json',
     'content/claims.json',
+    'content/legal.json',
     'CONTRIBUTING.md',
     'pii-large-blobs.json',
     'osv-scanner.toml',
