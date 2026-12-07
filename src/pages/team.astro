@@ -1,8 +1,25 @@
 ---
 import Base from '../layouts/Base.astro';
+import { leseTeam } from '../../scripts/personendaten.mjs';
+
+// Namen kommen nur aus TM_TEAM_JSON (Produktion), jeweils mit Verweis auf die schriftliche Einwilligung
+// (OD-11c). Nur Namen: keine Rollen, Fotos oder Lebensläufe (OD-11b). Ohne die Variable bleibt die Seite
+// Platzhalter; ein Produktionsbuild bricht dann ab.
+const team = leseTeam(process.env);
 ---
 
-<Base title="Team | ReoMag" description="ReoMag, Team: Inhalt folgt.">
+<Base title="Team | ReoMag" description="Das Gründungsteam von ReoMag." fertig={team !== null}>
   <h1>Team</h1>
-  <p>Hier stellen wir bald das Team vor.</p>
+  {team ? (
+    <section>
+      <p>ReoMag wird von einem kleinen Gründungsteam aufgebaut:</p>
+      <ul class="team">
+        {team.map((p) => (
+          <li>{p.name}</li>
+        ))}
+      </ul>
+    </section>
+  ) : (
+    <p>Hier stellen wir bald das Team vor.</p>
+  )}
 </Base>

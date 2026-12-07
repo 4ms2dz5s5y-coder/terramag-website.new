@@ -14,7 +14,11 @@ const FUSS = [
   { href: '/datenschutz/', text: 'Datenschutz' },
 ];
 const ZIELE = [...NAV, ...FUSS].map((link) => link.href);
-/** Fertige Seiten: indexierbar, ohne noindex. Alle übrigen sind Platzhalter. */
+/**
+ * Fertige Seiten: indexierbar, ohne noindex. Alle übrigen sind Platzhalter. Kontakt, Team, Impressum und
+ * Datenschutz bleiben im Test-Build Platzhalter: Personendaten gibt es nur in Produktion, und die Rechtstexte
+ * sind noch nicht freigegeben (content/legal.json, scripts/personendaten.mjs).
+ */
 const FERTIG = ['/', '/technologie/', '/markt/'];
 
 const GROESSEN = [

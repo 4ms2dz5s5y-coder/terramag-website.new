@@ -83,6 +83,8 @@ Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verän
 - `.prettierrc`, `.prettierignore`, `.editorconfig`, `eslint.config.*`, `*.config.*`
 - `coverage-policy.json`, `coverage-baseline.json`, `license-policy.json` (Abdeckung und Lizenz)
 - `content/claims.json` (Aussagen-Register; Freigabe jeder Aussage durch den Product Owner, siehe „Aussagen-Register (Claims)“)
+- `content/legal.json` (Freigabe der Rechtstexte Impressum und Datenschutz durch den Product Owner; ohne Freigabe bleiben die Seiten Platzhalter, ein Produktionsbuild bricht mit LEGAL_UNREVIEWED ab)
+- `src/pages/impressum.astro`, `src/pages/datenschutz.astro`, `src/pages/kontakt.astro`, `src/pages/team.astro` (Rechtsseiten: rufen Freigabe und Personendaten über scripts/personendaten.mjs ab)
 - `CONTRIBUTING.md` (diese Regeln, auch die Positivliste nach OD-38; nur der Product Owner gibt Änderungen frei)
 - `pii-large-blobs.json` (geprüfte große Dateien), `osv-scanner.toml` (Ausnahmen der Schwachstellenprüfung), `.review/**` (Prüfverfahren: Schema, Prompts, Bewertungskorpus)
 - `public/_headers`, `public/_redirects`
@@ -239,7 +241,7 @@ Außerdem gilt: Zufallstreffer sind möglich. Die kompakte Suche verbindet Wört
 
 ### Nicht in diesem Paket
 
-`CONSENT_MISSING` (Einwilligung) und `LEGAL_UNREVIEWED` (rechtliche Prüfung) gehören zu den Paketen Team und Recht und sind hier nicht umgesetzt.
+`LEGAL_UNREVIEWED` (rechtliche Prüfung) setzt `scripts/personendaten.mjs` um (Freigabe in `content/legal.json`). `CONSENT_MISSING` (Einwilligung) deckt das Pflichtfeld `consent_ref` je Person in `TM_TEAM_JSON` ab; den Nachweis prüft der Product Owner, bevor er die Variable setzt.
 
 ### Abweichungen vom Arbeitspaket P-CONTRACT-01
 
