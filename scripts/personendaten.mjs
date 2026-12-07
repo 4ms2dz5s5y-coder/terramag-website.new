@@ -1,5 +1,6 @@
 // Personendaten für Impressum, Datenschutz und Team. Sie stehen nie im Repository, sondern nur in den
 // Umgebungsvariablen TM_IMPRESSUM_JSON und TM_TEAM_JSON (Cloudflare, Produktion; CONTRIBUTING, OD-15b, OD-11c).
+// Nur ein Produktionsbuild (isProduction) liest sie; Vorschau- und Testbuilds zeigen nie Personendaten.
 // Fehlt eine Variable, liefern die Funktionen null: Die Seite bleibt Platzhalter, und der Platzhalter-Wächter
 // stoppt einen Produktionsbuild. Ist eine Variable gesetzt, aber ungültig, wirft die Funktion (fail closed):
 // Lieber ein abgebrochener Build als eine Seite mit falschen oder halben Angaben.
@@ -39,6 +40,13 @@ function genauDieFelder(obj, felder, wo) {
   return Object.fromEntries(felder.map((f) => [f, text(obj[f], f, wo)]));
 }
 
+/** Echtes Kalenderdatum JJJJ-MM-TT ab 2026 (keine Fantasiedaten wie 2026-13-45 oder 0000-00-00). */
+function gueltigesDatum(wert) {
+  if (typeof wert !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(wert)) return false;
+  const d = new Date(`${wert}T00:00:00Z`);
+  return d.getUTCFullYear() >= 2026 && d.toISOString().slice(0, 10) === wert;
+}
+
 function leer(roh) {
   return roh === undefined || roh === null || roh.trim() === '';
 }
@@ -49,7 +57,7 @@ function leer(roh) {
  */
 export function leseImpressum(env = {}) {
   const roh = env.TM_IMPRESSUM_JSON;
-  if (leer(roh)) return null;
+  if (!isProduction(env) || leer(roh)) return null;
   const daten = genauDieFelder(parseStrict(roh), IMPRESSUM_FELDER, 'TM_IMPRESSUM_JSON');
   if (!/^\d{5}$/.test(daten.plz)) throw new Error('TM_IMPRESSUM_JSON: plz muss fünfstellig sein');
   return daten;
@@ -61,7 +69,7 @@ export function leseImpressum(env = {}) {
  */
 export function leseTeam(env = {}) {
   const roh = env.TM_TEAM_JSON;
-  if (leer(roh)) return null;
+  if (!isProduction(env) || leer(roh)) return null;
   const liste = parseStrict(roh);
   if (!Array.isArray(liste) || liste.length === 0) {
     throw new Error('TM_TEAM_JSON: muss eine nicht leere Liste sein');
@@ -94,14 +102,25 @@ export function rechtstextFreigegeben(seite, { env = {}, text } = {}) {
   if (unbekannt.length > 0) {
     throw new Error(`content/legal.json: ${seite}: unbekannte Felder ${unbekannt.join(', ')}`);
   }
-  const frei =
-    eintrag.reviewed_by === 'Product Owner' &&
-    typeof eintrag.approved_at === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(eintrag.approved_at);
+  const frei = eintrag.reviewed_by === 'Product Owner' && gueltigesDatum(eintrag.approved_at);
   if (!frei && isProduction(env)) {
     throw new Error(
       `LEGAL_UNREVIEWED: ${seite} ist nicht vom Product Owner freigegeben (content/legal.json)`,
     );
   }
   return frei;
+}
+
+/**
+ * Inhalt und Status einer Rechtsseite in einem Schritt, damit die Seiten die Freigabe nicht umgehen können:
+ * impressum und datenschutz brauchen die Freigabe ihres Texts und die Personendaten (nur Produktion), kontakt
+ * enthält Datenschutzhinweise und braucht deshalb die Freigabe der Datenschutzerklärung. Ohne Freigabe:
+ * { daten: null, fertig: false }, in Produktion LEGAL_UNREVIEWED.
+ */
+export function rechtsseite(seite, { env = {}, text } = {}) {
+  const text_ = seite === 'kontakt' ? 'datenschutz' : seite;
+  const frei = rechtstextFreigegeben(text_, { env, text });
+  if (seite === 'kontakt') return { daten: null, fertig: frei };
+  const daten = frei ? leseImpressum(env) : null;
+  return { daten, fertig: daten !== null };
 }

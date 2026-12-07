@@ -1,21 +1,20 @@
 ---
 import Base from '../layouts/Base.astro';
-import { leseImpressum, rechtstextFreigegeben } from '../../scripts/personendaten.mjs';
+import { rechtsseite } from '../../scripts/personendaten.mjs';
 // Als Text eingebunden, damit der Build die Datei unabhängig vom Ausgabeordner findet.
 import freigaben from '../../content/legal.json?raw';
 
 // Name und Anschrift kommen nur aus TM_IMPRESSUM_JSON (Produktion), nie aus dem Repository (OD-15b, OD-41).
 // Ohne die Variable bleibt die Seite Platzhalter; ein Produktionsbuild bricht dann ab.
 // Die Kontaktadresse steht wie im Fuß absichtlich entitäts-kodiert im Quelltext.
-const daten = leseImpressum(process.env);
-// Fertig erst mit Freigabe des Rechtstexts (content/legal.json); in Produktion sonst LEGAL_UNREVIEWED.
-const freigegeben = rechtstextFreigegeben('impressum', { env: process.env, text: freigaben });
+// Daten nur mit Freigabe des Rechtstexts (content/legal.json) und nur in Produktion; sonst LEGAL_UNREVIEWED.
+const { daten, fertig } = rechtsseite('impressum', { env: process.env, text: freigaben });
 ---
 
 <Base
   title="Impressum | ReoMag"
   description="Impressum von ReoMag (in Gründung): Anbieterkennzeichnung nach § 5 DDG."
-  fertig={daten !== null && freigegeben}
+  fertig={fertig}
 >
   <h1>Impressum</h1>
 

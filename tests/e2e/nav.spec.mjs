@@ -15,10 +15,11 @@ const FUSS = [
 ];
 const ZIELE = [...NAV, ...FUSS].map((link) => link.href);
 /**
- * Fertige Seiten: indexierbar, ohne noindex. Alle übrigen sind Platzhalter. Team, Impressum und Datenschutz
- * sind im Test-Build Platzhalter, weil ihre Personendaten nur in Produktion gesetzt sind (personendaten.mjs).
+ * Fertige Seiten: indexierbar, ohne noindex. Alle übrigen sind Platzhalter. Kontakt, Team, Impressum und
+ * Datenschutz bleiben im Test-Build Platzhalter: Personendaten gibt es nur in Produktion, und die Rechtstexte
+ * sind noch nicht freigegeben (content/legal.json, scripts/personendaten.mjs).
  */
-const FERTIG = ['/', '/technologie/', '/markt/', '/kontakt/'];
+const FERTIG = ['/', '/technologie/', '/markt/'];
 
 const GROESSEN = [
   ['Desktop', { width: 1280, height: 800 }],

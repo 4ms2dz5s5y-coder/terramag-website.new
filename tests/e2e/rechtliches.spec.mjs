@@ -25,11 +25,12 @@ test('Kontakt: Adresse steht im ausgelieferten HTML nur entitäts-kodiert', asyn
 });
 
 for (const [pfad, hinweis] of [
+  ['/kontakt/', 'Was mit Ihrer E-Mail passiert'],
   ['/impressum/', 'werden vor der Veröffentlichung ergänzt'],
   ['/datenschutz/', 'werden vor der Veröffentlichung ergänzt'],
   ['/team/', 'Hier stellen wir bald das Team vor.'],
 ]) {
-  test(`${pfad} ohne Produktionsdaten: nur Hinweis, Platzhalter`, async ({ page }) => {
+  test(`${pfad} ohne Freigabe und Produktionsdaten: Platzhalter`, async ({ page }) => {
     await page.goto(pfad);
     await expect(page.locator('main')).toContainText(hinweis);
     await expect(page.locator('body')).toHaveAttribute('data-seitenstatus', 'platzhalter');
@@ -44,7 +45,7 @@ test('Datenschutz nennt Cloudflare, Gmail, zwölf Monate und keine Cookies', asy
     'Cloudflare Access',
     'Gmail',
     'zwölf Monate',
-    'Wir setzen keine Cookies',
+    'Wir selbst setzen keine Cookies',
     'BayLDA',
   ]) {
     await expect(main).toContainText(text);

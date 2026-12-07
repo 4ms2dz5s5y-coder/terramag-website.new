@@ -84,6 +84,7 @@ Diese Dateien können die Prüfungen oder die Sicherheit der Seite selbst verän
 - `coverage-policy.json`, `coverage-baseline.json`, `license-policy.json` (Abdeckung und Lizenz)
 - `content/claims.json` (Aussagen-Register; Freigabe jeder Aussage durch den Product Owner, siehe „Aussagen-Register (Claims)“)
 - `content/legal.json` (Freigabe der Rechtstexte Impressum und Datenschutz durch den Product Owner; ohne Freigabe bleiben die Seiten Platzhalter, ein Produktionsbuild bricht mit LEGAL_UNREVIEWED ab)
+- `src/pages/impressum.astro`, `src/pages/datenschutz.astro`, `src/pages/kontakt.astro`, `src/pages/team.astro` (Rechtsseiten: rufen Freigabe und Personendaten über scripts/personendaten.mjs ab)
 - `CONTRIBUTING.md` (diese Regeln, auch die Positivliste nach OD-38; nur der Product Owner gibt Änderungen frei)
 - `pii-large-blobs.json` (geprüfte große Dateien), `osv-scanner.toml` (Ausnahmen der Schwachstellenprüfung), `.review/**` (Prüfverfahren: Schema, Prompts, Bewertungskorpus)
 - `public/_headers`, `public/_redirects`

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { leseImpressum, leseTeam, rechtstextFreigegeben } from './personendaten.mjs';
+import { leseImpressum, leseTeam, rechtsseite, rechtstextFreigegeben } from './personendaten.mjs';
 
 // Nur erfundene Testdaten (keine echten Personen, CONTRIBUTING).
+const PROD = { TM_PRODUCTION: '1' };
 const IMPRESSUM = {
   name: 'Testperson Eins',
   strasse: 'Testanschrift A',
@@ -13,19 +14,23 @@ const IMPRESSUM = {
 test('leseImpressum: fehlende oder leere Variable ergibt null', () => {
   assert.equal(leseImpressum(), null);
   assert.equal(leseImpressum({}), null);
-  assert.equal(leseImpressum({ TM_IMPRESSUM_JSON: '' }), null);
-  assert.equal(leseImpressum({ TM_IMPRESSUM_JSON: '   ' }), null);
+  assert.equal(leseImpressum(PROD), null);
+  assert.equal(leseImpressum({ ...PROD, TM_IMPRESSUM_JSON: '' }), null);
+  assert.equal(leseImpressum({ ...PROD, TM_IMPRESSUM_JSON: '   ' }), null);
 });
 
 test('leseImpressum: gültige Daten werden getrimmt zurückgegeben', () => {
   const roh = JSON.stringify({ ...IMPRESSUM, name: '  Testperson Eins ' });
-  assert.deepEqual(leseImpressum({ TM_IMPRESSUM_JSON: roh }), IMPRESSUM);
+  assert.deepEqual(leseImpressum({ ...PROD, TM_IMPRESSUM_JSON: roh }), IMPRESSUM);
 });
 
 test('leseImpressum: ungültige Daten werfen (fail closed)', () => {
-  const fall = (obj) => () => leseImpressum({ TM_IMPRESSUM_JSON: JSON.stringify(obj) });
-  assert.throws(() => leseImpressum({ TM_IMPRESSUM_JSON: '{' }), SyntaxError);
-  assert.throws(() => leseImpressum({ TM_IMPRESSUM_JSON: '{"name":"a","name":"b"}' }), /doppelter/);
+  const fall = (obj) => () => leseImpressum({ ...PROD, TM_IMPRESSUM_JSON: JSON.stringify(obj) });
+  assert.throws(() => leseImpressum({ ...PROD, TM_IMPRESSUM_JSON: '{' }), SyntaxError);
+  assert.throws(
+    () => leseImpressum({ ...PROD, TM_IMPRESSUM_JSON: '{"name":"a","name":"b"}' }),
+    /doppelter/,
+  );
   assert.throws(fall([]), /Objekt/);
   assert.throws(fall(null), /Objekt/);
   assert.throws(fall('x'), /Objekt/);
@@ -42,7 +47,7 @@ test('leseImpressum: ungültige Daten werfen (fail closed)', () => {
 
 test('leseTeam: fehlende oder leere Variable ergibt null', () => {
   assert.equal(leseTeam(), null);
-  assert.equal(leseTeam({ TM_TEAM_JSON: ' ' }), null);
+  assert.equal(leseTeam({ ...PROD, TM_TEAM_JSON: ' ' }), null);
 });
 
 test('leseTeam: gültige Liste mit Einwilligungsverweis', () => {
@@ -50,11 +55,11 @@ test('leseTeam: gültige Liste mit Einwilligungsverweis', () => {
     { name: 'Testperson Eins', consent_ref: 'EV-900' },
     { name: 'Testperson Zwei', consent_ref: 'EV-901' },
   ];
-  assert.deepEqual(leseTeam({ TM_TEAM_JSON: JSON.stringify(team) }), team);
+  assert.deepEqual(leseTeam({ ...PROD, TM_TEAM_JSON: JSON.stringify(team) }), team);
 });
 
 test('leseTeam: ungültige Daten werfen (fail closed)', () => {
-  const fall = (wert) => () => leseTeam({ TM_TEAM_JSON: JSON.stringify(wert) });
+  const fall = (wert) => () => leseTeam({ ...PROD, TM_TEAM_JSON: JSON.stringify(wert) });
   assert.throws(fall({}), /nicht leere Liste/);
   assert.throws(fall([]), /nicht leere Liste/);
   assert.throws(fall([{ name: 'Testperson Eins' }]), /\[0\]: consent_ref muss/);
@@ -74,7 +79,6 @@ const FREI = JSON.stringify({
   impressum: { reviewed_by: 'Product Owner', approved_at: '2026-12-07' },
   datenschutz: { reviewed_by: '', approved_at: '' },
 });
-const PROD = { TM_PRODUCTION: '1' };
 
 test('rechtstextFreigegeben: freigegeben nur mit Product Owner und Datum', () => {
   assert.equal(rechtstextFreigegeben('impressum', { text: FREI }), true);
@@ -113,7 +117,55 @@ test('rechtstextFreigegeben: fehlerhafte Datei wirft immer (fail closed)', () =>
   assert.throws(t('{"impressum":{},"impressum":{}}'), /doppelter/);
 });
 
-test('rechtstextFreigegeben: liest content/legal.json aus dem Repository (beide offen)', () => {
-  assert.equal(rechtstextFreigegeben('impressum'), false);
-  assert.equal(rechtstextFreigegeben('datenschutz'), false);
+test('rechtstextFreigegeben: liest content/legal.json aus dem Repository', () => {
+  // Nur Form und Lesbarkeit: der Inhalt ändert sich mit der Freigabe durch den Product Owner.
+  assert.equal(typeof rechtstextFreigegeben('impressum'), 'boolean');
+  assert.equal(typeof rechtstextFreigegeben('datenschutz'), 'boolean');
+});
+
+test('Personendaten nur in Produktion: Vorschau und Test ignorieren gesetzte Variablen', () => {
+  const roh = JSON.stringify(IMPRESSUM);
+  assert.equal(leseImpressum({ TM_IMPRESSUM_JSON: roh }), null);
+  assert.equal(
+    leseImpressum({ TM_IMPRESSUM_JSON: roh, CF_PAGES: '1', CF_PAGES_BRANCH: 'main' }),
+    null,
+  );
+  assert.equal(leseTeam({ TM_TEAM_JSON: '[{"name":"A","consent_ref":"EV-1"}]' }), null);
+  // Selbst ungültige Werte werden außerhalb der Produktion nicht gelesen.
+  assert.equal(leseImpressum({ TM_IMPRESSUM_JSON: '{' }), null);
+});
+
+test('rechtstextFreigegeben: approved_at muss ein echtes Datum ab 2026 sein', () => {
+  const mit = (approved_at) =>
+    rechtstextFreigegeben('impressum', {
+      text: JSON.stringify({ impressum: { reviewed_by: 'Product Owner', approved_at } }),
+    });
+  assert.equal(mit('2026-12-07'), true);
+  assert.equal(mit('2026-13-45'), false);
+  assert.equal(mit('2026-02-30'), false);
+  assert.equal(mit('0000-00-00'), false);
+  assert.equal(mit('2025-12-31'), false);
+});
+
+test('rechtsseite: Daten und fertig nur mit Freigabe und in Produktion', () => {
+  const env = { ...PROD, TM_IMPRESSUM_JSON: JSON.stringify(IMPRESSUM) };
+  const beide = JSON.stringify({
+    impressum: { reviewed_by: 'Product Owner', approved_at: '2026-12-07' },
+    datenschutz: { reviewed_by: 'Product Owner', approved_at: '2026-12-07' },
+  });
+  assert.deepEqual(rechtsseite('impressum', { env, text: beide }), {
+    daten: IMPRESSUM,
+    fertig: true,
+  });
+  assert.deepEqual(rechtsseite('kontakt', { env, text: beide }), { daten: null, fertig: true });
+  // Vorschau: freigegeben, aber keine Personendaten, also Platzhalter.
+  assert.deepEqual(rechtsseite('datenschutz', { env: { TM_IMPRESSUM_JSON: '{}' }, text: beide }), {
+    daten: null,
+    fertig: false,
+  });
+  // Ohne Freigabe außerhalb der Produktion: Platzhalter; in Produktion LEGAL_UNREVIEWED.
+  assert.deepEqual(rechtsseite('kontakt', { text: FREI }), { daten: null, fertig: false });
+  assert.deepEqual(rechtsseite('datenschutz', { text: FREI }), { daten: null, fertig: false });
+  assert.throws(() => rechtsseite('kontakt', { env, text: FREI }), /LEGAL_UNREVIEWED: datenschutz/);
+  assert.throws(() => rechtsseite('agb', { text: beide }), /unbekannter Rechtstext: agb/);
 });

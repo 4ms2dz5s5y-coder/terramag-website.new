@@ -1,13 +1,18 @@
 ---
 import Base from '../layouts/Base.astro';
+import { rechtsseite } from '../../scripts/personendaten.mjs';
+// Als Text eingebunden, damit der Build die Datei unabhängig vom Ausgabeordner findet.
+import freigaben from '../../content/legal.json?raw';
 
+// Die Seite enthält Datenschutzhinweise: fertig erst mit Freigabe der Datenschutzerklärung (content/legal.json).
+const { fertig } = rechtsseite('kontakt', { env: process.env, text: freigaben });
 // Die Kontaktadresse steht wie im Fuß absichtlich entitäts-kodiert im Quelltext (P-CONTENT-CONTACT).
 ---
 
 <Base
   title="Kontakt | ReoMag"
   description="Kontakt zu ReoMag: Schreiben Sie uns eine E-Mail, wenn Sie mehr über unser Vorhaben erfahren möchten."
-  fertig={true}
+  fertig={fertig}
 >
   <h1>Kontakt</h1>
 
