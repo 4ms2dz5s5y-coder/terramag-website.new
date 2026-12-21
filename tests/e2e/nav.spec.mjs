@@ -1,6 +1,7 @@
 // Tests der Navigation und der Fußzeile: Erreichbarkeit der Ziele, Markierung der aktuellen Seite,
 // Seitenstatus (Platzhalter mit noindex) und Tastaturbedienung mit sichtbarem Fokus. Läuft auf Desktop- und Mobil-Größe.
 import { test, expect } from '@playwright/test';
+import { FERTIGE_SEITEN } from './freigabe.mjs';
 
 const NAV = [
   { href: '/', text: 'Start' },
@@ -15,11 +16,11 @@ const FUSS = [
 ];
 const ZIELE = [...NAV, ...FUSS].map((link) => link.href);
 /**
- * Fertige Seiten: indexierbar, ohne noindex. Alle übrigen sind Platzhalter. Kontakt, Team, Impressum und
- * Datenschutz bleiben im Test-Build Platzhalter: Personendaten gibt es nur in Produktion, und die Rechtstexte
- * sind noch nicht freigegeben (content/legal.json, scripts/personendaten.mjs).
+ * Fertige Seiten: indexierbar, ohne noindex. Alle übrigen sind Platzhalter. Team, Impressum und Datenschutz bleiben
+ * im Test-Build Platzhalter, weil Personendaten nur in Produktion gelesen werden; Kontakt hängt an der Freigabe der
+ * Datenschutzerklärung (tests/e2e/freigabe.mjs).
  */
-const FERTIG = ['/', '/technologie/', '/markt/'];
+const FERTIG = FERTIGE_SEITEN;
 
 const GROESSEN = [
   ['Desktop', { width: 1280, height: 800 }],

@@ -1,6 +1,7 @@
 // Tests der Kontaktseite und der Seiten mit Personendaten (Impressum, Datenschutz, Team). Im Test-Build fehlen
 // TM_IMPRESSUM_JSON und TM_TEAM_JSON: Die Seiten zeigen dann nur den Hinweis und keine Personendaten.
 import { test, expect } from '@playwright/test';
+import { KONTAKT_FERTIG } from './freigabe.mjs';
 
 const ADRESSE = 'kontakt@terramag.eu';
 
@@ -24,16 +25,16 @@ test('Kontakt: Adresse steht im ausgelieferten HTML nur entitäts-kodiert', asyn
   expect(html).not.toContain(ADRESSE);
 });
 
-for (const [pfad, hinweis] of [
-  ['/kontakt/', 'Was mit Ihrer E-Mail passiert'],
-  ['/impressum/', 'werden vor der Veröffentlichung ergänzt'],
-  ['/datenschutz/', 'werden vor der Veröffentlichung ergänzt'],
-  ['/team/', 'Hier stellen wir bald das Team vor.'],
+for (const [pfad, hinweis, status] of [
+  ['/kontakt/', 'Was mit Ihrer E-Mail passiert', KONTAKT_FERTIG ? 'fertig' : 'platzhalter'],
+  ['/impressum/', 'werden vor der Veröffentlichung ergänzt', 'platzhalter'],
+  ['/datenschutz/', 'werden vor der Veröffentlichung ergänzt', 'platzhalter'],
+  ['/team/', 'Hier stellen wir bald das Team vor.', 'platzhalter'],
 ]) {
-  test(`${pfad} ohne Freigabe und Produktionsdaten: Platzhalter`, async ({ page }) => {
+  test(`${pfad} ohne Produktionsdaten: Status ${status}`, async ({ page }) => {
     await page.goto(pfad);
     await expect(page.locator('main')).toContainText(hinweis);
-    await expect(page.locator('body')).toHaveAttribute('data-seitenstatus', 'platzhalter');
+    await expect(page.locator('body')).toHaveAttribute('data-seitenstatus', status);
   });
 }
 
