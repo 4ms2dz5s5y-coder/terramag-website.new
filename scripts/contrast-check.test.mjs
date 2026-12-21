@@ -339,7 +339,20 @@ test('main: url()-Tricks aus der Prüfung ergeben 1', () => {
 test('checkDeklarationen: Positivliste für Blöcke, Klammern und Deklarationen', () => {
   const reihe =
     'Blöcke nur in der Reihenfolge :root, dann @media (prefers-color-scheme: dark) mit einem :root';
-  assert.deepEqual(gruende('--farbe-text: #000;'), ['Deklaration außerhalb von :root', reihe]);
+  assert.deepEqual(gruende('--farbe-text: #000;'), [
+    '; außerhalb von :root nicht erlaubt',
+    'Deklaration außerhalb von :root',
+    reihe,
+  ]);
+  // Ein ";" auf oberster Ebene oder im Dunkel-Block macht für den Browser den folgenden Block ungültig.
+  assert.deepEqual(gruende(';' + ROOT('--a: 1')), ['; außerhalb von :root nicht erlaubt']);
+  assert.deepEqual(gruende(ROOT('--a: 1') + '; ' + DUNKEL_BLOCK('--b: 2')), [
+    '; außerhalb von :root nicht erlaubt',
+  ]);
+  assert.deepEqual(
+    gruende(ROOT('--a: 1') + '@media (prefers-color-scheme: dark) { ; :root { --b: 2 } }'),
+    ['; außerhalb von :root nicht erlaubt'],
+  );
   assert.deepEqual(
     gruende(DUNKEL_BLOCK('') + '@media (prefers-color-scheme: dark) { --x: #000 }'),
     ['Deklaration außerhalb von :root', reihe],
@@ -383,6 +396,17 @@ test('checkDeklarationen: Reihenfolge der Blöcke ist fest', () => {
   ]) {
     assert.ok(gruende(css).includes(reihe), css);
   }
+});
+
+test('main: Semikolon vor dem dunklen Block ergibt 1', () => {
+  const css = ECHTE_TOKENS.replace(
+    '\n@media (prefers-color-scheme: dark)',
+    ';\n@media (prefers-color-scheme: dark)',
+  );
+  assert.notEqual(css, ECHTE_TOKENS);
+  const { zeilen, log } = sammler();
+  assert.equal(main({ readFile: () => css, log }), 1);
+  assert.ok(zeilen.fehler.some((z) => z.includes('; außerhalb von :root')));
 });
 
 test('main: :root nach dem dunklen Block ergibt 1', () => {

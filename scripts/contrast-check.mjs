@@ -144,6 +144,8 @@ function zerlegung(css) {
       stapel.pop();
       continue;
     } else if (zeichen === ';') {
+      // Außerhalb von :root beginnt ";" für den Browser einen Selektor und macht den folgenden Block ungültig.
+      if (stapel.at(-1) !== ':root') fehler.add('; außerhalb von :root nicht erlaubt');
       abschliessen();
       continue;
     }
