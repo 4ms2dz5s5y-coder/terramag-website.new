@@ -5,7 +5,8 @@
 // gesetzt wird, ist nur diese Form erlaubt (sonst TOKEN_DEKLARATION): außerhalb von
 // @media (prefers-color-scheme: dark) --farbe-x und --dunkel-x je genau einmal mit Hex-Wert; innerhalb nur
 // --farbe-x: var(--dunkel-x), bei vorhandenem dunklem Schema genau einmal je --farbe-x. Namen nur in Kleinbuchstaben,
-// Ziffern und Bindestrichen, ohne CSS-Escapes.
+// Ziffern und Bindestrichen; Backslashes (CSS-Escapes) sind in der ganzen Datei verboten. Kontrastwerte und Formprüfung
+// lesen dieselbe kommentarfreie Zerlegung.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from './coverage-lib.mjs';
@@ -33,29 +34,35 @@ export const PAIRS = [
   { fg: '--farbe-text', bg: '--farbe-akzent-hell' },
 ];
 
-// Farbeigenschaften mit Hex-Wert (#rrggbb oder #rgb); die Länge 6 steht vor 3, damit die Alternative eindeutig ist.
-const TOKEN_RE = /(--farbe-[a-z0-9-]+)\s*:\s*(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))\s*;/g;
-
-/** Liest alle --farbe-*-Eigenschaften aus einem CSS-Text. Liefert eine Map von Name (mit --farbe-) auf Hex-Wert. */
+/**
+ * Liest alle --farbe-*-Eigenschaften mit Hex-Wert (#rrggbb oder #rgb) außerhalb des dunklen Blocks. Liefert eine Map
+ * von Name (mit --farbe-) auf Hex-Wert. Grundlage ist dieselbe Zerlegung wie für checkDeklarationen: Kommentare und
+ * Teilstrings fremder Eigenschaften zählen nicht.
+ */
 export function parseTokens(css) {
+  return hexWerte(css, '--farbe-', (name) => name);
+}
+
+/** Liest alle --dunkel-*-Farben. Liefert eine Map mit den Rollennamen des hellen Schemas (--farbe-…) als Schlüssel. */
+export function parseDunkel(css) {
+  return hexWerte(css, '--dunkel-', (name) => name.replace('--dunkel-', '--farbe-'));
+}
+
+/** Hex-Werte der Eigenschaften mit dem Präfix, außerhalb des dunklen Blocks, Schlüssel über umbenennen. */
+function hexWerte(css, praefix, umbenennen) {
   const tokens = new Map();
-  for (const [, name, value] of css.matchAll(TOKEN_RE)) tokens.set(name, value);
+  for (const { name, wert, dunkel } of deklarationen(css)) {
+    if (!dunkel && name.startsWith(praefix) && NAME_RE.test(name) && HEX_RE.test(wert)) {
+      tokens.set(umbenennen(name), wert);
+    }
+  }
   return tokens;
 }
 
-// Dunkle Farben (--dunkel-<rolle>: #hex;).
-const DUNKEL_RE = /--dunkel-([a-z0-9-]+)\s*:\s*(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))\s*;/g;
 const KOMMENTAR_RE = /\/\*[\s\S]*?\*\//g;
 const DUNKEL_MEDIA_RE = /^@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)$/i;
 const NAME_RE = /^--(?:farbe|dunkel)-[a-z0-9-]+$/;
 const HEX_RE = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/;
-
-/** Liest alle --dunkel-*-Farben. Liefert eine Map mit den Rollennamen des hellen Schemas (--farbe-…) als Schlüssel. */
-export function parseDunkel(css) {
-  const tokens = new Map();
-  for (const [, rolle, value] of css.matchAll(DUNKEL_RE)) tokens.set(`--farbe-${rolle}`, value);
-  return tokens;
-}
 
 /**
  * Zerlegt CSS (ohne Kommentare) in Deklarationen eigener Eigenschaften. Liefert { name, wert, dunkel }, wobei dunkel
@@ -100,6 +107,8 @@ function deklarationen(css) {
 export function checkDeklarationen(css) {
   const befunde = [];
   const melde = (name, grund) => befunde.push({ code: 'TOKEN_DEKLARATION', name, grund });
+  // CSS-Escapes können Namen verschleiern (auch am Anfang, etwa \\2d-farbe-text); Backslashes sind deshalb verboten.
+  if (css.replace(KOMMENTAR_RE, '').includes('\\')) melde('(Datei)', 'Backslash nicht erlaubt');
   const hexAnzahl = new Map();
   const umleitungen = new Map();
   const farben = new Set();

@@ -228,10 +228,15 @@ test('checkDeklarationen: Großschreibung und CSS-Escapes in Namen werden gemeld
     befund('--DUNKEL-TEXT', grund),
     befund('--Farbe-text', grund),
   ]);
+  const backslash = befund('(Datei)', 'Backslash nicht erlaubt');
   assert.deepEqual(checkDeklarationen('--farbe-\\74 ext: #777; --x\\79: #000'), [
+    backslash,
     befund('--farbe-\\74 ext', grund),
     befund('--x\\79', grund),
   ]);
+  // Escape am Anfang: kein --, also keine erkannte Eigenschaft, aber der Backslash fällt auf.
+  assert.deepEqual(checkDeklarationen('\\2d-farbe-text: #333;'), [backslash]);
+  assert.deepEqual(checkDeklarationen('/* \\ im Kommentar */ --farbe-text: #000;'), []);
 });
 
 test('checkDeklarationen: vertauschte Formen (Umleitung hell, Hex dunkel) werden gemeldet', () => {
@@ -275,6 +280,29 @@ test('main: zu schwaches dunkles Schema ergibt 1 und CONTRAST_FAIL mit Vorsatz d
     ),
   );
   assert.ok(zeilen.fehler.includes('TOKEN_UNKNOWN: dunkel: --farbe-flaeche'));
+});
+
+test('parseTokens/parseDunkel: Kommentare und Teilstrings fremder Eigenschaften zählen nicht', () => {
+  const css =
+    '--farbe-text: #aaaaaa; /* alt: --farbe-text: #16191d; --dunkel-text: #ecebe6; */' +
+    ' --x--farbe-text: #000000; --dunkel-text: #333333; --y--dunkel-text: #eeeeee;' +
+    ' @media (prefers-color-scheme: dark) { :root { --farbe-text: var(--dunkel-text); } }';
+  assert.deepEqual([...parseTokens(css).entries()], [['--farbe-text', '#aaaaaa']]);
+  assert.deepEqual([...parseDunkel(css).entries()], [['--farbe-text', '#333333']]);
+});
+
+test('main: auskommentierter Wert verdeckt den echten nicht (Befund CONTRAST_FAIL)', () => {
+  const css = ECHTE_TOKENS.replace('--dunkel-text: #ecebe6;', '--dunkel-text: #333333;').concat(
+    '/* --dunkel-text: #ecebe6; --farbe-text: #16191d; */',
+  );
+  assert.notEqual(css, ECHTE_TOKENS);
+  const { zeilen, log } = sammler();
+  assert.equal(main({ readFile: () => css, log }), 1);
+  assert.ok(
+    zeilen.fehler.some((z) =>
+      z.startsWith('CONTRAST_FAIL: dunkel: --farbe-text auf --farbe-hintergrund'),
+    ),
+  );
 });
 
 test('main: Farbe an der Prüfung vorbei ergibt 1 und TOKEN_DEKLARATION', () => {
