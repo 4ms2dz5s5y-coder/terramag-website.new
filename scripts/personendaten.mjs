@@ -12,7 +12,15 @@ import { isProduction } from './placeholder-guard.mjs';
 /** Freigabe der Rechtstexte durch den Product Owner (P-LEGAL-IMPRESSUM, P-LEGAL-PRIVACY). Sensibler Pfad. */
 export const RECHTSTEXT_PFAD = fileURLToPath(new URL('../content/legal.json', import.meta.url));
 const RECHTSTEXTE = ['impressum', 'datenschutz'];
-const FREIGABE_FELDER = ['reviewed_by', 'approved_at', 'umfang'];
+const FREIGABE_FELDER = [
+  'reviewed_by',
+  'approved_at',
+  'umfang',
+  'externe_pruefung',
+  'risikoerklaerung',
+];
+/** Nachweis-Verweis ins Planungs-Repository, z. B. EV-040. */
+const NACHWEIS_RE = /^EV-\d{3}$/;
 /**
  * Geltungsbereich einer Freigabe (OD-42). "geschuetzt" (Vorgabe, auch wenn das Feld fehlt): Ein Produktionsbuild
  * ist nur erlaubt, wenn er ausdrücklich als Build hinter Cloudflare Access gekennzeichnet ist
@@ -112,6 +120,15 @@ export function rechtstextFreigegeben(seite, { env = {}, text } = {}) {
   const umfang = eintrag.umfang ?? 'geschuetzt';
   if (!UMFAENGE.includes(umfang)) {
     throw new Error(`content/legal.json: ${seite}: umfang muss geschuetzt oder oeffentlich sein`);
+  }
+  if (umfang === 'oeffentlich') {
+    for (const feld of ['externe_pruefung', 'risikoerklaerung']) {
+      if (typeof eintrag[feld] !== 'string' || !NACHWEIS_RE.test(eintrag[feld])) {
+        throw new Error(
+          `content/legal.json: ${seite}: umfang oeffentlich verlangt ${feld} als Nachweis (EV-…), OD-42`,
+        );
+      }
+    }
   }
   const frei = eintrag.reviewed_by === 'Product Owner' && gueltigesDatum(eintrag.approved_at);
   if (!frei && isProduction(env)) {

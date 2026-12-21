@@ -194,14 +194,45 @@ test('rechtstextFreigegeben: Geltungsbereich geschuetzt verlangt den Build hinte
       /LEGAL_SCOPE/,
     );
   }
-  assert.equal(rechtstextFreigegeben('impressum', { text: mit('oeffentlich'), env: PROD }), true);
+  // oeffentlich nur mit beiden Nachweisen (externe Prüfung, Risikoerklärung).
+  assert.throws(
+    () => rechtstextFreigegeben('impressum', { text: mit('oeffentlich'), env: PROD }),
+    /umfang oeffentlich verlangt externe_pruefung/,
+  );
+  const oeffentlich = (extra) =>
+    JSON.stringify({
+      impressum: {
+        reviewed_by: 'Product Owner',
+        approved_at: '2026-12-21',
+        umfang: 'oeffentlich',
+        ...extra,
+      },
+    });
+  assert.throws(
+    () => rechtstextFreigegeben('impressum', { text: oeffentlich({ externe_pruefung: 'EV-040' }) }),
+    /verlangt risikoerklaerung/,
+  );
+  assert.throws(
+    () =>
+      rechtstextFreigegeben('impressum', {
+        text: oeffentlich({ externe_pruefung: 'ja', risikoerklaerung: 'EV-041' }),
+      }),
+    /verlangt externe_pruefung/,
+  );
+  assert.equal(
+    rechtstextFreigegeben('impressum', {
+      text: oeffentlich({ externe_pruefung: 'EV-040', risikoerklaerung: 'EV-041' }),
+      env: PROD,
+    }),
+    true,
+  );
   assert.throws(
     () => rechtstextFreigegeben('impressum', { text: mit('alle') }),
     /umfang muss geschuetzt oder oeffentlich sein/,
   );
   // Ohne Freigabe bleibt LEGAL_UNREVIEWED vorrangig.
   const offen = JSON.stringify({
-    impressum: { reviewed_by: '', approved_at: '', umfang: 'oeffentlich' },
+    impressum: { reviewed_by: '', approved_at: '', umfang: 'geschuetzt' },
   });
   assert.throws(
     () => rechtstextFreigegeben('impressum', { text: offen, env: PROD_ACCESS }),
