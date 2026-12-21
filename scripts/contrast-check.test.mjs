@@ -154,10 +154,12 @@ test('parseDunkel: echte tokens.css enthält ein vollständiges dunkles Schema',
 
 const DUNKEL_BLOCK = (inhalt) => `@media (prefers-color-scheme: dark) { :root { ${inhalt} } }`;
 const befund = (name, grund) => ({ code: 'TOKEN_DEKLARATION', name, grund });
+const ROOT = (inhalt) => `:root { ${inhalt} }`;
+const gruende = (css) => checkDeklarationen(css).map((b) => b.grund);
 
 test('checkDeklarationen: erlaubte Formen ergeben keinen Befund', () => {
   assert.deepEqual(
-    checkDeklarationen('--farbe-text: #000; --farbe-flaeche: #fff; --ton-x: red'),
+    checkDeklarationen(ROOT('--farbe-text: #000; --farbe-flaeche: #fff; --ton-x: red')),
     [],
   );
   assert.deepEqual(
@@ -171,19 +173,21 @@ test('checkDeklarationen: erlaubte Formen ergeben keinen Befund', () => {
 });
 
 test('checkDeklarationen: Werte außerhalb des dunklen Blocks nur als Hex, je einmal', () => {
-  assert.deepEqual(checkDeklarationen('--farbe-text: var(--dunkel-text);'), [
+  assert.deepEqual(checkDeklarationen(ROOT('--farbe-text: var(--dunkel-text);')), [
     befund('--farbe-text', 'Wert „var(--dunkel-text)“ nicht erlaubt, nur ein Hex-Wert'),
   ]);
-  assert.deepEqual(checkDeklarationen('--farbe-akzent: rgb(1 2 3);'), [
+  assert.deepEqual(checkDeklarationen(ROOT('--farbe-akzent: rgb(1 2 3);')), [
     befund('--farbe-akzent', 'Wert „rgb(1 2 3)“ nicht erlaubt, nur ein Hex-Wert'),
   ]);
-  assert.deepEqual(checkDeklarationen('a { --dunkel-text: #eee } b { --dunkel-text: #fff }'), [
+  assert.deepEqual(checkDeklarationen(ROOT('--dunkel-text: #eee') + ROOT('--dunkel-text: #fff')), [
     befund('--dunkel-text', 'mehr als ein Hex-Wert'),
   ]);
   // Anderer Media-Block zählt nicht als dunkles Schema.
-  assert.deepEqual(checkDeklarationen('@media (x) { --farbe-text: var(--dunkel-text) }'), [
-    befund('--farbe-text', 'Wert „var(--dunkel-text)“ nicht erlaubt, nur ein Hex-Wert'),
-  ]);
+  assert.ok(
+    gruende('@media (x) { :root { --farbe-text: var(--dunkel-text) } }').includes(
+      'Wert „var(--dunkel-text)“ nicht erlaubt, nur ein Hex-Wert',
+    ),
+  );
 });
 
 test('checkDeklarationen: im dunklen Block nur var(--dunkel-x) für --farbe-x', () => {
@@ -224,19 +228,19 @@ test('checkDeklarationen: im dunklen Block nur var(--dunkel-x) für --farbe-x', 
 
 test('checkDeklarationen: Großschreibung und CSS-Escapes in Namen werden gemeldet', () => {
   const grund = 'Schreibweise nicht erlaubt (nur a-z, 0-9 und -, keine Escapes)';
-  assert.deepEqual(checkDeklarationen('--DUNKEL-TEXT: #777; --Farbe-text: #000'), [
+  assert.deepEqual(checkDeklarationen(ROOT('--DUNKEL-TEXT: #777; --Farbe-text: #000')), [
     befund('--DUNKEL-TEXT', grund),
     befund('--Farbe-text', grund),
   ]);
   const backslash = befund('(Datei)', 'Backslash nicht erlaubt');
-  assert.deepEqual(checkDeklarationen('--farbe-\\74 ext: #777; --x\\79: #000'), [
+  assert.deepEqual(checkDeklarationen(ROOT('--farbe-\\74 ext: #777; --x\\79: #000')), [
     backslash,
     befund('--farbe-\\74 ext', grund),
     befund('--x\\79', grund),
   ]);
   // Escape am Anfang: kein --, also keine erkannte Eigenschaft, aber der Backslash fällt auf.
-  assert.deepEqual(checkDeklarationen('\\2d-farbe-text: #333;'), [backslash]);
-  assert.deepEqual(checkDeklarationen('/* \\ im Kommentar */ --farbe-text: #000;'), []);
+  assert.deepEqual(checkDeklarationen(ROOT('\\2d-farbe-text: #333;')), [backslash]);
+  assert.deepEqual(checkDeklarationen('/* \\ im Kommentar */ ' + ROOT('--farbe-text: #000;')), []);
 });
 
 test('checkDeklarationen: vertauschte Formen (Umleitung hell, Hex dunkel) werden gemeldet', () => {
@@ -291,11 +295,11 @@ test('checkDeklarationen: Strings und offene Kommentare werden gemeldet', () => 
     zitat,
   ]);
   // "}" in einem Selektor-String beendet für einen einfachen Zerleger den Block vorzeitig.
-  assert.deepEqual(checkDeklarationen('[data-a="}"] {}'), [zitat]);
-  assert.deepEqual(checkDeklarationen('--farbe-text: #000; /* offen'), [
-    befund('(Datei)', 'nicht geschlossener Kommentar'),
-  ]);
-  assert.deepEqual(checkDeklarationen('/* "erlaubt" */ --farbe-text: #000;'), []);
+  assert.ok(gruende('[data-a="}"] {}').includes(zitat.grund));
+  assert.ok(
+    gruende(ROOT('--farbe-text: #000;') + '/* offen').includes('nicht geschlossener Kommentar'),
+  );
+  assert.deepEqual(checkDeklarationen('/* "erlaubt" */ ' + ROOT('--farbe-text: #000;')), []);
 });
 
 test('checkDeklarationen: url()-Token werden gemeldet (können /*, { und } enthalten)', () => {
@@ -304,8 +308,8 @@ test('checkDeklarationen: url()-Token werden gemeldet (können /*, { und } entha
     checkDeklarationen(':root{--a:url(/*);--farbe-text-leise:#fafafa;--b:url(*/);}'),
     [url],
   );
-  assert.deepEqual(checkDeklarationen(':root { --z: URL({{); }'), [url]);
-  assert.deepEqual(checkDeklarationen(':root { --z: Url(}); }'), [url]);
+  assert.ok(gruende(':root { --z: URL({{); }').includes(url.grund));
+  assert.ok(gruende(':root { --z: Url(}); }').includes(url.grund));
   assert.deepEqual(checkDeklarationen('/* url(x) */ :root { --farbe-text: #000; }'), []);
 });
 
@@ -323,6 +327,53 @@ test('main: url()-Tricks aus der Prüfung ergeben 1', () => {
     const { zeilen, log } = sammler();
     assert.equal(main({ readFile: () => css, log }), 1);
     assert.ok(zeilen.fehler.includes('TOKEN_DEKLARATION: (Datei): url() nicht erlaubt'));
+  }
+});
+
+test('checkDeklarationen: Positivliste für Blöcke, Klammern und Deklarationen', () => {
+  assert.deepEqual(gruende('--farbe-text: #000;'), ['Deklaration außerhalb von :root']);
+  assert.deepEqual(
+    gruende(DUNKEL_BLOCK('') + '@media (prefers-color-scheme: dark) { --x: #000 }'),
+    ['Deklaration außerhalb von :root'],
+  );
+  for (const kopf of [
+    '@media (prefers-color-scheme: dark) and (min-width: 0)',
+    '@media screen and (prefers-color-scheme: dark)',
+    '@media print',
+    'html',
+    ':root :root',
+  ]) {
+    assert.ok(
+      gruende(`${kopf} { :root { --farbe-text: #000 } }`).includes(`Block „${kopf}“ nicht erlaubt`),
+      kopf,
+    );
+  }
+  assert.ok(gruende(ROOT('--z: [x]')).includes('eckige Klammern nicht erlaubt'));
+  assert.deepEqual(gruende(ROOT('--z: (}});')), ['{, } oder ; in runden Klammern nicht erlaubt']);
+  assert.deepEqual(gruende(ROOT('--z: (a')), [
+    '{, } oder ; in runden Klammern nicht erlaubt',
+    'Klammern unausgeglichen',
+  ]);
+  assert.deepEqual(gruende(ROOT('--z: a)')), ['Klammern unausgeglichen']);
+  assert.deepEqual(gruende(ROOT('--z: a') + '}'), ['Klammern unausgeglichen']);
+  assert.deepEqual(gruende(':root { --z: a'), ['Klammern unausgeglichen']);
+});
+
+test('main: Klammer- und Media-Tricks aus der Prüfung ergeben 1', () => {
+  const ohneHell = ECHTE_TOKENS.replace('--farbe-text: #16191d;', '');
+  for (const css of [
+    ohneHell.replace(
+      '--farbe-text: var(--dunkel-text);',
+      '--farbe-text: var(--dunkel-text); --z: (}}); --farbe-text: #16191d;',
+    ),
+    ohneHell +
+      '@media (prefers-color-scheme: dark) { :root { --z: [}}]; --farbe-text: #000000; } }',
+    ohneHell +
+      '@media (prefers-color-scheme: dark) and (min-width: 0) { :root { --farbe-text: #000000; } }',
+  ]) {
+    const { zeilen, log } = sammler();
+    assert.equal(main({ readFile: () => css, log }), 1);
+    assert.ok(zeilen.fehler.some((z) => z.startsWith('TOKEN_DEKLARATION: (Datei): ')));
   }
 });
 

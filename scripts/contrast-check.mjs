@@ -2,7 +2,8 @@
 // Text-Hintergrund-Paare aus PAIRS gegen den Mindestwert und meldet die Verhältnisse. Ohne Abhängigkeiten.
 // Dunkles Schema: Werte stehen als --dunkel-<rolle> mit Hex-Wert und werden per var() auf --farbe-<rolle> gelegt.
 // Sind --dunkel-*-Farben vorhanden, gelten dieselben PAIRS auch für sie. Damit keine Farbe an der Prüfung vorbei
-// gesetzt wird, ist nur diese Form erlaubt (sonst TOKEN_DEKLARATION): außerhalb von
+// gesetzt wird, gilt eine Positivliste (sonst TOKEN_DEKLARATION). Blöcke nur :root und
+// @media (prefers-color-scheme: dark) { :root { … } }, Deklarationen nur in :root. Außerhalb von
 // @media (prefers-color-scheme: dark) --farbe-x und --dunkel-x je genau einmal mit Hex-Wert; innerhalb nur
 // --farbe-x: var(--dunkel-x), bei vorhandenem dunklem Schema genau einmal je --farbe-x. Namen nur in Kleinbuchstaben,
 // Ziffern und Bindestrichen; Backslashes (CSS-Escapes), Anführungszeichen (Strings), url() und offene Kommentare
@@ -61,44 +62,76 @@ function hexWerte(css, praefix, umbenennen) {
 }
 
 const KOMMENTAR_RE = /\/\*[\s\S]*?\*\//g;
-const DUNKEL_MEDIA_RE = /^@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)$/i;
+const DUNKEL_MEDIA_RE = /^@media \(prefers-color-scheme: ?dark\)$/;
 const NAME_RE = /^--(?:farbe|dunkel)-[a-z0-9-]+$/;
 const HEX_RE = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/;
 
 /**
- * Zerlegt CSS (ohne Kommentare) in Deklarationen eigener Eigenschaften. Liefert { name, wert, dunkel }, wobei dunkel
- * angibt, ob die Deklaration in einem Block @media (prefers-color-scheme: dark) steht.
+ * Zerlegt CSS (ohne Kommentare) in Deklarationen eigener Eigenschaften. Liefert { liste, fehler }: liste enthält
+ * { name, wert, dunkel } (dunkel: Deklaration steht in @media (prefers-color-scheme: dark)), fehler die Abweichungen
+ * von der erlaubten Struktur. Positivliste: Blöcke nur `:root` und `@media (prefers-color-scheme: dark)` mit genau
+ * `:root` darin; Deklarationen nur direkt in `:root`; keine eckigen Klammern; runde Klammern ausgeglichen und ohne
+ * `{`, `}` oder `;` darin. So lesen Prüfung und Browser dieselben Block- und Deklarationsgrenzen.
  */
-function deklarationen(css) {
-  const ergebnis = [];
+function zerlegung(css) {
+  const liste = [];
+  const fehler = new Set();
   const stapel = [];
+  let klammern = 0;
   let puffer = '';
   const abschliessen = () => {
     const teil = puffer.trim();
     puffer = '';
+    if (teil === '') return;
+    // Außerhalb von :root ist ein Fehler; die Deklaration zählt trotzdem (für Tests mit Bruchstücken).
+    if (stapel.at(-1) !== ':root') fehler.add('Deklaration außerhalb von :root');
     const doppelpunkt = teil.indexOf(':');
     if (!teil.startsWith('--') || doppelpunkt < 0) return;
-    ergebnis.push({
+    liste.push({
       name: teil.slice(0, doppelpunkt).trim(),
       wert: teil.slice(doppelpunkt + 1).trim(),
       dunkel: stapel.some((kopf) => DUNKEL_MEDIA_RE.test(kopf)),
     });
   };
   for (const zeichen of css.replace(KOMMENTAR_RE, '')) {
-    if (zeichen === '{') {
-      stapel.push(puffer.trim());
+    if (zeichen === '[' || zeichen === ']') {
+      fehler.add('eckige Klammern nicht erlaubt');
+    } else if (zeichen === '(' || zeichen === ')') {
+      klammern += zeichen === '(' ? 1 : -1;
+      if (klammern < 0) {
+        fehler.add('Klammern unausgeglichen');
+        klammern = 0;
+      }
+    } else if (klammern > 0 && '{};'.includes(zeichen)) {
+      fehler.add('{, } oder ; in runden Klammern nicht erlaubt');
+    } else if (zeichen === '{') {
+      const kopf = puffer.trim().replace(/\s+/g, ' ');
+      const erlaubt =
+        (stapel.length === 0 && (kopf === ':root' || DUNKEL_MEDIA_RE.test(kopf))) ||
+        (stapel.length === 1 && DUNKEL_MEDIA_RE.test(stapel[0]) && kopf === ':root');
+      if (!erlaubt) fehler.add(`Block „${kopf}“ nicht erlaubt`);
+      stapel.push(kopf);
       puffer = '';
+      continue;
     } else if (zeichen === '}') {
       abschliessen();
+      if (stapel.length === 0) fehler.add('Klammern unausgeglichen');
       stapel.pop();
+      continue;
     } else if (zeichen === ';') {
       abschliessen();
-    } else {
-      puffer += zeichen;
+      continue;
     }
+    puffer += zeichen;
   }
   abschliessen();
-  return ergebnis;
+  if (klammern !== 0 || stapel.length !== 0) fehler.add('Klammern unausgeglichen');
+  return { liste, fehler: [...fehler] };
+}
+
+/** Deklarationen eigener Eigenschaften aus zerlegung(). */
+function deklarationen(css) {
+  return zerlegung(css).liste;
 }
 
 /**
@@ -119,6 +152,7 @@ export function checkDeklarationen(css) {
   if (ohneKommentare.includes('\\')) melde('(Datei)', 'Backslash nicht erlaubt');
   if (/["']/.test(ohneKommentare)) melde('(Datei)', 'Anführungszeichen nicht erlaubt');
   if (ohneKommentare.includes('/*')) melde('(Datei)', 'nicht geschlossener Kommentar');
+  for (const grund of zerlegung(css).fehler) melde('(Datei)', grund);
   const hexAnzahl = new Map();
   const umleitungen = new Map();
   const farben = new Set();
