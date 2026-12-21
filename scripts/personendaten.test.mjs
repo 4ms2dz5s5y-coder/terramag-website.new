@@ -117,10 +117,10 @@ test('rechtstextFreigegeben: fehlerhafte Datei wirft immer (fail closed)', () =>
   assert.throws(t('{"impressum":{},"impressum":{}}'), /doppelter/);
 });
 
-test('rechtstextFreigegeben: liest content/legal.json aus dem Repository', () => {
-  // Nur Form und Lesbarkeit: der Inhalt ändert sich mit der Freigabe durch den Product Owner.
-  assert.equal(typeof rechtstextFreigegeben('impressum'), 'boolean');
-  assert.equal(typeof rechtstextFreigegeben('datenschutz'), 'boolean');
+test('rechtstextFreigegeben: content/legal.json im Repository ist freigegeben (OD-42, EV-031)', () => {
+  // Fester Sollwert: Eine Änderung der Freigabe muss diesen Test und die Browser-Tests bewusst mitändern.
+  assert.equal(rechtstextFreigegeben('impressum'), true);
+  assert.equal(rechtstextFreigegeben('datenschutz'), true);
 });
 
 test('Personendaten nur in Produktion: Vorschau und Test ignorieren gesetzte Variablen', () => {

@@ -1,7 +1,6 @@
 // Tests der Kontaktseite und der Seiten mit Personendaten (Impressum, Datenschutz, Team). Im Test-Build fehlen
 // TM_IMPRESSUM_JSON und TM_TEAM_JSON: Die Seiten zeigen dann nur den Hinweis und keine Personendaten.
 import { test, expect } from '@playwright/test';
-import { KONTAKT_FERTIG } from './freigabe.mjs';
 
 const ADRESSE = 'kontakt@terramag.eu';
 
@@ -26,7 +25,7 @@ test('Kontakt: Adresse steht im ausgelieferten HTML nur entitäts-kodiert', asyn
 });
 
 for (const [pfad, hinweis, status] of [
-  ['/kontakt/', 'Was mit Ihrer E-Mail passiert', KONTAKT_FERTIG ? 'fertig' : 'platzhalter'],
+  ['/kontakt/', 'Was mit Ihrer E-Mail passiert', 'fertig'],
   ['/impressum/', 'werden vor der Veröffentlichung ergänzt', 'platzhalter'],
   ['/datenschutz/', 'werden vor der Veröffentlichung ergänzt', 'platzhalter'],
   ['/team/', 'Hier stellen wir bald das Team vor.', 'platzhalter'],

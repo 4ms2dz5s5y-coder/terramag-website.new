@@ -6,7 +6,6 @@ import { relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { PAGES } from './pages.mjs';
-import { FERTIGE_SEITEN } from './freigabe.mjs';
 import { metaFehler } from '../../scripts/meta-check.mjs';
 
 const BASIS = 'https://terramag.eu';
@@ -89,10 +88,12 @@ test('sitemap.xml ist erreichbar und XML', async ({ request }) => {
   expect(await response.text()).toMatch(/^<\?xml/);
 });
 
-test('sitemap.xml listet genau die fertigen Seiten', async ({ request }) => {
+test('sitemap.xml listet genau die vier fertigen Seiten', async ({ request }) => {
   const response = await request.get('/sitemap.xml');
   const adressen = [...(await response.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
-  expect(adressen.sort()).toEqual(FERTIGE_SEITEN.map((pfad) => `${BASIS}${pfad}`).sort());
+  expect(adressen.sort()).toEqual(
+    [`${BASIS}/`, `${BASIS}/kontakt/`, `${BASIS}/markt/`, `${BASIS}/technologie/`].sort(),
+  );
 });
 
 test('Negativ-Probe: fehlende description ergibt META_MISSING', async ({ request }) => {
