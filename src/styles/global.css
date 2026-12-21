@@ -474,23 +474,13 @@ main > .aufruf a {
   stroke-dasharray: 3 5;
 }
 
-/* Linien zeichnen sich beim Laden einmal ein, nur wenn Bewegung erwünscht ist. */
+/* Linien blenden sich beim Laden einmal ein, nur wenn Bewegung erwünscht ist. Kein Einzeichnen über
+   stroke-dasharray: Mit vector-effect: non-scaling-stroke rechnet Chromium Striche in Bildschirmeinheiten,
+   pathLength greift dann nicht, und die Linien blieben zerstückelt. */
 @media (prefers-reduced-motion: no-preference) {
-  .iso:not(.iso-gestrichelt) {
-    stroke-dasharray: 1;
-    stroke-dashoffset: 1;
-    animation: iso-zeichnen var(--dauer-zeichnen) cubic-bezier(0.3, 0.1, 0.2, 1) forwards;
-  }
-
-  .iso-gestrichelt {
+  .iso {
     opacity: 0;
     animation: iso-einblenden var(--dauer-zeichnen) ease forwards;
-  }
-}
-
-@keyframes iso-zeichnen {
-  to {
-    stroke-dashoffset: 0;
   }
 }
 

@@ -61,6 +61,23 @@ for (const [pfad, konzept] of Object.entries(GRAFIKEN)) {
         await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(vorher);
       });
 
+      test('nach dem Einblenden sind alle Linien vollständig sichtbar (nicht zerstückelt)', async ({
+        page,
+      }) => {
+        await page.goto(pfad);
+        const linien = page.locator('[data-isometrie] polyline:not(.iso-gestrichelt)');
+        const stil = () =>
+          linien.evaluateAll((ls) =>
+            ls.map((l) => {
+              const s = getComputedStyle(l);
+              return `${s.strokeDasharray}|${s.opacity}`;
+            }),
+          );
+        await expect
+          .poll(async () => [...new Set(await stil())], { timeout: 4000 })
+          .toEqual(['none|1']);
+      });
+
       test('die selbstständige Bewegung steht nach spätestens 5 Sekunden still (WCAG 2.2.2)', async ({
         page,
         request,

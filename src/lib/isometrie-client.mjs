@@ -6,7 +6,9 @@
 import { MODELLE, THETA_MAX, punkteAttribut } from './isometrie.mjs';
 
 const bewegungAus = window.matchMedia('(prefers-reduced-motion: reduce)');
-const BEWEGUNG_SEKUNDEN = 3;
+const BEWEGUNG_SEKUNDEN = 2.5;
+// Das Zurückgleiten beschleunigt über diese Zeit, damit der Übergang nicht ruckt.
+const ANLAUF_SEKUNDEN = 0.5;
 const RUHE_SCHWELLE = 1e-3;
 
 function starte(element) {
@@ -47,11 +49,13 @@ function starte(element) {
     gelaufen += roh;
     const frei = gelaufen < BEWEGUNG_SEKUNDEN;
     // Nach dem Ende gleitet auch die Zeit zurück auf den ruhenden Zustand, damit kein Zwischenbild stehen bleibt.
-    t = frei ? t + dt : t + (ruhe - t) * Math.min(1, roh * 6);
+    const anlauf = frei ? 0 : Math.min(1, (gelaufen - BEWEGUNG_SEKUNDEN) / ANLAUF_SEKUNDEN);
+    const rueck = Math.min(1, roh * 6 * anlauf);
+    t = frei ? t + dt : t + (ruhe - t) * rueck;
     // Ohne Zeiger pendelt die Ansicht anfangs langsam und kehrt danach zur Mitte zurück; mit Zeiger folgt sie
     // der waagerechten Position.
     const soll = ziel ?? (frei ? Math.sin((t - ruhe) * 0.22) * THETA_MAX * 0.6 : 0);
-    theta += (soll - theta) * Math.min(1, (frei ? dt : roh) * 6);
+    theta += (soll - theta) * (frei || ziel !== null ? Math.min(1, dt * 6) : rueck);
     if (!frei && Math.abs(theta - soll) < RUHE_SCHWELLE && Math.abs(t - ruhe) < RUHE_SCHWELLE) {
       // Am Ziel: anhalten. Eine neue Zeigerbewegung startet die Schleife wieder (weiter()).
       t = ruhe;
