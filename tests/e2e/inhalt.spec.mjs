@@ -1,7 +1,6 @@
 // Tests der fertigen Seiten (Start, Technologie, Markt): Jede Seite enthält genau die erwarteten Aussagen aus dem
 // Register, der Text jeder Aussage entspricht text_de, und jede Aussage hat einen Quellenlink mit der source_url aus
-// dem Register (ohne target, mit rel="noopener", zugänglicher Name „Quelle: <Host>“). Qualitative Aussagen haben laut
-// Register keine Quelle (Freigabe durch den Product Owner mit Nachweis im Planungs-Repository) und keinen Quellenlink.
+// dem Register (ohne target, mit rel="noopener", zugänglicher Name „Quelle: <Host>“).
 import { test, expect } from '@playwright/test';
 import { readRegister } from '../../scripts/claims-lint.mjs';
 
@@ -10,7 +9,7 @@ const AUSSAGEN = Object.fromEntries(REGISTER.claims.map((a) => [a.id, a]));
 
 /** Erwartete Aussagen je fertiger Seite (aus den freigegebenen Entwürfen). */
 const SEITEN = {
-  '/': ['C-UNT-01', 'C-MKT-01', 'C-MKT-02', 'C-MKT-04'],
+  '/': ['C-MKT-01', 'C-MKT-02', 'C-MKT-04'],
   '/technologie/': ['C-MKT-03', 'C-MKT-05'],
   '/markt/': ['C-MKT-01', 'C-MKT-02', 'C-MKT-03', 'C-MKT-04'],
 };
@@ -47,12 +46,6 @@ for (const [pfad, erwartet] of Object.entries(SEITEN)) {
       for (const { id, text, href, rel, target, name, linktext } of funde) {
         const aussage = AUSSAGEN[id];
         expect(text, id).toBe(aussage.text_de);
-        if (aussage.kind === 'qualitative') {
-          expect(aussage.source_url, id).toBeUndefined();
-          expect(href, `qualitative Aussage ${id} ohne Quellenlink`).toBeNull();
-          expect(aussage.approver, id).toBe('Product Owner');
-          continue;
-        }
         expect(href, `Quellenlink fehlt bei ${id}`).toBe(aussage.source_url);
         expect(rel, id).toBe('noopener');
         expect(target, id).toBeNull();

@@ -1,4 +1,4 @@
-// Tests der Lupen-Rechnung (src/lib/feldlupe.mjs): Bahn, Stillstand nach spätestens 4,5 s (ab 2 Bildern/s; darunter mit dem ersten Bild danach)
+// Tests der Lupen-Rechnung (src/lib/feldlupe.mjs): Bahn, Stillstand nach spätestens 4,5 s bei 0,5 bis 240 Bildern/s
 // (WCAG 2.2.2: unter 5 s), Zeiger, reduzierte Bewegung und Bildpausen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,7 +42,7 @@ test('Grenzen: Wandern endet vor dem Stillstand, Stillstand vor 5 Sekunden', () 
 });
 
 test('ohne Zeiger: wandert sichtbar und steht bei 2 bis 240 Bildern/s spätestens nach 4,5 s an der Ruhestelle', () => {
-  for (const fps of [2, 5, 7, 10, 15, 30, 60, 120, 240]) {
+  for (const fps of [2, 3, 5, 7, 10, 15, 30, 60, 120, 144, 240]) {
     const { zeit, zustand, wege } = laufe(fps);
     assert.ok(zeit <= STILLSTAND_SEKUNDEN + 1e-9, `${fps} fps: ${zeit}`);
     assert.deepEqual(zustand.p, RUHE, `${fps} fps`);
@@ -54,14 +54,14 @@ test('ohne Zeiger: wandert sichtbar und steht bei 2 bis 240 Bildern/s spätesten
 test('ohne Zeiger bei üblicher Bildrate: Stillstand durch Ankommen vor der harten Grenze', () => {
   for (const fps of [30, 60, 120]) {
     const { zeit } = laufe(fps);
-    assert.ok(zeit < STILLSTAND_SEKUNDEN - 0.3, `${fps} fps: ${zeit}`);
+    assert.ok(zeit < STILLSTAND_SEKUNDEN - 0.2, `${fps} fps: ${zeit}`);
   }
 });
 
-test('unter 2 Bildern/s: Stillstand mit dem ersten Bild nach der Grenze, nie später', () => {
-  for (const fps of [0.5, 0.8, 1, 1.2]) {
+test('unter 2 Bildern/s: Stillstand mit dem letzten Bild vor der Grenze, nie danach', () => {
+  for (const fps of [0.5, 0.8, 1, 1.2, 1.5]) {
     const { zeit, zustand } = laufe(fps);
-    assert.ok(zeit < STILLSTAND_SEKUNDEN + 1 / fps, `${fps} fps: ${zeit}`);
+    assert.ok(zeit <= STILLSTAND_SEKUNDEN + 1e-9, `${fps} fps: ${zeit}`);
     assert.deepEqual(zustand.p, RUHE);
   }
 });

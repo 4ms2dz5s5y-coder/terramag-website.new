@@ -49,13 +49,6 @@
       "archive_hash": "b0cf63c542a8e8e27c33ee003142554dc43214f5a96a5452fb5820b0698d37b4",
       "state": "approved",
       "approver": "Product Owner"
-    },
-    {
-      "id": "C-UNT-01",
-      "text_de": "ReoMag ist ein Gründungsvorhaben aus München.",
-      "kind": "qualitative",
-      "state": "approved",
-      "approver": "Product Owner"
     }
   ]
 }
