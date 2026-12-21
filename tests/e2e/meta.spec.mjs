@@ -88,10 +88,12 @@ test('sitemap.xml ist erreichbar und XML', async ({ request }) => {
   expect(await response.text()).toMatch(/^<\?xml/);
 });
 
-test('sitemap.xml listet genau die drei fertigen Seiten', async ({ request }) => {
+test('sitemap.xml listet genau die vier fertigen Seiten', async ({ request }) => {
   const response = await request.get('/sitemap.xml');
   const adressen = [...(await response.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
-  expect(adressen.sort()).toEqual([`${BASIS}/`, `${BASIS}/markt/`, `${BASIS}/technologie/`].sort());
+  expect(adressen.sort()).toEqual(
+    [`${BASIS}/`, `${BASIS}/kontakt/`, `${BASIS}/markt/`, `${BASIS}/technologie/`].sort(),
+  );
 });
 
 test('Negativ-Probe: fehlende description ergibt META_MISSING', async ({ request }) => {
