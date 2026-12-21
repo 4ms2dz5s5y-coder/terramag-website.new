@@ -1,0 +1,59 @@
+---
+// Bühnenbild mit Feldlupe: Grundbild und deckungsgleicher Blick darunter, sichtbar nur im Kreis der Lupe.
+// Ohne JavaScript steht die Lupe still (Position in src/styles/global.css); src/lib/feldlupe-client.mjs bewegt sie.
+// Dekorativ (aria-hidden), ohne Schrift; der Inhalt steht im Text der Seite. Bilder: public/bilder/ (eigene Renderings).
+interface Props {
+  motiv: 'magnete' | 'gefuege' | 'motor';
+  /** Kurze Bildunterschrift: was die Lupe zeigt. */
+  legende: string;
+}
+
+const { motiv, legende } = Astro.props;
+const MOTIVE = {
+  magnete: {
+    grund: ['magnete-hell', 'magnete-dunkel'],
+    blick: ['magnetfeld', 'magnetfeld'],
+  },
+  gefuege: { grund: ['gefuege', 'gefuege'], blick: ['domaenen', 'domaenen'] },
+  motor: {
+    grund: ['motor-hell', 'motor-dunkel'],
+    blick: ['motor-offen-hell', 'motor-offen-dunkel'],
+  },
+};
+const ebenen = [
+  { name: 'grund', bilder: MOTIVE[motiv].grund },
+  { name: 'blick', bilder: MOTIVE[motiv].blick },
+];
+const adresse = (bild) => `/bilder/${bild}.webp`;
+---
+
+<div class={`lupe lupe-${motiv}`} data-lupe={motiv} aria-hidden="true">
+  <div class="lupe-flaeche">
+    {ebenen.map(({ name, bilder }) => (
+      <picture>
+        {bilder[0] !== bilder[1] && (
+          <source srcset={adresse(bilder[1])} media="(prefers-color-scheme: dark)" />
+        )}
+        <img
+          class={`lupe-${name}`}
+          src={adresse(bilder[0])}
+          alt=""
+          width="1920"
+          height="1080"
+          fetchpriority="high"
+        />
+      </picture>
+    ))}
+    <span class="lupe-ring"></span>
+  </div>
+</div>
+<div class="lupe-leiste">
+  <p class="lupe-legende">{legende}</p>
+  <button class="lupe-knopf" type="button" data-lupe-knopf hidden>
+    Bewegung anhalten
+  </button>
+</div>
+
+<script>
+  import '../lib/feldlupe-client.mjs';
+</script>
