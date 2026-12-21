@@ -27,7 +27,6 @@ const viewBox = sichtfenster(pfade).join(' ');
       <polyline
         class:list={['iso', pfad.ton && `iso-${pfad.ton}`, pfad.strich && `iso-${pfad.strich}`]}
         points={punkteAttribut(pfad, 0, ruhe)}
-        pathLength={pfad.strich ? undefined : 1}
       />
     ))}
   </svg>
