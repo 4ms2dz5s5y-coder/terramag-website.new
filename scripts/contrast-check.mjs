@@ -8,7 +8,7 @@
 // --farbe-x: var(--dunkel-x), bei vorhandenem dunklem Schema genau einmal je --farbe-x. Namen nur in Kleinbuchstaben,
 // Ziffern und Bindestrichen; Backslashes (CSS-Escapes), Anführungszeichen (Strings), url() und offene Kommentare
 // sind in der ganzen Datei verboten, außerhalb von Kommentaren auch alle Zeichen jenseits von druckbarem ASCII.
-// In :root nur eigene Eigenschaften und color-scheme. Kontrastwerte und Formprüfung lesen dieselbe Zerlegung, in der
+// In :root nur eigene Eigenschaften und color-scheme: light dark; Blöcke in fester Reihenfolge. Kontrastwerte und Formprüfung lesen dieselbe Zerlegung, in der
 // ein Kommentar wie ein Leerzeichen zählt.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -78,7 +78,7 @@ const HEX_RE = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/;
  * { name, wert, dunkel } (dunkel: Deklaration steht in @media (prefers-color-scheme: dark)), fehler die Abweichungen
  * von der erlaubten Struktur. Positivliste: Blöcke nur `:root` und `@media (prefers-color-scheme: dark)` mit genau
  * `:root` darin; Deklarationen nur direkt in `:root`; keine eckigen Klammern; runde Klammern ausgeglichen und ohne
- * `{`, `}` oder `;` darin; in `:root` nur eigene Eigenschaften und `color-scheme`. Zusammen mit dem Verbot von
+ * `{`, `}` oder `;` darin; in `:root` nur eigene Eigenschaften und `color-scheme: light dark`; Blöcke in fester Reihenfolge. Zusammen mit dem Verbot von
  * Zeichen außerhalb von druckbarem ASCII (checkDeklarationen) lesen Prüfung und Browser so dieselben Block- und
  * Deklarationsgrenzen.
  */
@@ -86,6 +86,8 @@ function zerlegung(css) {
   const liste = [];
   const fehler = new Set();
   const stapel = [];
+  // Reihenfolge der Blöcke: oben genau ein :root, danach höchstens ein Dunkel-Block mit genau einem :root darin.
+  const folge = [];
   let klammern = 0;
   let puffer = '';
   const abschliessen = () => {
@@ -96,9 +98,14 @@ function zerlegung(css) {
     if (stapel.at(-1) !== ':root') fehler.add('Deklaration außerhalb von :root');
     const doppelpunkt = teil.indexOf(':');
     if (!teil.startsWith('--')) {
-      if (doppelpunkt < 0 || kuerzen(teil.slice(0, doppelpunkt)) !== 'color-scheme') {
+      const wert = kuerzen(teil.slice(doppelpunkt + 1)).replace(LEER_RE, ' ');
+      if (
+        doppelpunkt < 0 ||
+        kuerzen(teil.slice(0, doppelpunkt)) !== 'color-scheme' ||
+        wert !== 'light dark'
+      ) {
         fehler.add(
-          `Deklaration „${teil}“ nicht erlaubt, nur eigene Eigenschaften und color-scheme`,
+          `Deklaration „${teil}“ nicht erlaubt, nur eigene Eigenschaften und color-scheme: light dark`,
         );
       }
       return;
@@ -127,6 +134,7 @@ function zerlegung(css) {
         (stapel.length === 0 && (kopf === ':root' || DUNKEL_MEDIA_RE.test(kopf))) ||
         (stapel.length === 1 && DUNKEL_MEDIA_RE.test(stapel[0]) && kopf === ':root');
       if (!erlaubt) fehler.add(`Block „${kopf}“ nicht erlaubt`);
+      if (stapel.length < 2) folge.push(stapel.length === 0 ? kopf : `  ${kopf}`);
       stapel.push(kopf);
       puffer = '';
       continue;
@@ -143,6 +151,14 @@ function zerlegung(css) {
   }
   abschliessen();
   if (klammern !== 0 || stapel.length !== 0) fehler.add('Klammern unausgeglichen');
+  const reihenfolge = folge
+    .map((kopf) => (DUNKEL_MEDIA_RE.test(kopf) ? 'dunkel' : kopf.trim()))
+    .join(',');
+  if (reihenfolge !== ':root' && reihenfolge !== ':root,dunkel,:root') {
+    fehler.add(
+      'Blöcke nur in der Reihenfolge :root, dann @media (prefers-color-scheme: dark) mit einem :root',
+    );
+  }
   return { liste, fehler: [...fehler] };
 }
 

@@ -179,7 +179,7 @@ test('checkDeklarationen: Werte außerhalb des dunklen Blocks nur als Hex, je ei
   assert.deepEqual(checkDeklarationen(ROOT('--farbe-akzent: rgb(1 2 3);')), [
     befund('--farbe-akzent', 'Wert „rgb(1 2 3)“ nicht erlaubt, nur ein Hex-Wert'),
   ]);
-  assert.deepEqual(checkDeklarationen(ROOT('--dunkel-text: #eee') + ROOT('--dunkel-text: #fff')), [
+  assert.deepEqual(checkDeklarationen(ROOT('--dunkel-text: #eee; --dunkel-text: #fff')), [
     befund('--dunkel-text', 'mehr als ein Hex-Wert'),
   ]);
   // Anderer Media-Block zählt nicht als dunkles Schema.
@@ -243,7 +243,7 @@ test('checkDeklarationen: Großschreibung und CSS-Escapes in Namen werden gemeld
     backslash,
     befund(
       '(Datei)',
-      'Deklaration „\\2d-farbe-text: #333“ nicht erlaubt, nur eigene Eigenschaften und color-scheme',
+      'Deklaration „\\2d-farbe-text: #333“ nicht erlaubt, nur eigene Eigenschaften und color-scheme: light dark',
     ),
   ]);
   assert.deepEqual(checkDeklarationen('/* \\ im Kommentar */ ' + ROOT('--farbe-text: #000;')), []);
@@ -337,10 +337,12 @@ test('main: url()-Tricks aus der Prüfung ergeben 1', () => {
 });
 
 test('checkDeklarationen: Positivliste für Blöcke, Klammern und Deklarationen', () => {
-  assert.deepEqual(gruende('--farbe-text: #000;'), ['Deklaration außerhalb von :root']);
+  const reihe =
+    'Blöcke nur in der Reihenfolge :root, dann @media (prefers-color-scheme: dark) mit einem :root';
+  assert.deepEqual(gruende('--farbe-text: #000;'), ['Deklaration außerhalb von :root', reihe]);
   assert.deepEqual(
     gruende(DUNKEL_BLOCK('') + '@media (prefers-color-scheme: dark) { --x: #000 }'),
-    ['Deklaration außerhalb von :root'],
+    ['Deklaration außerhalb von :root', reihe],
   );
   for (const kopf of [
     '@media (prefers-color-scheme: dark) and (min-width: 0)',
@@ -365,6 +367,34 @@ test('checkDeklarationen: Positivliste für Blöcke, Klammern und Deklarationen'
   assert.deepEqual(gruende(':root { --z: a'), ['Klammern unausgeglichen']);
 });
 
+test('checkDeklarationen: Reihenfolge der Blöcke ist fest', () => {
+  const reihe =
+    'Blöcke nur in der Reihenfolge :root, dann @media (prefers-color-scheme: dark) mit einem :root';
+  const dunkel = (inhalt) => `@media (prefers-color-scheme: dark) { ${inhalt} }`;
+  assert.deepEqual(gruende(ROOT('--a: 1') + dunkel(ROOT('--b: 2'))), []);
+  for (const css of [
+    '',
+    ROOT('--a: 1') + ROOT('--b: 2'),
+    dunkel(ROOT('--b: 2')) + ROOT('--a: 1'),
+    ROOT('--a: 1') + dunkel(ROOT('--b: 2')) + ROOT('--c: 3'),
+    ROOT('--a: 1') + dunkel(ROOT('--b: 2') + ROOT('--c: 3')),
+    ROOT('--a: 1') + dunkel(''),
+    ROOT('--a: 1') + dunkel(ROOT('--b: 2')) + dunkel(ROOT('--c: 3')),
+  ]) {
+    assert.ok(gruende(css).includes(reihe), css);
+  }
+});
+
+test('main: :root nach dem dunklen Block ergibt 1', () => {
+  const css =
+    ECHTE_TOKENS.replace('--farbe-hintergrund: #f5f4f0;', '') +
+    ':root { --farbe-hintergrund: #f5f4f0; }';
+  assert.notEqual(css, ECHTE_TOKENS + ':root { --farbe-hintergrund: #f5f4f0; }');
+  const { zeilen, log } = sammler();
+  assert.equal(main({ readFile: () => css, log }), 1);
+  assert.ok(zeilen.fehler.some((z) => z.includes('Reihenfolge')));
+});
+
 test('checkDeklarationen: Unicode-Leerraum, Kommentare in Namen und fremde Eigenschaften', () => {
   const ascii = 'Zeichen außerhalb von druckbarem ASCII nicht erlaubt';
   for (const zeichen of ['\uFEFF', '\u00A0', '\u3000', '\u2028']) {
@@ -386,9 +416,13 @@ test('checkDeklarationen: Unicode-Leerraum, Kommentare in Namen und fremde Eigen
       'Schreibweise nicht erlaubt (nur a-z, 0-9 und -, keine Escapes)',
     ),
   ]);
+  assert.deepEqual(gruende(ROOT('color-scheme:  light\n dark ;')), []);
+  assert.deepEqual(gruende(ROOT('color-scheme: only light')), [
+    'Deklaration „color-scheme: only light“ nicht erlaubt, nur eigene Eigenschaften und color-scheme: light dark',
+  ]);
   assert.deepEqual(gruende(ROOT('color-scheme: light dark; color: #eee; font')), [
-    'Deklaration „color: #eee“ nicht erlaubt, nur eigene Eigenschaften und color-scheme',
-    'Deklaration „font“ nicht erlaubt, nur eigene Eigenschaften und color-scheme',
+    'Deklaration „color: #eee“ nicht erlaubt, nur eigene Eigenschaften und color-scheme: light dark',
+    'Deklaration „font“ nicht erlaubt, nur eigene Eigenschaften und color-scheme: light dark',
   ]);
 });
 
