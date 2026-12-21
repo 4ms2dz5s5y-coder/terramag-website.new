@@ -1,7 +1,8 @@
 // Reine Rechnung für die Lupe im Titelbild (ohne DOM, getestet in tests/feldlupe.test.mjs). Den Browser-Teil
 // (Ereignisse, Bildtakt, Attribute) übernimmt src/lib/feldlupe-client.mjs.
 // Ablauf: Die Lupe wandert WANDERN_SEKUNDEN lang und gleitet dann an die Ruhestelle. Ohne Zeiger steht sie
-// spätestens nach STILLSTAND_SEKUNDEN still, bei jeder Bildrate (WCAG 2.2.2 verlangt unter 5 Sekunden).
+// spätestens nach STILLSTAND_SEKUNDEN still (WCAG 2.2.2 verlangt unter 5 Sekunden). Geprüft wird je Bild: ab
+// 2 Bildern/s gilt die Grenze genau; bei noch weniger Bildern steht die Lupe mit dem ersten Bild nach der Grenze.
 // Führt der Zeiger, folgt sie ihm und hält an, sobald sie ihn erreicht hat.
 
 export const WANDERN_SEKUNDEN = 2.5;

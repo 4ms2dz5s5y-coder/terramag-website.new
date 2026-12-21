@@ -223,6 +223,42 @@ test.describe('Titelbild Feldlupe /', () => {
         )
         .toBe(true);
     });
+    test('Wechsel des Layouts: Lupe an der Ruhestelle, keine neue Wanderung', async ({ page }) => {
+      await page.goto('/');
+      await expect.poll(async () => inRuhe(await lage(page)), { timeout: 6000 }).toBe(false);
+      await expect.poll(async () => inRuhe(await lage(page)), { timeout: 6000 }).toBe(true);
+      const rahmen = await page.locator('[data-feldlupe]').boundingBox();
+      await page.mouse.move(rahmen.x + rahmen.width * 0.8, rahmen.y + rahmen.height * 0.3);
+      await expect.poll(async () => inRuhe(await lage(page)), { timeout: 3000 }).toBe(false);
+      const breite = page.viewportSize().width;
+      await page.setViewportSize({ width: breite >= 768 ? 600 : 1000, height: 900 });
+      await expect.poll(async () => inRuhe(await lage(page)), { timeout: 2000 }).toBe(true);
+      const ruhe = await lage(page);
+      await page.waitForTimeout(1000);
+      expect(await lage(page)).toEqual(ruhe);
+    });
+
+    test('Tab im Hintergrund: keine Bewegung, danach Stillstand an der Ruhestelle', async ({
+      page,
+    }) => {
+      await page.goto('/');
+      await expect
+        .poll(async () => inRuhe(await lage(page)), { timeout: 3000, intervals: [50] })
+        .toBe(false);
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await page.waitForTimeout(200);
+      const versteckt = await lage(page);
+      await page.waitForTimeout(800);
+      expect(await lage(page)).toEqual(versteckt);
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await expect.poll(async () => inRuhe(await lage(page)), { timeout: 5000 }).toBe(true);
+    });
   });
 
   test.describe('mit reduzierter Bewegung', () => {

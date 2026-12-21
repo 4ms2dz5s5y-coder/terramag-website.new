@@ -1,4 +1,4 @@
-// Tests der Lupen-Rechnung (src/lib/feldlupe.mjs): Bahn, Stillstand nach spätestens 4,5 s bei jeder Bildrate
+// Tests der Lupen-Rechnung (src/lib/feldlupe.mjs): Bahn, Stillstand nach spätestens 4,5 s (ab 2 Bildern/s; darunter mit dem ersten Bild danach)
 // (WCAG 2.2.2: unter 5 s), Zeiger, reduzierte Bewegung und Bildpausen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -55,6 +55,14 @@ test('ohne Zeiger bei üblicher Bildrate: Stillstand durch Ankommen vor der hart
   for (const fps of [30, 60, 120]) {
     const { zeit } = laufe(fps);
     assert.ok(zeit < STILLSTAND_SEKUNDEN - 0.3, `${fps} fps: ${zeit}`);
+  }
+});
+
+test('unter 2 Bildern/s: Stillstand mit dem ersten Bild nach der Grenze, nie später', () => {
+  for (const fps of [0.5, 0.8, 1, 1.2]) {
+    const { zeit, zustand } = laufe(fps);
+    assert.ok(zeit < STILLSTAND_SEKUNDEN + 1 / fps, `${fps} fps: ${zeit}`);
+    assert.deepEqual(zustand.p, RUHE);
   }
 });
 
