@@ -27,13 +27,9 @@
   --dunkel-akzent-dunkel: #f2bb9a;
   --dunkel-akzent-hell: #2a1e18;
 
-  /* Linien der Isometrien und des Rasters (dekorativ, kein Text) */
-  --ton-iso: #3b4047;
-  --ton-iso-leise: #b3afa4;
-  --ton-raster: #e7e4dc;
-  --ton-iso-dunkel: #c9ccd1;
-  --ton-iso-leise-dunkel: #4b5058;
-  --ton-raster-dunkel: #1b1e22;
+  /* Lupe (dekorativ, kein Text): Rand und Lichtkante */
+  --ton-lupe-rand: #16191d;
+  --ton-lupe-kante: #ffffff;
 
   /* Schriften */
   --schrift-text: Inter, system-ui, sans-serif;
@@ -45,10 +41,12 @@
   --groesse-gross: 1.25rem;
   --groesse-einleitung: clamp(1.125rem, 1.05rem + 0.35vw, 1.3125rem);
   --groesse-zwischentitel: clamp(1.25rem, 1.15rem + 0.5vw, 1.5rem);
-  --groesse-titel: clamp(2rem, 1.5rem + 2.5vw, 3.25rem);
+  --groesse-abschnitt: clamp(1.75rem, 1.4rem + 1.6vw, 2.75rem);
+  --groesse-aussage: clamp(1.1875rem, 1.05rem + 0.7vw, 1.625rem);
+  --groesse-titel: clamp(2.5rem, 1.9rem + 2.8vw, 4.25rem);
+  --groesse-buehne: clamp(2.75rem, 1rem + 4.2vw, 5rem);
   --zeilenhoehe-text: 1.65;
-  --zeilenhoehe-titel: 1.12;
-  --laufweite-kennzeile: 0.12em;
+  --zeilenhoehe-titel: 1.04;
 
   /* Abstände */
   --abstand-xs: 0.25rem;
@@ -56,19 +54,19 @@
   --abstand-m: 1rem;
   --abstand-l: 2rem;
   --abstand-xl: 4rem;
-  --abstand-xxl: clamp(4rem, 3rem + 5vw, 7rem);
+  --abstand-xxl: clamp(4.5rem, 3rem + 6vw, 8.5rem);
+  --rand: clamp(1.25rem, 4.4vw, 3.5rem);
 
   /* Breiten und Linien */
-  --breite-inhalt: 72rem;
+  --breite-inhalt: 80rem;
   --breite-text: 40rem;
-  --breite-logo: 9.5rem;
-  --breite-randspalte: 15rem;
+  --breite-logo: 8.5rem;
+  --breite-randspalte: 22rem;
   --linie-fein: 1px;
-  --radius: 2px;
+  --radius: 99px;
 
   /* Bewegung */
   --dauer-kurz: 160ms;
-  --dauer-zeichnen: 1800ms;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -82,8 +80,5 @@
     --farbe-akzent: var(--dunkel-akzent);
     --farbe-akzent-dunkel: var(--dunkel-akzent-dunkel);
     --farbe-akzent-hell: var(--dunkel-akzent-hell);
-    --ton-iso: var(--ton-iso-dunkel);
-    --ton-iso-leise: var(--ton-iso-leise-dunkel);
-    --ton-raster: var(--ton-raster-dunkel);
   }
 }

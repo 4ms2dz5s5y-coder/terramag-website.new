@@ -1,10 +1,10 @@
 // Tests der Gestaltung: 360 px ohne waagerechtes Scrollen (hell und dunkel), dunkles Farbschema, dekorative
-// Isometrien (aria-hidden, ohne Schrift) und ihre Bewegung, die bei prefers-reduced-motion: reduce ausbleibt
-// und sonst nach spätestens 5 Sekunden stillsteht (WCAG 2.2.2).
+// Bühnenbilder mit Feldlupe (aria-hidden, ohne Schrift) und ihre Bewegung, die sich per Knopf anhalten lässt
+// (WCAG 2.2.2) und bei prefers-reduced-motion: reduce ausbleibt.
 import { test, expect } from '@playwright/test';
 import { PAGES } from './pages.mjs';
 
-const GRAFIKEN = { '/': 'rotor', '/technologie/': 'zerfall', '/markt/': 'turbine' };
+const LUPEN = { '/': 'magnete', '/technologie/': 'gefuege', '/markt/': 'motor' };
 
 for (const colorScheme of ['light', 'dark']) {
   test.describe(`Schmale Ansicht 360 px (${colorScheme})`, () => {
@@ -39,111 +39,99 @@ test.describe('Dunkles Farbschema', () => {
   });
 });
 
-for (const [pfad, konzept] of Object.entries(GRAFIKEN)) {
-  test.describe(`Isometrie ${pfad}`, () => {
-    test('genau eine Grafik, dekorativ, ohne Schrift', async ({ page }) => {
+/** Position der Lupe (Anteile der Bildfläche als CSS-Prozentwerte). */
+const position = (page) =>
+  page.locator('[data-lupe]').evaluate((el) => {
+    const stil = getComputedStyle(el);
+    return `${stil.getPropertyValue('--lupe-x').trim()} ${stil.getPropertyValue('--lupe-y').trim()}`;
+  });
+const RUHE = '68.6% 46.6%';
+const KNOPF = '[data-lupe-knopf]';
+
+for (const [pfad, motiv] of Object.entries(LUPEN)) {
+  test.describe(`Feldlupe ${pfad}`, () => {
+    test('genau eine Lupe, dekorativ, ohne Schrift, alle Bilder geladen', async ({ page }) => {
       await page.goto(pfad);
-      const grafik = page.locator('[data-isometrie]');
-      await expect(grafik).toHaveCount(1);
-      await expect(grafik).toHaveAttribute('data-isometrie', konzept);
-      await expect(grafik).toHaveAttribute('aria-hidden', 'true');
-      expect(await grafik.locator('text, foreignObject').count()).toBe(0);
-      expect((await grafik.textContent()).trim()).toBe('');
+      const lupe = page.locator('[data-lupe]');
+      await expect(lupe).toHaveCount(1);
+      await expect(lupe).toHaveAttribute('data-lupe', motiv);
+      await expect(lupe).toHaveAttribute('aria-hidden', 'true');
+      expect((await lupe.textContent()).trim()).toBe('');
+      const breiten = await lupe
+        .locator('img')
+        .evaluateAll((bilder) =>
+          Promise.all(bilder.map((bild) => bild.decode().then(() => bild.naturalWidth))),
+        );
+      expect(breiten).toEqual([1920, 1920]);
     });
 
     test.describe('mit Bewegung', () => {
       test.use({ reducedMotion: 'no-preference' });
 
-      test('die Linien bewegen sich', async ({ page }) => {
-        await page.goto(pfad);
-        const linie = page.locator('[data-isometrie] polyline').first();
-        const vorher = await linie.getAttribute('points');
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(vorher);
-      });
-
-      test('nach dem Einblenden sind alle Linien vollständig sichtbar (nicht zerstückelt)', async ({
+      test('die Lupe wandert, der Knopf hält sie an und startet sie wieder (WCAG 2.2.2)', async ({
         page,
       }) => {
         await page.goto(pfad);
-        const linien = page.locator('[data-isometrie] polyline:not(.iso-gestrichelt)');
-        const stil = () =>
-          linien.evaluateAll((ls) =>
-            ls.map((l) => {
-              const s = getComputedStyle(l);
-              return `${s.strokeDasharray}|${s.opacity}`;
-            }),
-          );
+        await expect.poll(() => position(page), { timeout: 3000 }).not.toBe(RUHE);
+        const knopf = page.locator(KNOPF);
+        await expect(knopf).toHaveText('Bewegung anhalten');
+        // Tastatur statt Maus: Der Zeiger würde die Lupe führen.
+        await knopf.focus();
+        await page.keyboard.press('Enter');
+        await expect(knopf).toHaveText('Bewegung starten');
+        const angehalten = await position(page);
+        await page.waitForTimeout(600);
+        expect(await position(page)).toBe(angehalten);
+        await page.keyboard.press('Enter');
+        await expect(knopf).toHaveText('Bewegung anhalten');
+        await expect.poll(() => position(page), { timeout: 3000 }).not.toBe(angehalten);
+      });
+
+      test('die Lupe folgt dem Zeiger', async ({ page }) => {
+        await page.goto(pfad);
+        const rahmen = await page.locator('.lupe-flaeche').boundingBox();
+        const buehne = await page.locator('.buehne').boundingBox();
+        const x = rahmen.x + rahmen.width * 0.85;
+        const y = buehne.y + buehne.height * 0.3;
+        await page.mouse.move(x, y);
+        const soll = ((x - rahmen.x) / rahmen.width) * 100;
         await expect
-          .poll(async () => [...new Set(await stil())], { timeout: 4000 })
-          .toEqual(['none|1']);
+          .poll(async () => Math.abs(parseFloat(await position(page)) - soll), { timeout: 3000 })
+          .toBeLessThan(1);
       });
 
-      test('die selbstständige Bewegung steht nach spätestens 5 Sekunden still (WCAG 2.2.2)', async ({
+      test('reduzierte Bewegung zur Laufzeit: zurück in die Ruheposition, ohne Knopf', async ({
         page,
-        request,
       }) => {
-        const html = await (await request.get(pfad)).text();
-        // Ruhezustand aller Linien, wie ihn der Build ausliefert.
-        const ruhe = [...html.matchAll(/<polyline[^>]*\spoints="([^"]+)"/g)].map((m) => m[1]);
         await page.goto(pfad);
-        const linien = page.locator('[data-isometrie] polyline');
-        const lesen = () => linien.evaluateAll((ls) => ls.map((l) => l.getAttribute('points')));
-        expect(ruhe).toHaveLength(await linien.count());
-        // Ab dem Beginn der Bewegung messen, nicht ab dem Laden.
-        await expect.poll(lesen, { timeout: 3000 }).not.toEqual(ruhe);
-        const beginn = Date.now();
-        // Spätestens 5 Sekunden nach Beginn: alle Linien im Ruhezustand aus dem Build.
-        await expect.poll(lesen, { timeout: 5000, intervals: [100] }).toEqual(ruhe);
-        expect(Date.now() - beginn).toBeLessThan(5000);
-        await page.waitForTimeout(1000);
-        expect(await lesen()).toEqual(ruhe);
-      });
-
-      test('nach dem Stillstand folgt die Grafik weiter dem Zeiger', async ({ page, request }) => {
-        const html = await (await request.get(pfad)).text();
-        const ruhe = html.match(/<polyline[^>]*\spoints="([^"]+)"/)[1];
-        await page.goto(pfad);
-        const grafik = page.locator('[data-isometrie]');
-        const linie = grafik.locator('polyline').first();
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(ruhe);
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 6000 }).toBe(ruhe);
-        const rahmen = await grafik.boundingBox();
-        await page.mouse.move(rahmen.x + rahmen.width * 0.95, rahmen.y + rahmen.height / 2);
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(ruhe);
-      });
-
-      test('reduzierte Bewegung zur Laufzeit: zurück in den Ruhezustand aus dem Build', async ({
-        page,
-        request,
-      }) => {
-        const html = await (await request.get(pfad)).text();
-        await page.goto(pfad);
-        const linie = page.locator('[data-isometrie] polyline').first();
-        // Ruhezustand: das erste points-Attribut im HTML aus dem Build.
-        const ruhe = html.match(/<polyline[^>]*\spoints="([^"]+)"/)[1];
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(ruhe);
+        await expect.poll(() => position(page), { timeout: 3000 }).not.toBe(RUHE);
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).toBe(ruhe);
-        await page.waitForTimeout(400);
-        expect(await linie.getAttribute('points')).toBe(ruhe);
+        await expect
+          .poll(async () => (await position(page)).split(' ').map(parseFloat), { timeout: 3000 })
+          .toEqual([68.6, 46.6]);
+        await expect(page.locator(KNOPF)).toBeHidden();
       });
     });
 
     test.describe('mit reduzierter Bewegung', () => {
       test.use({ reducedMotion: 'reduce' });
 
-      test('die Linien bleiben im Ruhezustand aus dem Build', async ({ page, request }) => {
-        const html = await (await request.get(pfad)).text();
+      test('die Lupe bleibt in der Ruheposition', async ({ page }) => {
         await page.goto(pfad);
-        const punkte = await page
-          .locator('[data-isometrie] polyline')
-          .evaluateAll((linien) => linien.map((l) => l.getAttribute('points')));
         await page.waitForTimeout(600);
-        const spaeter = await page
-          .locator('[data-isometrie] polyline')
-          .evaluateAll((linien) => linien.map((l) => l.getAttribute('points')));
-        expect(spaeter).toEqual(punkte);
-        expect(html).toContain(`points="${punkte[0]}"`);
+        expect(await position(page)).toBe(RUHE);
+        await expect(page.locator(KNOPF)).toBeHidden();
+      });
+    });
+
+    test.describe('ohne JavaScript', () => {
+      test.use({ javaScriptEnabled: false });
+
+      test('Bild und Überschrift sind da, der Knopf fehlt', async ({ page }) => {
+        await page.goto(pfad);
+        await expect(page.locator('h1')).toBeVisible();
+        await expect(page.locator('.lupe-blick')).toBeVisible();
+        await expect(page.locator(KNOPF)).toBeHidden();
       });
     });
   });

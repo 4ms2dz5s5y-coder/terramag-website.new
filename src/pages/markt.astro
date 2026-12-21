@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Claim from '../components/Claim.astro';
-import Isometrie from '../components/Isometrie.astro';
+import Feldlupe from '../components/Feldlupe.astro';
 ---
 
 <Base
@@ -17,31 +17,31 @@ import Isometrie from '../components/Isometrie.astro';
         Was die EU-Verordnung über Seltenerdmetalle, Dauermagnete und deren Recycling sagt.
       </p>
     </div>
-    <Isometrie konzept="turbine" />
+    <Feldlupe motiv="motor" legende="Unter der Lupe: Dauermagnete im Rotor (Illustration)" />
   </section>
 
-  <section>
+  <section class="gross">
     <h2>Strategische Rohstoffe</h2>
     <p>
       <Claim id="C-MKT-02" />
     </p>
   </section>
 
-  <section>
+  <section class="gross">
     <h2>Ziel der EU</h2>
     <p>
       <Claim id="C-MKT-01" />
     </p>
   </section>
 
-  <section>
+  <section class="gross">
     <h2>Anwendungen von Dauermagneten</h2>
     <p>
       <Claim id="C-MKT-03" />
     </p>
   </section>
 
-  <section>
+  <section class="gross nacht">
     <h2>Die Lücke</h2>
     <p>
       <Claim id="C-MKT-04" /> Hier setzt ReoMag an.

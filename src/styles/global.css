@@ -152,30 +152,26 @@ a:hover {
 }
 
 /* Kopf: Logo links, Navigation rechts; auf schmalen Bildschirmen bricht der Kopf um. */
-.kopf {
-  border-bottom: var(--linie-fein) solid var(--farbe-linie);
-}
-
 .kopf-innen,
-.fuss-innen,
-main {
+.fuss-innen {
   width: 100%;
-  max-width: var(--breite-inhalt);
+  max-width: calc(var(--breite-inhalt) + 2 * var(--rand));
   margin-inline: auto;
-  padding-inline: var(--abstand-m);
+  padding-inline: var(--rand);
 }
 
 .kopf-innen {
-  padding-block: var(--abstand-m);
+  padding-block: 0.75rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--abstand-s) var(--abstand-l);
+  gap: 0 var(--abstand-l);
 }
 
 .wortmarke {
   display: block;
+  padding-block: 0.5rem;
   color: var(--farbe-text);
   text-decoration: none;
 }
@@ -192,18 +188,19 @@ main {
 .rechtliches ul {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--abstand-xs) var(--abstand-m);
+  gap: 0 clamp(1rem, 2vw, 1.75rem);
   padding: 0;
   list-style: none;
 }
 
 .hauptnavigation a {
-  display: inline-block;
-  padding-block: var(--abstand-xs);
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
   color: var(--farbe-text-gedaempft);
   font-size: 0.9375rem;
   text-decoration: none;
-  border-bottom: 2px solid transparent;
+  box-shadow: inset 0 0 0 transparent;
   transition: color var(--dauer-kurz) ease;
 }
 
@@ -214,17 +211,39 @@ main {
 /* Die aktuelle Seite ist unterstrichen, nicht nur farblich markiert. */
 .hauptnavigation a[aria-current='page'] {
   color: var(--farbe-text);
-  border-bottom-color: var(--farbe-akzent);
+  text-decoration: underline;
+  text-decoration-color: var(--farbe-akzent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.5em;
 }
 
-/* Inhalt */
+/* Inhalt: eine Spalte in Lesebreite, Bänder (.buehne, .nacht) reichen über die ganze Breite. */
 main {
   flex: 1;
-  padding-block: var(--abstand-xl) var(--abstand-xxl);
+  width: 100%;
+  display: grid;
+  grid-template-columns:
+    [voll-start] minmax(var(--rand), 1fr) [inhalt-start] minmax(0, var(--breite-inhalt))
+    [inhalt-end] minmax(var(--rand), 1fr) [voll-end];
+  align-content: start;
+  padding-bottom: var(--abstand-xxl);
+}
+
+main > * {
+  grid-column: inhalt;
+  min-width: 0;
 }
 
 main:focus {
   outline: none;
+}
+
+/* Seiten ohne Bühne (Team, Kontakt, Rechtsseiten, 404): schmales Band mit Domänenmuster unter dem Kopf. */
+main:not(:has(> .buehne))::before {
+  content: '';
+  grid-column: voll;
+  height: clamp(5rem, 9vw, 9rem);
+  background: var(--dunkel-hintergrund) url('/bilder/domaenen.webp') 70% 38% / max(100%, 70rem) auto;
 }
 
 /* Grundabstände: gilt auch für Seiten ohne eigene Gliederung (Rechtsseiten, 404). */
@@ -233,8 +252,8 @@ main > * + * {
 }
 
 main > h1 {
-  max-width: 22ch;
-  margin-bottom: var(--abstand-l);
+  max-width: 100%;
+  margin-block: var(--abstand-xl) var(--abstand-l);
 }
 
 main section > * + * {
@@ -259,7 +278,26 @@ main > section + section {
   margin-top: var(--abstand-xl);
 }
 
-@media (min-width: 48rem) {
+/* Große Abschnitte: Überschrift und Aussage in Schaugröße, viel Raum, ohne Linie */
+main > .gross {
+  margin-top: 0;
+  padding-block: var(--abstand-xxl) 0;
+  border-top: 0;
+}
+
+.gross h2 {
+  font-size: var(--groesse-abschnitt);
+  letter-spacing: -0.03em;
+}
+
+.gross p {
+  max-width: 44rem;
+  font-size: var(--groesse-aussage);
+  line-height: 1.5;
+  hyphens: manual;
+}
+
+@media (min-width: 56rem) {
   main > section:not(.buehne) {
     display: grid;
     grid-template-columns: var(--breite-randspalte) minmax(0, 1fr);
@@ -274,7 +312,6 @@ main > section + section {
   main > section:not(.buehne) > h2 {
     grid-column: 1;
     grid-row: 1 / span 20;
-    font-size: var(--groesse-gross);
   }
 
   main > section > h2 + * {
@@ -282,43 +319,102 @@ main > section + section {
   }
 }
 
-/* Kennzeile über einem Titel */
-.kennzeile {
-  font-family: var(--schrift-titel);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  letter-spacing: var(--laufweite-kennzeile);
-  text-transform: uppercase;
-  color: var(--farbe-akzent-dunkel);
+/* Nacht: Flächen, die in beiden Farbschemata dunkel sind. Sie nutzen die Farben des dunklen Schemas. */
+.nacht,
+.buehne-nacht,
+.fuss {
+  --farbe-text: var(--dunkel-text);
+  --farbe-text-gedaempft: var(--dunkel-text-gedaempft);
+  --farbe-text-leise: var(--dunkel-text-leise);
+  --farbe-hintergrund: var(--dunkel-hintergrund);
+  --farbe-flaeche: var(--dunkel-flaeche);
+  --farbe-linie: var(--dunkel-linie);
+  --farbe-akzent: var(--dunkel-akzent);
+  --farbe-akzent-dunkel: var(--dunkel-akzent-dunkel);
+
+  background-color: var(--farbe-hintergrund);
+  color: var(--farbe-text);
 }
 
-.kennzeile::before {
-  content: '';
-  display: inline-block;
-  width: 1.5rem;
-  height: var(--linie-fein);
-  margin-right: var(--abstand-s);
-  vertical-align: middle;
-  background: currentColor;
+/* Band mit Domänenmuster: Text links auf ruhiger Fläche, Muster rechts */
+main > .nacht:not(.buehne) {
+  grid-column: voll;
+  display: block;
+  margin-top: var(--abstand-xxl);
+  padding: var(--abstand-xxl) max(var(--rand), calc((100% - var(--breite-inhalt)) / 2));
+  background-image:
+    linear-gradient(90deg, var(--dunkel-hintergrund) 42%, transparent 88%),
+    url('/bilder/domaenen.webp');
+  background-position: center;
+  background-size: cover;
+}
+
+main > .nacht:not(.buehne) > * + * {
+  margin-top: var(--abstand-m);
+}
+
+main > .nacht:not(.buehne) > h2 {
+  margin-bottom: var(--abstand-l);
+}
+
+main > .nacht:not(.buehne) > p {
+  max-width: min(36rem, 52%);
+}
+
+@media (max-width: 56rem) {
+  main > .nacht:not(.buehne) {
+    padding-bottom: calc(var(--abstand-xl) + 15rem);
+    background-image:
+      linear-gradient(180deg, var(--dunkel-hintergrund) calc(100% - 17rem), transparent),
+      url('/bilder/domaenen.webp');
+  }
+
+  main > .nacht:not(.buehne) > p {
+    max-width: var(--breite-text);
+  }
+}
+
+/* Kennzeile über einem Titel: Statusmarke */
+.kennzeile {
+  width: fit-content;
+  padding: 0.3125rem 0.75rem;
+  border: var(--linie-fein) solid var(--farbe-text);
+  border-radius: var(--radius);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--farbe-text);
 }
 
 .einleitung {
-  font-size: var(--groesse-einleitung);
-  line-height: 1.55;
+  max-width: 27rem;
+  hyphens: manual;
+  font-size: 1.125rem;
+  line-height: 1.5;
   color: var(--farbe-text-gedaempft);
 }
 
-/* Bühne: Titel, Einleitung und Grafik am Seitenanfang */
+/* Bühne: Titel, Einleitung und Bild mit Feldlupe über die ganze Breite */
 main > .buehne {
-  display: grid;
-  gap: var(--abstand-l);
+  position: relative;
+  grid-column: voll;
+  display: flex;
   align-items: center;
-  padding-block: var(--abstand-m) var(--abstand-xl);
+  overflow: hidden;
+  min-height: clamp(34rem, 44vw, 44rem);
+  padding: var(--abstand-l) max(var(--rand), calc((100% - var(--breite-inhalt)) / 2))
+    var(--abstand-xl);
   border-top: 0;
+  touch-action: pan-y;
 }
 
-main > .buehne + section {
-  margin-top: 0;
+main > .buehne-start {
+  min-height: clamp(34rem, 52vw, 52rem);
+}
+
+.buehne-text {
+  position: relative;
+  z-index: 1;
 }
 
 .buehne-text > * + * {
@@ -326,15 +422,131 @@ main > .buehne + section {
 }
 
 .buehne-text h1 {
-  max-width: 18ch;
-  margin-block: var(--abstand-s) var(--abstand-s);
+  max-width: 8.5em;
+  margin-block: 1.25rem;
+  font-size: var(--groesse-buehne);
+  letter-spacing: -0.04em;
+  line-height: 1;
 }
 
-@media (min-width: 60rem) {
-  main > .buehne {
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-    gap: var(--abstand-xl);
-    min-height: 26rem;
+/* Feldlupe (src/components/Feldlupe.astro): zwei deckungsgleiche Bilder im Format 16:9, rechtsbündig und
+   flächenfüllend. Die Position der Lupe ist ein Anteil der Bildfläche; die Vorgaben gleichen RUHE in feldlupe.mjs. */
+[data-lupe] {
+  --lupe-x: 68.6%;
+  --lupe-y: 46.6%;
+}
+
+.lupe {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+}
+
+.lupe-flaeche {
+  --lupe-breite: max(100cqw, 177.78cqh);
+  --lupe-radius: calc(var(--lupe-breite) * 0.135);
+
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: var(--lupe-breite);
+  aspect-ratio: 16 / 9;
+  transform: translateY(-50%);
+}
+
+.lupe-flaeche img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.lupe-flaeche .lupe-blick {
+  clip-path: circle(var(--lupe-radius) at var(--lupe-x) var(--lupe-y));
+}
+
+.lupe-ring {
+  position: absolute;
+  top: var(--lupe-y);
+  left: var(--lupe-x);
+  width: calc(2 * var(--lupe-radius));
+  height: calc(2 * var(--lupe-radius));
+  transform: translate(-50%, -50%);
+  border: 3px solid var(--ton-lupe-rand);
+  border-radius: 50%;
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0) 34%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.5),
+    0 1.6rem 3.75rem -0.5rem rgb(10 12 15 / 0.45),
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.45),
+    inset 0 0.875rem 2.1rem rgb(10 12 15 / 0.2);
+}
+
+/* Helle und dunkle Bühnenbilder laufen oben und unten in den Seitenhintergrund aus. */
+.lupe-magnete,
+.lupe-motor {
+  mask-image: linear-gradient(transparent, black 12%, black 86%, transparent);
+}
+
+.lupe-leiste {
+  position: absolute;
+  right: max(var(--rand), calc((100% - var(--breite-inhalt)) / 2));
+  bottom: 1rem;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--abstand-s);
+  font-size: 0.8125rem;
+}
+
+.lupe-legende,
+.lupe-knopf {
+  border-radius: var(--radius);
+  background: var(--farbe-hintergrund);
+  color: var(--farbe-text);
+}
+
+.lupe-legende {
+  padding: 0.5rem 0.875rem;
+}
+
+.lupe-knopf {
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: var(--linie-fein) solid var(--farbe-text);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lupe-knopf[hidden] {
+  display: none;
+}
+
+/* Schmale Ansicht: Text oben, Bild darunter */
+@media (max-width: 63.99rem) {
+  main > .buehne,
+  main > .buehne-start {
+    align-items: flex-start;
+    min-height: 0;
+    padding-block: var(--abstand-l) 27rem;
+  }
+
+  .lupe {
+    top: auto;
+    height: 27rem;
+  }
+
+  .lupe-gefuege {
+    mask-image: linear-gradient(transparent, black 24%);
+  }
+
+  .lupe-leiste {
+    right: var(--rand);
+    left: var(--rand);
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 }
 
@@ -342,54 +554,49 @@ main > .buehne + section {
 .aktionen {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--abstand-s) var(--abstand-m);
+  align-items: center;
+  gap: var(--abstand-s) 1.5rem;
   padding-top: var(--abstand-s);
 }
 
 .knopf,
 .aufruf a {
-  display: inline-block;
-  padding: 0.625rem 1.125rem;
-  border: var(--linie-fein) solid var(--farbe-akzent);
+  display: inline-flex;
+  align-items: center;
+  min-height: 3rem;
+  padding: 0 1.5rem;
   border-radius: var(--radius);
-  background: var(--farbe-akzent);
-  color: var(--farbe-flaeche);
+  background: var(--farbe-text);
+  color: var(--farbe-hintergrund);
   font-weight: 500;
   text-decoration: none;
-  transition:
-    background-color var(--dauer-kurz) ease,
-    color var(--dauer-kurz) ease;
+  transition: background-color var(--dauer-kurz) ease;
 }
 
 .knopf:hover,
 .aufruf a:hover {
-  background: var(--farbe-akzent-dunkel);
-  border-color: var(--farbe-akzent-dunkel);
+  background: var(--farbe-text-gedaempft);
 }
 
-.knopf-zweit {
-  background: transparent;
-  border-color: var(--farbe-text-leise);
-  color: var(--farbe-text);
-}
-
+.knopf-zweit,
 .knopf-zweit:hover {
-  background: var(--farbe-flaeche);
-  border-color: var(--farbe-text);
+  padding-inline: 0;
+  background: transparent;
+  color: var(--farbe-text);
+  text-decoration: underline;
+  text-underline-offset: 0.35em;
 }
 
 /* Weiterführender Link unter einem Abschnitt */
 .weiter a {
+  font-size: var(--groesse-text);
   font-weight: 500;
-  text-decoration: none;
+  color: var(--farbe-text);
+  text-underline-offset: 0.35em;
 }
 
 .weiter a::after {
   content: ' →';
-}
-
-.weiter a:hover {
-  text-decoration: underline;
 }
 
 /* Handlungsaufruf am Seitenende */
@@ -398,21 +605,22 @@ main > .aufruf {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--abstand-m) var(--abstand-l);
+  gap: var(--abstand-l);
   max-width: none;
   margin-top: var(--abstand-xxl);
-  padding: var(--abstand-l);
-  border: var(--linie-fein) solid var(--farbe-linie);
-  border-left: 3px solid var(--farbe-akzent);
-  background: var(--farbe-akzent-hell);
+  padding-top: var(--abstand-xl);
+  border-top: var(--linie-fein) solid var(--farbe-linie);
   font-family: var(--schrift-titel);
-  font-size: var(--groesse-gross);
-  line-height: 1.35;
+  font-size: var(--groesse-abschnitt);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
 }
 
 main > .aufruf a {
   font-family: var(--schrift-text);
   font-size: var(--groesse-text);
+  letter-spacing: normal;
 }
 
 /* Team-Liste */
@@ -422,86 +630,33 @@ main > .aufruf a {
 }
 
 .team li {
-  padding-block: var(--abstand-s);
+  padding-block: var(--abstand-m);
   border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  font-family: var(--schrift-titel);
+  font-size: var(--groesse-abschnitt);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
 }
 
-/* Linien-Isometrien (src/components/Isometrie.astro). Dekorativ, ohne Schrift. */
-.isometrie {
-  position: relative;
-  width: 100%;
-  max-width: 36rem;
-  margin-inline: auto;
-  touch-action: pan-y;
-  background-image:
-    linear-gradient(var(--ton-raster) var(--linie-fein), transparent var(--linie-fein)),
-    linear-gradient(90deg, var(--ton-raster) var(--linie-fein), transparent var(--linie-fein));
-  background-size: 1.5rem 1.5rem;
-  background-position: center;
-  border: var(--linie-fein) solid var(--farbe-linie);
-}
-
-.isometrie svg {
-  width: 100%;
-  height: auto;
-  overflow: visible;
-}
-
-.isometrie-turbine svg {
-  max-height: 30rem;
-  margin-inline: auto;
-}
-
-.iso {
-  fill: none;
-  stroke: var(--ton-iso);
-  stroke-width: 1.15;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.iso-leise {
-  stroke: var(--ton-iso-leise);
-}
-
-.iso-akzent {
-  stroke: var(--farbe-akzent);
-  stroke-width: 1.4;
-}
-
-.iso-gestrichelt {
-  stroke-dasharray: 3 5;
-}
-
-/* Linien blenden sich beim Laden einmal ein, nur wenn Bewegung erwünscht ist. Kein Einzeichnen über
-   stroke-dasharray: Mit vector-effect: non-scaling-stroke rechnet Chromium Striche in Bildschirmeinheiten,
-   pathLength greift dann nicht, und die Linien blieben zerstückelt. */
-@media (prefers-reduced-motion: no-preference) {
-  .iso {
-    opacity: 0;
-    animation: iso-einblenden var(--dauer-zeichnen) ease forwards;
-  }
-}
-
-@keyframes iso-einblenden {
-  to {
-    opacity: 1;
-  }
-}
-
-/* Fuß */
+/* Fuß: dunkel in beiden Farbschemata, darüber ein schmaler Streifen Domänenmuster */
 .fuss {
   margin-top: auto;
-  border-top: var(--linie-fein) solid var(--farbe-linie);
   font-size: var(--groesse-klein);
   color: var(--farbe-text-leise);
+}
+
+.fuss::before {
+  content: '';
+  display: block;
+  height: 0.75rem;
+  background: url('/bilder/domaenen.webp') center 42% / max(100%, 80rem) auto;
 }
 
 .fuss-innen {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--abstand-m) var(--abstand-l);
   padding-block: var(--abstand-l);
@@ -513,6 +668,12 @@ main > .aufruf a {
 
 .fuss a {
   color: var(--farbe-text-gedaempft);
+}
+
+.rechtliches a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
 }
 
 .fuss a:hover {

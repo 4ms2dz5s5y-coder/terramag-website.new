@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Claim from '../components/Claim.astro';
-import Isometrie from '../components/Isometrie.astro';
+import Feldlupe from '../components/Feldlupe.astro';
 ---
 
 <Base
@@ -9,10 +9,10 @@ import Isometrie from '../components/Isometrie.astro';
   description="ReoMag will Seltenerdmetalle aus ausgedienten Dauermagneten zurückgewinnen – mit einem wasserstoffbasierten Recyclingverfahren. Ein Start-up in der Ideenphase."
   fertig={true}
 >
-  <section class="buehne">
+  <section class="buehne buehne-start">
     <div class="buehne-text">
       <p class="kennzeile">Gründungsvorhaben in der Ideenphase</p>
-      <h1>ReoMag will Seltene Erden aus alten Magneten zurückgewinnen.</h1>
+      <h1>Die Kraft ist noch da.</h1>
       <p class="einleitung">
         ReoMag will Seltenerdmetalle aus ausgedienten Dauermagneten zurückgewinnen, damit sie wieder
         in neue Magnete gehen können.
@@ -26,10 +26,10 @@ import Isometrie from '../components/Isometrie.astro';
         </a>
       </p>
     </div>
-    <Isometrie konzept="rotor" />
+    <Feldlupe motiv="magnete" legende="Unter der Lupe: das Magnetfeld (Illustration)" />
   </section>
 
-  <section>
+  <section class="gross">
     <h2>Das Problem</h2>
     <p>
       <Claim id="C-MKT-02" />
@@ -39,7 +39,7 @@ import Isometrie from '../components/Isometrie.astro';
     </p>
   </section>
 
-  <section>
+  <section class="gross nacht">
     <h2>Unsere Idee</h2>
     <p>
       Wir wollen alte Magnete mit einem wasserstoffbasierten Recyclingverfahren
@@ -50,7 +50,7 @@ import Isometrie from '../components/Isometrie.astro';
     </p>
   </section>
 
-  <section>
+  <section class="gross">
     <h2>Warum jetzt</h2>
     <p>
       <Claim id="C-MKT-01" />
@@ -60,7 +60,7 @@ import Isometrie from '../components/Isometrie.astro';
     </p>
   </section>
 
-  <section>
+  <section class="gross">
     <h2>Stand</h2>
     <p>ReoMag ist in der Ideenphase. Der nächste Schritt ist ein Machbarkeitsnachweis im Labor.</p>
   </section>

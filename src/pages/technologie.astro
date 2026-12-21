@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Claim from '../components/Claim.astro';
-import Isometrie from '../components/Isometrie.astro';
+import Feldlupe from '../components/Feldlupe.astro';
 ---
 
 <Base
@@ -9,7 +9,7 @@ import Isometrie from '../components/Isometrie.astro';
   description="Wie ReoMag Seltenerdmetalle aus alten Dauermagneten zurückgewinnen will: ein wasserstoffbasiertes Recyclingverfahren, beschrieben auf Ideenebene."
   fertig={true}
 >
-  <section class="buehne">
+  <section class="buehne buehne-nacht">
     <div class="buehne-text">
       <p class="kennzeile">Verfahren auf Ideenebene</p>
       <h1>Technologie</h1>
@@ -18,10 +18,10 @@ import Isometrie from '../components/Isometrie.astro';
         aus dem wieder neue Magnete entstehen können.
       </p>
     </div>
-    <Isometrie konzept="zerfall" />
+    <Feldlupe motiv="gefuege" legende="Unter der Lupe: magnetische Domänen (Illustration)" />
   </section>
 
-  <section>
+  <section class="gross">
     <h2>Unser Ansatz</h2>
     <p>
       <Claim id="C-MKT-05" /> Wir wollen diese Magnete am Ende ihrer Nutzung mit einem
@@ -30,7 +30,7 @@ import Isometrie from '../components/Isometrie.astro';
     </p>
   </section>
 
-  <section>
+  <section class="gross">
     <h2>Herkunft der Magnete</h2>
     <p>
       Als Ausgangsmaterial denken wir an ausgediente Elektromotoren und Windturbinen.{' '}
@@ -39,7 +39,7 @@ import Isometrie from '../components/Isometrie.astro';
     </p>
   </section>
 
-  <section>
+  <section class="gross">
     <h2>Stand</h2>
     <p>
       Das Verfahren ist eine Idee. Wir haben noch keine eigenen Messwerte und nennen deshalb keine
