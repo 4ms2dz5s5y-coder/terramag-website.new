@@ -27,6 +27,8 @@ export default defineConfig({
   },
   vite: {
     build: {
+      // Nichts einbetten: Kleine Skripte blieben sonst als Inline-Skript im HTML, und die CSP blockiert sie.
+      assetsInlineLimit: 0,
       sourcemap: false,
     },
   },
