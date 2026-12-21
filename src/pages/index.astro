@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Claim from '../components/Claim.astro';
+import Isometrie from '../components/Isometrie.astro';
 ---
 
 <Base
@@ -8,12 +9,24 @@ import Claim from '../components/Claim.astro';
   description="ReoMag will Seltenerdmetalle aus ausgedienten Dauermagneten zurückgewinnen – mit einem wasserstoffbasierten Recyclingverfahren. Ein Start-up in der Ideenphase."
   fertig={true}
 >
-  <section>
-    <h1>ReoMag will Seltene Erden aus alten Magneten zurückgewinnen.</h1>
-    <p>
-      ReoMag will Seltenerdmetalle aus ausgedienten Dauermagneten zurückgewinnen, damit sie wieder
-      in neue Magnete gehen können.
-    </p>
+  <section class="buehne">
+    <div class="buehne-text">
+      <p class="kennzeile">Gründungsvorhaben in der Ideenphase</p>
+      <h1>ReoMag will Seltene Erden aus alten Magneten zurückgewinnen.</h1>
+      <p class="einleitung">
+        ReoMag will Seltenerdmetalle aus ausgedienten Dauermagneten zurückgewinnen, damit sie wieder
+        in neue Magnete gehen können.
+      </p>
+      <p class="aktionen">
+        <a class="knopf" href="/kontakt/">
+          Kontakt aufnehmen
+        </a>
+        <a class="knopf knopf-zweit" href="/technologie/">
+          Zur Technologie
+        </a>
+      </p>
+    </div>
+    <Isometrie konzept="rotor" />
   </section>
 
   <section>
@@ -29,11 +42,11 @@ import Claim from '../components/Claim.astro';
   <section>
     <h2>Unsere Idee</h2>
     <p>
-      Wir wollen ein wasserstoffbasiertes Recyclingverfahren (Wasserstoffversprödung) nutzen, um
-      alte Magnete aufzuschließen und die Seltenerdmetalle wiederverwendbar zu machen.
+      Wir wollen alte Magnete mit einem wasserstoffbasierten Recyclingverfahren
+      (Wasserstoffversprödung) aufschließen und so die Seltenerdmetalle wiederverwendbar machen.
     </p>
-    <p>
-      <a href="/technologie/">Zur Technologie</a>
+    <p class="weiter">
+      <a href="/technologie/">Mehr zur Technologie</a>
     </p>
   </section>
 
@@ -42,13 +55,13 @@ import Claim from '../components/Claim.astro';
     <p>
       <Claim id="C-MKT-01" />
     </p>
-    <p>
-      <a href="/markt/">Zum Markt</a>
+    <p class="weiter">
+      <a href="/markt/">Mehr zum Markt</a>
     </p>
   </section>
 
   <section>
-    <h2>Wo wir stehen</h2>
+    <h2>Stand</h2>
     <p>ReoMag ist in der Ideenphase. Der nächste Schritt ist ein Machbarkeitsnachweis im Labor.</p>
   </section>
 

@@ -1,6 +1,7 @@
 ---
 // Grundgerüst aller Seiten: Sprache Deutsch, Sprunglink, Kopf, Inhalt und Fuß.
 // Alle Stile liegen in src/styles/global.css; diese Datei enthält bewusst kein <style> und kein <script>.
+// Hell und dunkel folgen der Systemeinstellung (prefers-color-scheme, Tokens in src/styles/tokens.css).
 import '../styles/global.css';
 import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
@@ -27,6 +28,7 @@ const kanonisch = new URL(Astro.url.pathname, Astro.site).href;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={kanonisch} />
@@ -46,10 +48,16 @@ const kanonisch = new URL(Astro.url.pathname, Astro.site).href;
       Zum Inhalt springen
     </a>
     <header class="kopf">
-      <a class="wortmarke" href="/">
-        <img src="/logo.svg" alt="ReoMag" width="511" height="100" />
-      </a>
-      <Nav />
+      <div class="kopf-innen">
+        <a class="wortmarke" href="/">
+          {/* Dunkles Farbschema: Logo mit hellem Schriftzug (public/logo-dunkel.svg). */}
+          <picture>
+            <source srcset="/logo-dunkel.svg" media="(prefers-color-scheme: dark)" />
+            <img src="/logo.svg" alt="ReoMag" width="511" height="100" />
+          </picture>
+        </a>
+        <Nav />
+      </div>
     </header>
     <main id="inhalt" tabindex="-1">
       <slot />
