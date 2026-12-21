@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { PAIRS, parseTokens, contrastRatio, checkPairs, main } from './contrast-check.mjs';
+import {
+  PAIRS,
+  parseTokens,
+  parseDunkel,
+  checkUmleitungen,
+  contrastRatio,
+  checkPairs,
+  main,
+} from './contrast-check.mjs';
 
 const TOKENS_DATEI = fileURLToPath(new URL('../src/styles/tokens.css', import.meta.url));
 const ECHTE_TOKENS = readFileSync(TOKENS_DATEI, 'utf8');
@@ -120,8 +128,71 @@ test('main: echte tokens.css besteht und liefert 0', () => {
   const { zeilen, log } = sammler();
   assert.equal(main({ log }), 0);
   assert.equal(zeilen.fehler.length, 0);
-  assert.equal(zeilen.info.length, PAIRS.length + 1);
+  // Helles und dunkles Schema: je eine Zeile pro Paar, dazu die Abschlusszeile.
+  assert.equal(zeilen.info.length, PAIRS.length * 2 + 1);
   assert.match(zeilen.info[0], /--farbe-text auf --farbe-hintergrund: \d+\.\d{2}:1/);
+  assert.ok(zeilen.info.some((z) => /^dunkel: --farbe-text auf --farbe-hintergrund: /.test(z)));
+  assert.match(zeilen.info.at(-1), new RegExp(`alle ${PAIRS.length * 2} Textpaare`));
+});
+
+test('parseDunkel: liest --dunkel-* unter dem Rollennamen --farbe-*, ignoriert anderes', () => {
+  const css = '--dunkel-text: #eee; --dunkel-flaeche: #101010; --farbe-text: #000; --ton-x: #fff;';
+  assert.deepEqual(
+    [...parseDunkel(css).entries()],
+    [
+      ['--farbe-text', '#eee'],
+      ['--farbe-flaeche', '#101010'],
+    ],
+  );
+});
+
+test('parseDunkel: echte tokens.css enthält ein vollständiges dunkles Schema', () => {
+  const dunkel = parseDunkel(ECHTE_TOKENS);
+  assert.equal(dunkel.size, 9);
+  assert.deepEqual(checkPairs(dunkel, PAIRS), []);
+});
+
+test('checkUmleitungen: nur --farbe-x: var(--dunkel-x) ist erlaubt', () => {
+  assert.deepEqual(checkUmleitungen('--farbe-text: var(--dunkel-text);'), []);
+  assert.deepEqual(checkUmleitungen('--farbe-text: var( --dunkel-text , #000);'), []);
+  assert.deepEqual(checkUmleitungen('--farbe-text: var(--ton-x);'), [
+    { code: 'TOKEN_UMLEITUNG', name: '--farbe-text', ziel: '--ton-x' },
+  ]);
+  assert.deepEqual(checkUmleitungen('--farbe-akzent: var(--dunkel-text);'), [
+    { code: 'TOKEN_UMLEITUNG', name: '--farbe-akzent', ziel: '--dunkel-text' },
+  ]);
+  assert.deepEqual(checkUmleitungen('--farbe-text: var();'), [
+    { code: 'TOKEN_UMLEITUNG', name: '--farbe-text', ziel: '' },
+  ]);
+  assert.deepEqual(checkUmleitungen(ECHTE_TOKENS), []);
+});
+
+test('main: zu schwaches dunkles Schema ergibt 1 und CONTRAST_FAIL mit Vorsatz dunkel', () => {
+  const css =
+    '--farbe-text: #000000; --farbe-hintergrund: #ffffff;' +
+    ' --dunkel-text: #444444; --dunkel-hintergrund: #333333;';
+  const { zeilen, log } = sammler();
+  assert.equal(main({ readFile: () => css, log }), 1);
+  assert.ok(
+    zeilen.fehler.some((z) =>
+      z.startsWith('CONTRAST_FAIL: dunkel: --farbe-text auf --farbe-hintergrund'),
+    ),
+  );
+  assert.ok(zeilen.fehler.includes('TOKEN_UNKNOWN: dunkel: --farbe-flaeche'));
+});
+
+test('main: Umleitung an der Prüfung vorbei ergibt 1 und TOKEN_UMLEITUNG', () => {
+  const css = ECHTE_TOKENS.replace('--farbe-text: var(--dunkel-text);', '--farbe-text: var(--x);');
+  assert.notEqual(css, ECHTE_TOKENS);
+  const { zeilen, log } = sammler();
+  assert.equal(main({ readFile: () => css, log }), 1);
+  assert.ok(
+    zeilen.fehler.includes('TOKEN_UMLEITUNG: --farbe-text zeigt auf --x statt auf --dunkel-text'),
+  );
+  const leer = ECHTE_TOKENS.replace('--farbe-text: var(--dunkel-text);', '--farbe-text: var();');
+  const zweiter = sammler();
+  assert.equal(main({ readFile: () => leer, log: zweiter.log }), 1);
+  assert.ok(zweiter.zeilen.fehler.some((z) => z.includes('zeigt auf (leer)')));
 });
 
 test('main: Befund ergibt 1 und eine Meldung je Befund', () => {

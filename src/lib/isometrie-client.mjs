@@ -46,6 +46,17 @@ function starte(element) {
     if (laeuft() && !frame) frame = requestAnimationFrame(schritt);
   };
 
+  // Wird reduzierte Bewegung eingeschaltet, kehrt die Grafik in den ruhenden Zustand aus dem Build zurück.
+  const umschalten = () => {
+    if (bewegungAus.matches) {
+      t = ruhe;
+      theta = 0;
+      ziel = null;
+      zeichne();
+    }
+    weiter();
+  };
+
   element.addEventListener('pointermove', (ereignis) => {
     const rahmen = element.getBoundingClientRect();
     const x = (ereignis.clientX - rahmen.left) / rahmen.width;
@@ -58,7 +69,7 @@ function starte(element) {
     sichtbar = eintraege.some((eintrag) => eintrag.isIntersecting);
     weiter();
   }).observe(element);
-  bewegungAus.addEventListener('change', weiter);
+  bewegungAus.addEventListener('change', umschalten);
   document.addEventListener('visibilitychange', weiter);
 }
 

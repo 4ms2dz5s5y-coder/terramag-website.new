@@ -1,5 +1,5 @@
 /* Gestaltungs-Tokens: Farben, Schriften, Abstände und Breiten an einer Stelle.
-   Die neun --farbe-*-Werte (helles Schema) prüft npm run contrast-check. Das dunkle Schema steht in --dunkel-*
+   npm run contrast-check prüft die --farbe-*-Werte (hell) und die --dunkel-*-Werte. Das dunkle Schema steht in --dunkel-*
    und wird unten über prefers-color-scheme auf dieselben Namen gelegt; die Seiten nutzen nur --farbe-* und --ton-*. */
 :root {
   color-scheme: light dark;
@@ -15,7 +15,7 @@
   --farbe-akzent-dunkel: #6e2f17;
   --farbe-akzent-hell: #f6e9e2;
 
-  /* Farben, dunkles Schema (gleiche Rollen; Kontrast siehe Pull Request) */
+  /* Farben, dunkles Schema (gleiche Rollen; npm run contrast-check prüft dieselben Paare) */
   --dunkel-text: #ecebe6;
   --dunkel-text-gedaempft: #c3c6cb;
   --dunkel-text-leise: #a5a9b0;
@@ -30,9 +30,9 @@
   --ton-iso: #3b4047;
   --ton-iso-leise: #b3afa4;
   --ton-raster: #e7e4dc;
-  --dunkel-iso: #c9ccd1;
-  --dunkel-iso-leise: #4b5058;
-  --dunkel-raster: #1b1e22;
+  --ton-iso-dunkel: #c9ccd1;
+  --ton-iso-leise-dunkel: #4b5058;
+  --ton-raster-dunkel: #1b1e22;
 
   /* Schriften */
   --schrift-text: 'Inter', system-ui, sans-serif;
@@ -81,8 +81,8 @@
     --farbe-akzent: var(--dunkel-akzent);
     --farbe-akzent-dunkel: var(--dunkel-akzent-dunkel);
     --farbe-akzent-hell: var(--dunkel-akzent-hell);
-    --ton-iso: var(--dunkel-iso);
-    --ton-iso-leise: var(--dunkel-iso-leise);
-    --ton-raster: var(--dunkel-raster);
+    --ton-iso: var(--ton-iso-dunkel);
+    --ton-iso-leise: var(--ton-iso-leise-dunkel);
+    --ton-raster: var(--ton-raster-dunkel);
   }
 }

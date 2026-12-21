@@ -1,5 +1,8 @@
 // Kontrastprüfung der Gestaltungs-Tokens nach WCAG 2.x. Liest die Farben aus src/styles/tokens.css, prüft die
 // Text-Hintergrund-Paare aus PAIRS gegen den Mindestwert und meldet die Verhältnisse. Ohne Abhängigkeiten.
+// Dunkles Schema: Werte stehen als --dunkel-<rolle> mit Hex-Wert und werden per var() auf --farbe-<rolle> gelegt.
+// Sind --dunkel-*-Farben vorhanden, gelten dieselben PAIRS auch für sie. Jede Zuweisung --farbe-x: var(...) muss
+// genau auf --dunkel-x zeigen; sonst TOKEN_UMLEITUNG, damit keine Farbe an der Prüfung vorbei gesetzt wird.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from './coverage-lib.mjs';
@@ -35,6 +38,31 @@ export function parseTokens(css) {
   const tokens = new Map();
   for (const [, name, value] of css.matchAll(TOKEN_RE)) tokens.set(name, value);
   return tokens;
+}
+
+// Dunkle Farben (--dunkel-<rolle>: #hex;) und Umleitungen (--farbe-<rolle>: var(--…)).
+const DUNKEL_RE = /--dunkel-([a-z0-9-]+)\s*:\s*(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))\s*;/g;
+const UMLEITUNG_RE = /(--farbe-[a-z0-9-]+)\s*:\s*var\(\s*([^)\s,]*)[^)]*\)/g;
+
+/** Liest alle --dunkel-*-Farben. Liefert eine Map mit den Rollennamen des hellen Schemas (--farbe-…) als Schlüssel. */
+export function parseDunkel(css) {
+  const tokens = new Map();
+  for (const [, rolle, value] of css.matchAll(DUNKEL_RE)) tokens.set(`--farbe-${rolle}`, value);
+  return tokens;
+}
+
+/**
+ * Prüft jede Umleitung --farbe-x: var(--y): erlaubt ist nur --y = --dunkel-x. Liefert Befunde
+ * { code: 'TOKEN_UMLEITUNG', name, ziel }.
+ */
+export function checkUmleitungen(css) {
+  const befunde = [];
+  for (const [, name, ziel] of css.matchAll(UMLEITUNG_RE)) {
+    if (ziel !== name.replace('--farbe-', '--dunkel-')) {
+      befunde.push({ code: 'TOKEN_UMLEITUNG', name, ziel });
+    }
+  }
+  return befunde;
 }
 
 /** Wandelt #rgb oder #rrggbb in Kanalwerte 0 bis 255. Ungültige Eingaben werfen einen TypeError. */
@@ -82,7 +110,7 @@ export function checkPairs(tokens, pairs, min = MINDESTKONTRAST) {
 }
 
 /**
- * CLI-Lauf: liest die Tokens (readFile, log sind für Tests austauschbar), gibt die Verhältnisse aus und
+ * CLI-Lauf: liest die Tokens (helles und, falls vorhanden, dunkles Schema) (readFile, log sind für Tests austauschbar), gibt die Verhältnisse aus und
  * liefert den Exit-Code: 0 bei Erfolg, 1 bei jedem Befund oder wenn die Token-Datei fehlt.
  */
 export function main({ readFile = readFileSync, log = console, file = TOKENS_DATEI } = {}) {
@@ -93,29 +121,41 @@ export function main({ readFile = readFileSync, log = console, file = TOKENS_DAT
     log.error(`TOKEN_DATEI_FEHLT: ${err.message}`);
     return EXIT_FEHLER;
   }
-  const tokens = parseTokens(css);
-  for (const { fg, bg } of PAIRS) {
-    if (!tokens.has(fg) || !tokens.has(bg)) continue;
-    const ratio = contrastRatio(tokens.get(fg), tokens.get(bg));
-    log.log(`${fg} auf ${bg}: ${ratio.toFixed(2)}:1`);
+  const schemata = [['', parseTokens(css)]];
+  const dunkel = parseDunkel(css);
+  if (dunkel.size > 0) schemata.push(['dunkel: ', dunkel]);
+  const befunde = [];
+  let geprueft = 0;
+  for (const [vorsatz, tokens] of schemata) {
+    for (const { fg, bg } of PAIRS) {
+      if (!tokens.has(fg) || !tokens.has(bg)) continue;
+      const ratio = contrastRatio(tokens.get(fg), tokens.get(bg));
+      log.log(`${vorsatz}${fg} auf ${bg}: ${ratio.toFixed(2)}:1`);
+    }
+    for (const befund of checkPairs(tokens, PAIRS, MINDESTKONTRAST)) {
+      befunde.push({ ...befund, vorsatz });
+    }
+    geprueft += PAIRS.length;
   }
-  const befunde = checkPairs(tokens, PAIRS, MINDESTKONTRAST);
+  befunde.push(...checkUmleitungen(css).map((befund) => ({ ...befund, vorsatz: '' })));
   for (const befund of befunde) {
     if (befund.code === 'CONTRAST_FAIL') {
       log.error(
-        `CONTRAST_FAIL: ${befund.fg} auf ${befund.bg}: ${befund.ratio.toFixed(2)}:1 (Mindestwert ${MINDESTKONTRAST}:1)`,
+        `CONTRAST_FAIL: ${befund.vorsatz}${befund.fg} auf ${befund.bg}: ${befund.ratio.toFixed(2)}:1 (Mindestwert ${MINDESTKONTRAST}:1)`,
+      );
+    } else if (befund.code === 'TOKEN_UMLEITUNG') {
+      log.error(
+        `TOKEN_UMLEITUNG: ${befund.name} zeigt auf ${befund.ziel || '(leer)'} statt auf ${befund.name.replace('--farbe-', '--dunkel-')}`,
       );
     } else {
-      log.error(`TOKEN_UNKNOWN: ${befund.name}`);
+      log.error(`TOKEN_UNKNOWN: ${befund.vorsatz}${befund.name}`);
     }
   }
   if (befunde.length > 0) {
     log.error(`Kontrastprüfung: ${befunde.length} Befund(e)`);
     return EXIT_FEHLER;
   }
-  log.log(
-    `Kontrastprüfung: alle ${PAIRS.length} Textpaare erfüllen mindestens ${MINDESTKONTRAST}:1.`,
-  );
+  log.log(`Kontrastprüfung: alle ${geprueft} Textpaare erfüllen mindestens ${MINDESTKONTRAST}:1.`);
   return EXIT_OK;
 }
 
