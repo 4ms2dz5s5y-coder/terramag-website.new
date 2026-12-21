@@ -54,7 +54,7 @@ test('ohne Zeiger: wandert sichtbar und steht bei 2 bis 240 Bildern/s spätesten
 test('ohne Zeiger bei üblicher Bildrate: Stillstand durch Ankommen vor der harten Grenze', () => {
   for (const fps of [30, 60, 120]) {
     const { zeit } = laufe(fps);
-    assert.ok(zeit < STILLSTAND_SEKUNDEN - 0.2, `${fps} fps: ${zeit}`);
+    assert.ok(zeit < STILLSTAND_SEKUNDEN - 0.3, `${fps} fps: ${zeit}`);
   }
 });
 

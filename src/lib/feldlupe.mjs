@@ -3,6 +3,7 @@
 // Ablauf: Die Lupe wandert WANDERN_SEKUNDEN lang und gleitet dann an die Ruhestelle. Ohne Zeiger steht sie
 // spätestens nach STILLSTAND_SEKUNDEN still (WCAG 2.2.2 verlangt unter 5 Sekunden). Weil nur je Bild gerechnet wird,
 // hält die Lupe schon mit dem letzten Bild vor der Grenze an (bei gleichmäßiger Bildrate auch bei sehr wenigen Bildern/s).
+// Für unregelmäßige Bildpausen stellt src/lib/feldlupe-client.mjs zusätzlich einen Wecker auf die Grenze.
 // Führt der Zeiger, folgt sie ihm und hält an, sobald sie ihn erreicht hat.
 
 export const WANDERN_SEKUNDEN = 2.5;
