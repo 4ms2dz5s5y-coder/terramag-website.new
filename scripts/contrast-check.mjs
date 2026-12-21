@@ -203,6 +203,8 @@ export function checkDeklarationen(css) {
       melde(name, 'Schreibweise nicht erlaubt (nur a-z, 0-9 und -, keine Escapes)');
       continue;
     }
+    // Jede Deklaration im Dunkel-Block schaltet die Prüfung des dunklen Schemas ein, auch ohne --dunkel-*-Werte.
+    mitDunkel ||= dunkel;
     if (!farbName) continue;
     const istDunkel = name.startsWith('--dunkel-');
     mitDunkel ||= istDunkel;
@@ -225,6 +227,12 @@ export function checkDeklarationen(css) {
   for (const name of mitDunkel ? farben : []) {
     const ziel = name.replace('--farbe-', '--dunkel-');
     if (umleitungen.get(name) !== 1) melde(name, `braucht genau eine Umleitung var(${ziel})`);
+  }
+  // Eine Umleitung auf ein nicht deklariertes --dunkel-x ist im Browser ungültig und bliebe sonst ungeprüft.
+  for (const name of umleitungen.keys()) {
+    const ziel = name.replace('--farbe-', '--dunkel-');
+    if (!hexAnzahl.has(ziel))
+      melde(name, `Ziel ${ziel} fehlt als Hex-Wert außerhalb des dunklen Blocks`);
   }
   return befunde;
 }

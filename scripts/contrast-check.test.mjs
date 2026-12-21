@@ -409,6 +409,29 @@ test('main: Semikolon vor dem dunklen Block ergibt 1', () => {
   assert.ok(zeilen.fehler.some((z) => z.includes('; außerhalb von :root')));
 });
 
+test('checkDeklarationen: dunkler Block ohne --dunkel-*-Werte wird geprüft', () => {
+  assert.deepEqual(
+    checkDeklarationen(
+      ROOT('--farbe-text: #000;') + DUNKEL_BLOCK('--farbe-text: var(--dunkel-text);'),
+    ),
+    [befund('--farbe-text', 'Ziel --dunkel-text fehlt als Hex-Wert außerhalb des dunklen Blocks')],
+  );
+  assert.deepEqual(
+    checkDeklarationen(ROOT('--farbe-text: #000;') + DUNKEL_BLOCK('--ton-x: #111;')),
+    [befund('--farbe-text', 'braucht genau eine Umleitung var(--dunkel-text)')],
+  );
+});
+
+test('main: Umleitungen ohne --dunkel-*-Werte ergeben 1', () => {
+  const css = ECHTE_TOKENS.split('\n')
+    .filter((zeile) => !/^\s*--dunkel-[a-z-]+:\s*#/.test(zeile))
+    .join('\n');
+  assert.notEqual(css, ECHTE_TOKENS);
+  const { zeilen, log } = sammler();
+  assert.equal(main({ readFile: () => css, log }), 1);
+  assert.ok(zeilen.fehler.some((z) => z.includes('fehlt als Hex-Wert')));
+});
+
 test('main: :root nach dem dunklen Block ergibt 1', () => {
   const css =
     ECHTE_TOKENS.replace('--farbe-hintergrund: #f5f4f0;', '') +
