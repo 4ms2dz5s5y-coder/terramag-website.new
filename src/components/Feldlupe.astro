@@ -1,12 +1,12 @@
 ---
-// Titelbild „Feldlupe“: ein Foto alter Magnete, darüber eine Lupe, die an ihrer Stelle eine Darstellung des
+// Titelbild „Feldlupe“: eine KI-Illustration alter Magnete, darüber eine Lupe, die an ihrer Stelle eine Darstellung des
 // Magnetfelds derselben Anordnung zeigt. Beide Bilder sind KI-erzeugte Illustrationen (Freigabe EV-032), keine
 // Messung; der Hinweis darunter steht im Text der Seite. Als SVG gebaut: Lage der Lupe in den Attributen cx und cy
 // der beiden Kreise (Ausschnitt und Rand), Größe über die CSS-Eigenschaft r (src/styles/global.css). Ohne
 // JavaScript ruht die Lupe an ihrer Startstelle; src/lib/feldlupe-client.mjs lässt sie kurz wandern (Stillstand
-// nach spätestens 5 Sekunden, WCAG 2.2.2) und danach dem Zeiger folgen. Keine Inline-Stile (CSP).
+// ohne Zeiger nach spätestens 4,5 Sekunden, WCAG 2.2.2) und danach dem Zeiger folgen. Keine Inline-Stile (CSP).
 
-// Ruhestelle in Prozent; dieselben Werte stehen als RUHE in src/lib/feldlupe-client.mjs.
+// Ruhestelle in Prozent; dieselben Werte stehen als RUHE in src/lib/feldlupe.mjs.
 const RUHE = { x: 50, y: 48 };
 // Startgröße für Browser ohne CSS-Eigenschaft r; sonst gilt r aus global.css.
 const R_START = 120;

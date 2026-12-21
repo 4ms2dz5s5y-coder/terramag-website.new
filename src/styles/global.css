@@ -428,7 +428,7 @@ main > .aufruf a {
   border-bottom: var(--linie-fein) solid var(--farbe-linie);
 }
 
-/* Titelbild der Startseite (src/components/Feldlupe.astro): Text links, rechts eine Bildtafel mit dem Foto
+/* Titelbild der Startseite (src/components/Feldlupe.astro): Text links, rechts eine Bildtafel mit der Illustration
    der Magnete als SVG. Die Lupe zeigt an ihrer Stelle das Magnetfeld; die Lage (cx, cy) setzt
    src/lib/feldlupe-client.mjs, die Größe steht hier in der CSS-Eigenschaft r. */
 main > .buehne-feldlupe {

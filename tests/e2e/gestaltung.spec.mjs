@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 import { PAGES } from './pages.mjs';
 
 const GRAFIKEN = { '/technologie/': 'zerfall', '/markt/': 'turbine' };
-// Ruhestelle der Lupe in Prozent (src/components/Feldlupe.astro und src/lib/feldlupe-client.mjs).
+// Ruhestelle der Lupe in Prozent (src/components/Feldlupe.astro und src/lib/feldlupe.mjs).
 const LUPE_RUHE = { x: 50, y: 48 };
 
 for (const colorScheme of ['light', 'dark']) {
@@ -178,7 +178,9 @@ test.describe('Titelbild Feldlupe /', () => {
     // Die Größe der Lupe kommt aus dem CSS (Eigenschaft r), nicht aus dem Startwert im Attribut.
     const r = await feld.locator('.feldlupe-ring').evaluate((k) => getComputedStyle(k).r);
     expect(r).not.toBe('120px');
-    await expect(page.locator('.feldlupe-hinweis')).toContainText('Illustration');
+    await expect(page.locator('.feldlupe-hinweis')).toContainText(
+      'Beide Bilder sind KI-Illustrationen',
+    );
     await expect(page.locator('h1')).toHaveText('Die Kraft ist noch da.');
   });
 
@@ -188,14 +190,14 @@ test.describe('Titelbild Feldlupe /', () => {
     test('die Lupe wandert und steht nach spätestens 5 Sekunden an der Ruhestelle still (WCAG 2.2.2)', async ({
       page,
     }) => {
+      // Streng gemessen: ab dem Aufruf der Seite, also vor dem Beginn der Bewegung (Ladezeit zählt mit).
+      const beginn = Date.now();
       await page.goto('/');
-      // Ab dem Beginn der Bewegung messen, nicht ab dem Laden.
       await expect
         .poll(async () => inRuhe(await lage(page)), { timeout: 3000, intervals: [50] })
         .toBe(false);
-      const beginn = Date.now();
       await expect
-        .poll(async () => inRuhe(await lage(page)), { timeout: 5000, intervals: [100] })
+        .poll(async () => inRuhe(await lage(page)), { timeout: 5000, intervals: [50] })
         .toBe(true);
       expect(Date.now() - beginn).toBeLessThan(5000);
       const ruhe = await lage(page);
