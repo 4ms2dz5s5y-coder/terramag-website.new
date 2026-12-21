@@ -1,8 +1,9 @@
 // Kontrastprüfung der Gestaltungs-Tokens nach WCAG 2.x. Liest die Farben aus src/styles/tokens.css, prüft die
 // Text-Hintergrund-Paare aus PAIRS gegen den Mindestwert und meldet die Verhältnisse. Ohne Abhängigkeiten.
 // Dunkles Schema: Werte stehen als --dunkel-<rolle> mit Hex-Wert und werden per var() auf --farbe-<rolle> gelegt.
-// Sind --dunkel-*-Farben vorhanden, gelten dieselben PAIRS auch für sie. Jede Zuweisung --farbe-x: var(...) muss
-// genau auf --dunkel-x zeigen; sonst TOKEN_UMLEITUNG, damit keine Farbe an der Prüfung vorbei gesetzt wird.
+// Sind --dunkel-*-Farben vorhanden, gelten dieselben PAIRS auch für sie. Damit keine Farbe an der Prüfung vorbei
+// gesetzt wird, sind nur zwei Formen erlaubt (sonst TOKEN_DEKLARATION): --farbe-x und --dunkel-x je genau einmal mit
+// Hex-Wert, dazu bei vorhandenem dunklem Schema für jedes --farbe-x genau eine Zuweisung --farbe-x: var(--dunkel-x).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from './coverage-lib.mjs';
@@ -40,9 +41,12 @@ export function parseTokens(css) {
   return tokens;
 }
 
-// Dunkle Farben (--dunkel-<rolle>: #hex;) und Umleitungen (--farbe-<rolle>: var(--…)).
+// Dunkle Farben (--dunkel-<rolle>: #hex;).
 const DUNKEL_RE = /--dunkel-([a-z0-9-]+)\s*:\s*(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))\s*;/g;
-const UMLEITUNG_RE = /(--farbe-[a-z0-9-]+)\s*:\s*var\(\s*([^)\s,]*)[^)]*\)/g;
+// Jede Deklaration einer Farb-Eigenschaft, Kommentare vorher entfernt.
+const DEKLARATION_RE = /(--(?:farbe|dunkel)-[a-z0-9-]+)\s*:\s*([^;{}]*)/g;
+const KOMMENTAR_RE = /\/\*[\s\S]*?\*\//g;
+const HEX_RE = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/;
 
 /** Liest alle --dunkel-*-Farben. Liefert eine Map mit den Rollennamen des hellen Schemas (--farbe-…) als Schlüssel. */
 export function parseDunkel(css) {
@@ -52,15 +56,34 @@ export function parseDunkel(css) {
 }
 
 /**
- * Prüft jede Umleitung --farbe-x: var(--y): erlaubt ist nur --y = --dunkel-x. Liefert Befunde
- * { code: 'TOKEN_UMLEITUNG', name, ziel }.
+ * Prüft die Form aller Farb-Deklarationen (siehe Kopfkommentar). Liefert Befunde
+ * { code: 'TOKEN_DEKLARATION', name, grund }; ein leeres Ergebnis heißt: alles in Ordnung.
  */
-export function checkUmleitungen(css) {
+export function checkDeklarationen(css) {
+  const werte = new Map();
+  for (const [, name, wert] of css.replace(KOMMENTAR_RE, '').matchAll(DEKLARATION_RE)) {
+    if (!werte.has(name)) werte.set(name, []);
+    werte.get(name).push(wert.trim());
+  }
+  const mitDunkel = [...werte.keys()].some((name) => name.startsWith('--dunkel-'));
   const befunde = [];
-  for (const [, name, ziel] of css.matchAll(UMLEITUNG_RE)) {
-    if (ziel !== name.replace('--farbe-', '--dunkel-')) {
-      befunde.push({ code: 'TOKEN_UMLEITUNG', name, ziel });
+  const melde = (name, grund) => befunde.push({ code: 'TOKEN_DEKLARATION', name, grund });
+  for (const [name, liste] of werte) {
+    const hex = liste.filter((wert) => HEX_RE.test(wert));
+    if (hex.length > 1) melde(name, 'mehr als ein Hex-Wert');
+    if (name.startsWith('--dunkel-')) {
+      if (hex.length !== liste.length) melde(name, 'nur ein Hex-Wert erlaubt');
+      continue;
     }
+    const ziel = name.replace('--farbe-', '--dunkel-');
+    const umleitung = new RegExp(`^var\\(\\s*${ziel}\\s*\\)$`, 'i');
+    for (const wert of liste) {
+      if (!HEX_RE.test(wert) && !umleitung.test(wert)) {
+        melde(name, `Wert „${wert}“ nicht erlaubt, nur Hex oder var(${ziel})`);
+      }
+    }
+    const anzahl = liste.filter((wert) => umleitung.test(wert)).length;
+    if (mitDunkel && anzahl !== 1) melde(name, `braucht genau eine Umleitung var(${ziel})`);
   }
   return befunde;
 }
@@ -137,16 +160,14 @@ export function main({ readFile = readFileSync, log = console, file = TOKENS_DAT
     }
     geprueft += PAIRS.length;
   }
-  befunde.push(...checkUmleitungen(css).map((befund) => ({ ...befund, vorsatz: '' })));
+  befunde.push(...checkDeklarationen(css).map((befund) => ({ ...befund, vorsatz: '' })));
   for (const befund of befunde) {
     if (befund.code === 'CONTRAST_FAIL') {
       log.error(
         `CONTRAST_FAIL: ${befund.vorsatz}${befund.fg} auf ${befund.bg}: ${befund.ratio.toFixed(2)}:1 (Mindestwert ${MINDESTKONTRAST}:1)`,
       );
-    } else if (befund.code === 'TOKEN_UMLEITUNG') {
-      log.error(
-        `TOKEN_UMLEITUNG: ${befund.name} zeigt auf ${befund.ziel || '(leer)'} statt auf ${befund.name.replace('--farbe-', '--dunkel-')}`,
-      );
+    } else if (befund.code === 'TOKEN_DEKLARATION') {
+      log.error(`TOKEN_DEKLARATION: ${befund.name}: ${befund.grund}`);
     } else {
       log.error(`TOKEN_UNKNOWN: ${befund.vorsatz}${befund.name}`);
     }

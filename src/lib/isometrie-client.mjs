@@ -30,6 +30,8 @@ function starte(element) {
     frame = 0;
     if (!laeuft()) {
       zuletzt = 0;
+      // Auch ohne change-Ereignis: bei reduzierter Bewegung den ruhenden Zustand aus dem Build zeigen.
+      if (bewegungAus.matches) ruhezustand();
       return;
     }
     const dt = zuletzt ? Math.min(0.05, (jetzt - zuletzt) / 1000) : 0;
@@ -46,14 +48,18 @@ function starte(element) {
     if (laeuft() && !frame) frame = requestAnimationFrame(schritt);
   };
 
-  // Wird reduzierte Bewegung eingeschaltet, kehrt die Grafik in den ruhenden Zustand aus dem Build zurück.
+  // Ruhender Zustand, wie ihn der Build als SVG ausliefert.
+  const ruhezustand = () => {
+    if (t === ruhe && theta === 0) return;
+    t = ruhe;
+    theta = 0;
+    ziel = null;
+    zeichne();
+  };
+
+  // Wird reduzierte Bewegung eingeschaltet, kehrt die Grafik in den ruhenden Zustand zurück.
   const umschalten = () => {
-    if (bewegungAus.matches) {
-      t = ruhe;
-      theta = 0;
-      ziel = null;
-      zeichne();
-    }
+    if (bewegungAus.matches) ruhezustand();
     weiter();
   };
 

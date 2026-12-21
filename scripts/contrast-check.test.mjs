@@ -7,7 +7,7 @@ import {
   PAIRS,
   parseTokens,
   parseDunkel,
-  checkUmleitungen,
+  checkDeklarationen,
   contrastRatio,
   checkPairs,
   main,
@@ -152,19 +152,52 @@ test('parseDunkel: echte tokens.css enthält ein vollständiges dunkles Schema',
   assert.deepEqual(checkPairs(dunkel, PAIRS), []);
 });
 
-test('checkUmleitungen: nur --farbe-x: var(--dunkel-x) ist erlaubt', () => {
-  assert.deepEqual(checkUmleitungen('--farbe-text: var(--dunkel-text);'), []);
-  assert.deepEqual(checkUmleitungen('--farbe-text: var( --dunkel-text , #000);'), []);
-  assert.deepEqual(checkUmleitungen('--farbe-text: var(--ton-x);'), [
-    { code: 'TOKEN_UMLEITUNG', name: '--farbe-text', ziel: '--ton-x' },
+test('checkDeklarationen: erlaubte Formen ergeben keinen Befund', () => {
+  assert.deepEqual(checkDeklarationen('--farbe-text: #000; --farbe-flaeche: #fff;'), []);
+  assert.deepEqual(
+    checkDeklarationen(
+      '--farbe-text: #000; --dunkel-text: #eee; /* --farbe-x: rot; */ @media (x) { :root { --farbe-text: VAR( --dunkel-text ); } }',
+    ),
+    [],
+  );
+  assert.deepEqual(checkDeklarationen(ECHTE_TOKENS), []);
+});
+
+test('checkDeklarationen: falsche Umleitung, Nicht-Hex-Werte und fehlende Umleitung', () => {
+  const befund = (name, grund) => ({ code: 'TOKEN_DEKLARATION', name, grund });
+  assert.deepEqual(checkDeklarationen('--farbe-text: var(--ton-x);'), [
+    befund('--farbe-text', 'Wert „var(--ton-x)“ nicht erlaubt, nur Hex oder var(--dunkel-text)'),
   ]);
-  assert.deepEqual(checkUmleitungen('--farbe-akzent: var(--dunkel-text);'), [
-    { code: 'TOKEN_UMLEITUNG', name: '--farbe-akzent', ziel: '--dunkel-text' },
+  assert.deepEqual(checkDeklarationen('--farbe-akzent: rgb(1 2 3);'), [
+    befund('--farbe-akzent', 'Wert „rgb(1 2 3)“ nicht erlaubt, nur Hex oder var(--dunkel-akzent)'),
   ]);
-  assert.deepEqual(checkUmleitungen('--farbe-text: var();'), [
-    { code: 'TOKEN_UMLEITUNG', name: '--farbe-text', ziel: '' },
+  // Hex-Wert im Dunkel-Block: zweiter Hex-Wert, und die Umleitung fehlt.
+  assert.deepEqual(
+    checkDeklarationen('--farbe-text: #000; --dunkel-text: #eee; --farbe-text: #2a2a2a;'),
+    [
+      befund('--farbe-text', 'mehr als ein Hex-Wert'),
+      befund('--farbe-text', 'braucht genau eine Umleitung var(--dunkel-text)'),
+    ],
+  );
+  // Dunkle Werte nur als Hex, genau einmal.
+  assert.deepEqual(checkDeklarationen('--dunkel-text: #eee; --dunkel-text: var(--ton-x);'), [
+    befund('--dunkel-text', 'nur ein Hex-Wert erlaubt'),
   ]);
-  assert.deepEqual(checkUmleitungen(ECHTE_TOKENS), []);
+  assert.deepEqual(checkDeklarationen('--dunkel-text: #eee; --dunkel-text: #fff;'), [
+    befund('--dunkel-text', 'mehr als ein Hex-Wert'),
+  ]);
+});
+
+test('checkDeklarationen: echte tokens.css ohne eine Umleitung ergibt einen Befund', () => {
+  const ohne = ECHTE_TOKENS.replace('--farbe-akzent: var(--dunkel-akzent);', '');
+  assert.notEqual(ohne, ECHTE_TOKENS);
+  assert.deepEqual(checkDeklarationen(ohne), [
+    {
+      code: 'TOKEN_DEKLARATION',
+      name: '--farbe-akzent',
+      grund: 'braucht genau eine Umleitung var(--dunkel-akzent)',
+    },
+  ]);
 });
 
 test('main: zu schwaches dunkles Schema ergibt 1 und CONTRAST_FAIL mit Vorsatz dunkel', () => {
@@ -181,18 +214,16 @@ test('main: zu schwaches dunkles Schema ergibt 1 und CONTRAST_FAIL mit Vorsatz d
   assert.ok(zeilen.fehler.includes('TOKEN_UNKNOWN: dunkel: --farbe-flaeche'));
 });
 
-test('main: Umleitung an der Prüfung vorbei ergibt 1 und TOKEN_UMLEITUNG', () => {
+test('main: Farbe an der Prüfung vorbei ergibt 1 und TOKEN_DEKLARATION', () => {
   const css = ECHTE_TOKENS.replace('--farbe-text: var(--dunkel-text);', '--farbe-text: var(--x);');
   assert.notEqual(css, ECHTE_TOKENS);
   const { zeilen, log } = sammler();
   assert.equal(main({ readFile: () => css, log }), 1);
   assert.ok(
-    zeilen.fehler.includes('TOKEN_UMLEITUNG: --farbe-text zeigt auf --x statt auf --dunkel-text'),
+    zeilen.fehler.includes(
+      'TOKEN_DEKLARATION: --farbe-text: Wert „var(--x)“ nicht erlaubt, nur Hex oder var(--dunkel-text)',
+    ),
   );
-  const leer = ECHTE_TOKENS.replace('--farbe-text: var(--dunkel-text);', '--farbe-text: var();');
-  const zweiter = sammler();
-  assert.equal(main({ readFile: () => leer, log: zweiter.log }), 1);
-  assert.ok(zweiter.zeilen.fehler.some((z) => z.includes('zeigt auf (leer)')));
 });
 
 test('main: Befund ergibt 1 und eine Meldung je Befund', () => {

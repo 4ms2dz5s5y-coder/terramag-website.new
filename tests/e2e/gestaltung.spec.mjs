@@ -59,6 +59,22 @@ for (const [pfad, konzept] of Object.entries(GRAFIKEN)) {
         const vorher = await linie.getAttribute('points');
         await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(vorher);
       });
+
+      test('reduzierte Bewegung zur Laufzeit: zurück in den Ruhezustand aus dem Build', async ({
+        page,
+        request,
+      }) => {
+        const html = await (await request.get(pfad)).text();
+        await page.goto(pfad);
+        const linie = page.locator('[data-isometrie] polyline').first();
+        // Ruhezustand: das erste points-Attribut im HTML aus dem Build.
+        const ruhe = html.match(/<polyline[^>]*\spoints="([^"]+)"/)[1];
+        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(ruhe);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).toBe(ruhe);
+        await page.waitForTimeout(400);
+        expect(await linie.getAttribute('points')).toBe(ruhe);
+      });
     });
 
     test.describe('mit reduzierter Bewegung', () => {
