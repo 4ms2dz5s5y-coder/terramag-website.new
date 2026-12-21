@@ -238,8 +238,14 @@ test('checkDeklarationen: Großschreibung und CSS-Escapes in Namen werden gemeld
     befund('--farbe-\\74 ext', grund),
     befund('--x\\79', grund),
   ]);
-  // Escape am Anfang: kein --, also keine erkannte Eigenschaft, aber der Backslash fällt auf.
-  assert.deepEqual(checkDeklarationen(ROOT('\\2d-farbe-text: #333;')), [backslash]);
+  // Escape am Anfang: kein --, also keine eigene Eigenschaft; Backslash und Deklaration fallen auf.
+  assert.deepEqual(checkDeklarationen(ROOT('\\2d-farbe-text: #333;')), [
+    backslash,
+    befund(
+      '(Datei)',
+      'Deklaration „\\2d-farbe-text: #333“ nicht erlaubt, nur eigene Eigenschaften und color-scheme',
+    ),
+  ]);
   assert.deepEqual(checkDeklarationen('/* \\ im Kommentar */ ' + ROOT('--farbe-text: #000;')), []);
 });
 
@@ -357,6 +363,44 @@ test('checkDeklarationen: Positivliste für Blöcke, Klammern und Deklarationen'
   assert.deepEqual(gruende(ROOT('--z: a)')), ['Klammern unausgeglichen']);
   assert.deepEqual(gruende(ROOT('--z: a') + '}'), ['Klammern unausgeglichen']);
   assert.deepEqual(gruende(':root { --z: a'), ['Klammern unausgeglichen']);
+});
+
+test('checkDeklarationen: Unicode-Leerraum, Kommentare in Namen und fremde Eigenschaften', () => {
+  const ascii = 'Zeichen außerhalb von druckbarem ASCII nicht erlaubt';
+  for (const zeichen of ['\uFEFF', '\u00A0', '\u3000', '\u2028']) {
+    assert.ok(
+      gruende(ROOT(`${zeichen}--farbe-text: #000;`)).includes(ascii),
+      zeichen.codePointAt(0),
+    );
+    assert.ok(
+      gruende(`:root${zeichen}{ --farbe-text: #000; }`).includes(ascii),
+      zeichen.codePointAt(0),
+    );
+  }
+  assert.deepEqual(gruende('/* Umlaute ä ö ü im Kommentar */ ' + ROOT('--farbe-text: #000;')), []);
+  // Ein Kommentar trennt Token: :ro/**/ot ist für den Browser kein :root.
+  assert.ok(gruende(':ro/**/ot { --farbe-text: #000; }').includes('Block „:ro ot“ nicht erlaubt'));
+  assert.deepEqual(checkDeklarationen(ROOT('--farbe-hinter/**/grund: #000;')), [
+    befund(
+      '--farbe-hinter grund',
+      'Schreibweise nicht erlaubt (nur a-z, 0-9 und -, keine Escapes)',
+    ),
+  ]);
+  assert.deepEqual(gruende(ROOT('color-scheme: light dark; color: #eee; font')), [
+    'Deklaration „color: #eee“ nicht erlaubt, nur eigene Eigenschaften und color-scheme',
+    'Deklaration „font“ nicht erlaubt, nur eigene Eigenschaften und color-scheme',
+  ]);
+});
+
+test('main: unsichtbare Zeichen vor einer Umleitung ergeben 1', () => {
+  const css = ECHTE_TOKENS.replace(
+    '    --farbe-text-leise: var(--dunkel-text-leise);',
+    '    \uFEFF--farbe-text-leise: var(--dunkel-text-leise);',
+  );
+  assert.notEqual(css, ECHTE_TOKENS);
+  const { zeilen, log } = sammler();
+  assert.equal(main({ readFile: () => css, log }), 1);
+  assert.ok(zeilen.fehler.some((z) => z.includes('druckbarem ASCII')));
 });
 
 test('main: Klammer- und Media-Tricks aus der Prüfung ergeben 1', () => {

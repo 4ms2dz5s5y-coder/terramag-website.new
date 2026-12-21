@@ -7,8 +7,9 @@
 // @media (prefers-color-scheme: dark) --farbe-x und --dunkel-x je genau einmal mit Hex-Wert; innerhalb nur
 // --farbe-x: var(--dunkel-x), bei vorhandenem dunklem Schema genau einmal je --farbe-x. Namen nur in Kleinbuchstaben,
 // Ziffern und Bindestrichen; Backslashes (CSS-Escapes), Anführungszeichen (Strings), url() und offene Kommentare
-// sind in der ganzen Datei verboten. Kontrastwerte und Formprüfung
-// lesen dieselbe kommentarfreie Zerlegung.
+// sind in der ganzen Datei verboten, außerhalb von Kommentaren auch alle Zeichen jenseits von druckbarem ASCII.
+// In :root nur eigene Eigenschaften und color-scheme. Kontrastwerte und Formprüfung lesen dieselbe Zerlegung, in der
+// ein Kommentar wie ein Leerzeichen zählt.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from './coverage-lib.mjs';
@@ -62,6 +63,12 @@ function hexWerte(css, praefix, umbenennen) {
 }
 
 const KOMMENTAR_RE = /\/\*[\s\S]*?\*\//g;
+// Leerraum nach CSS Syntax Level 3 (nur ASCII); JS-trim() und \s kennen mehr Zeichen als der Browser.
+const RAND_RE = /^[ \t\n\r\f]+|[ \t\n\r\f]+$/g;
+const LEER_RE = /[ \t\n\r\f]+/g;
+const kuerzen = (text) => text.replace(RAND_RE, '');
+// Ein Kommentar trennt für den Browser Token; er wird deshalb durch ein Leerzeichen ersetzt, nicht gelöscht.
+const ohneKommentare = (css) => css.replace(KOMMENTAR_RE, ' ');
 const DUNKEL_MEDIA_RE = /^@media \(prefers-color-scheme: ?dark\)$/;
 const NAME_RE = /^--(?:farbe|dunkel)-[a-z0-9-]+$/;
 const HEX_RE = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/;
@@ -71,7 +78,9 @@ const HEX_RE = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/;
  * { name, wert, dunkel } (dunkel: Deklaration steht in @media (prefers-color-scheme: dark)), fehler die Abweichungen
  * von der erlaubten Struktur. Positivliste: Blöcke nur `:root` und `@media (prefers-color-scheme: dark)` mit genau
  * `:root` darin; Deklarationen nur direkt in `:root`; keine eckigen Klammern; runde Klammern ausgeglichen und ohne
- * `{`, `}` oder `;` darin. So lesen Prüfung und Browser dieselben Block- und Deklarationsgrenzen.
+ * `{`, `}` oder `;` darin; in `:root` nur eigene Eigenschaften und `color-scheme`. Zusammen mit dem Verbot von
+ * Zeichen außerhalb von druckbarem ASCII (checkDeklarationen) lesen Prüfung und Browser so dieselben Block- und
+ * Deklarationsgrenzen.
  */
 function zerlegung(css) {
   const liste = [];
@@ -80,20 +89,28 @@ function zerlegung(css) {
   let klammern = 0;
   let puffer = '';
   const abschliessen = () => {
-    const teil = puffer.trim();
+    const teil = kuerzen(puffer);
     puffer = '';
     if (teil === '') return;
     // Außerhalb von :root ist ein Fehler; die Deklaration zählt trotzdem (für Tests mit Bruchstücken).
     if (stapel.at(-1) !== ':root') fehler.add('Deklaration außerhalb von :root');
     const doppelpunkt = teil.indexOf(':');
-    if (!teil.startsWith('--') || doppelpunkt < 0) return;
+    if (!teil.startsWith('--')) {
+      if (doppelpunkt < 0 || kuerzen(teil.slice(0, doppelpunkt)) !== 'color-scheme') {
+        fehler.add(
+          `Deklaration „${teil}“ nicht erlaubt, nur eigene Eigenschaften und color-scheme`,
+        );
+      }
+      return;
+    }
+    if (doppelpunkt < 0) return;
     liste.push({
-      name: teil.slice(0, doppelpunkt).trim(),
-      wert: teil.slice(doppelpunkt + 1).trim(),
+      name: kuerzen(teil.slice(0, doppelpunkt)),
+      wert: kuerzen(teil.slice(doppelpunkt + 1)),
       dunkel: stapel.some((kopf) => DUNKEL_MEDIA_RE.test(kopf)),
     });
   };
-  for (const zeichen of css.replace(KOMMENTAR_RE, '')) {
+  for (const zeichen of ohneKommentare(css)) {
     if (zeichen === '[' || zeichen === ']') {
       fehler.add('eckige Klammern nicht erlaubt');
     } else if (zeichen === '(' || zeichen === ')') {
@@ -105,7 +122,7 @@ function zerlegung(css) {
     } else if (klammern > 0 && '{};'.includes(zeichen)) {
       fehler.add('{, } oder ; in runden Klammern nicht erlaubt');
     } else if (zeichen === '{') {
-      const kopf = puffer.trim().replace(/\s+/g, ' ');
+      const kopf = kuerzen(puffer).replace(LEER_RE, ' ');
       const erlaubt =
         (stapel.length === 0 && (kopf === ':root' || DUNKEL_MEDIA_RE.test(kopf))) ||
         (stapel.length === 1 && DUNKEL_MEDIA_RE.test(stapel[0]) && kopf === ':root');
@@ -147,11 +164,15 @@ export function checkDeklarationen(css) {
   // Zerlegung; Strings, url( (ohne Rücksicht auf Groß-/Kleinschreibung), Backslashes und offene Kommentare sind verboten.
   // Bis zum ersten solchen Zeichen liest der Browser dieselben Kommentare wie KOMMENTAR_RE; dieses Zeichen steht dann
   // außerhalb eines Kommentars und wird gemeldet.
-  const ohneKommentare = css.replace(KOMMENTAR_RE, '');
-  if (/url\(/i.test(ohneKommentare)) melde('(Datei)', 'url() nicht erlaubt');
-  if (ohneKommentare.includes('\\')) melde('(Datei)', 'Backslash nicht erlaubt');
-  if (/["']/.test(ohneKommentare)) melde('(Datei)', 'Anführungszeichen nicht erlaubt');
-  if (ohneKommentare.includes('/*')) melde('(Datei)', 'nicht geschlossener Kommentar');
+  const rest = ohneKommentare(css);
+  if (/url\(/i.test(rest)) melde('(Datei)', 'url() nicht erlaubt');
+  if (rest.includes('\\')) melde('(Datei)', 'Backslash nicht erlaubt');
+  if (/["']/.test(rest)) melde('(Datei)', 'Anführungszeichen nicht erlaubt');
+  if (rest.includes('/*')) melde('(Datei)', 'nicht geschlossener Kommentar');
+  // Unicode-Leerraum (U+00A0, U+FEFF …) ist für CSS kein Leerraum, sondern Teil eines Namens; außerhalb von
+  // Kommentaren ist deshalb nur druckbares ASCII mit Tab und Zeilenumbruch erlaubt.
+  if (/[^\t\n\r\f -~]/.test(rest))
+    melde('(Datei)', 'Zeichen außerhalb von druckbarem ASCII nicht erlaubt');
   for (const grund of zerlegung(css).fehler) melde('(Datei)', grund);
   const hexAnzahl = new Map();
   const umleitungen = new Map();
