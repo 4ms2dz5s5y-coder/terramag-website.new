@@ -282,6 +282,35 @@ test('main: zu schwaches dunkles Schema ergibt 1 und CONTRAST_FAIL mit Vorsatz d
   assert.ok(zeilen.fehler.includes('TOKEN_UNKNOWN: dunkel: --farbe-flaeche'));
 });
 
+test('checkDeklarationen: Strings und offene Kommentare werden gemeldet', () => {
+  const zitat = befund('(Datei)', 'Anführungszeichen nicht erlaubt');
+  // "/*" in einem String versteckt für einen einfachen Kommentarfilter die folgenden Deklarationen.
+  const versteckt = ':root { --a: "/*"; } :root { --farbe-text: #aaaaaa; } :root { --b: "*/"; }';
+  assert.deepEqual(checkDeklarationen(versteckt), [zitat]);
+  assert.deepEqual(checkDeklarationen(":root { --x: '/*'; --farbe-text: #fafafa; --y: '*/'; }"), [
+    zitat,
+  ]);
+  // "}" in einem Selektor-String beendet für einen einfachen Zerleger den Block vorzeitig.
+  assert.deepEqual(checkDeklarationen('[data-a="}"] {}'), [zitat]);
+  assert.deepEqual(checkDeklarationen('--farbe-text: #000; /* offen'), [
+    befund('(Datei)', 'nicht geschlossener Kommentar'),
+  ]);
+  assert.deepEqual(checkDeklarationen('/* "erlaubt" */ --farbe-text: #000;'), []);
+});
+
+test('main: String-Trick aus der Prüfung ergibt 1', () => {
+  for (const anhang of [
+    ':root { --a: "/*"; } :root { --dunkel-text: #333333; --farbe-text: #aaaaaa; } :root { --b: "*/"; }',
+    ':root { --x: "/*"; --farbe-text-leise: #fafafa; --y: "*/"; }',
+  ]) {
+    const { zeilen, log } = sammler();
+    assert.equal(main({ readFile: () => ECHTE_TOKENS + anhang, log }), 1);
+    assert.ok(
+      zeilen.fehler.includes('TOKEN_DEKLARATION: (Datei): Anführungszeichen nicht erlaubt'),
+    );
+  }
+});
+
 test('parseTokens/parseDunkel: Kommentare und Teilstrings fremder Eigenschaften zählen nicht', () => {
   const css =
     '--farbe-text: #aaaaaa; /* alt: --farbe-text: #16191d; --dunkel-text: #ecebe6; */' +

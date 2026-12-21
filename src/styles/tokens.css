@@ -1,4 +1,5 @@
 /* Gestaltungs-Tokens: Farben, Schriften, Abstände und Breiten an einer Stelle.
+   Ohne Anführungszeichen und Backslashes (Schriftnamen unquotiert): npm run contrast-check lehnt beides ab.
    npm run contrast-check prüft die --farbe-*-Werte (hell) und die --dunkel-*-Werte. Das dunkle Schema steht in --dunkel-*
    und wird unten über prefers-color-scheme auf dieselben Namen gelegt; die Seiten nutzen nur --farbe-* und --ton-*. */
 :root {
@@ -35,8 +36,8 @@
   --ton-raster-dunkel: #1b1e22;
 
   /* Schriften */
-  --schrift-text: 'Inter', system-ui, sans-serif;
-  --schrift-titel: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --schrift-text: Inter, system-ui, sans-serif;
+  --schrift-titel: Space Grotesk, Inter, system-ui, sans-serif;
 
   /* Schriftgrößen */
   --groesse-klein: 0.875rem;
