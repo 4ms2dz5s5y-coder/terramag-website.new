@@ -1,0 +1,98 @@
+// Tests der Gestaltung: 360 px ohne waagerechtes Scrollen (hell und dunkel), dunkles Farbschema, dekorative
+// Isometrien (aria-hidden, ohne Schrift) und ihre Bewegung, die bei prefers-reduced-motion: reduce ausbleibt.
+import { test, expect } from '@playwright/test';
+import { PAGES } from './pages.mjs';
+
+const GRAFIKEN = { '/': 'rotor', '/technologie/': 'zerfall', '/markt/': 'turbine' };
+
+for (const colorScheme of ['light', 'dark']) {
+  test.describe(`Schmale Ansicht 360 px (${colorScheme})`, () => {
+    test.use({ viewport: { width: 360, height: 780 }, colorScheme });
+
+    for (const pfad of [...PAGES, '/gibt-es-nicht']) {
+      test(`${pfad}: kein waagerechtes Scrollen`, async ({ page }) => {
+        await page.goto(pfad);
+        const ueberstand = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(ueberstand).toBeLessThanOrEqual(0);
+      });
+    }
+  });
+}
+
+test.describe('Dunkles Farbschema', () => {
+  test.use({ colorScheme: 'dark' });
+
+  test('Hintergrund ist dunkel, Text hell, Logo in der dunklen Fassung', async ({ page }) => {
+    await page.goto('/');
+    const farben = await page.evaluate(() => {
+      const kanal = (farbe) => farbe.match(/\d+/g).slice(0, 3).map(Number);
+      const stil = getComputedStyle(document.body);
+      return { hintergrund: kanal(stil.backgroundColor), text: kanal(stil.color) };
+    });
+    expect(Math.max(...farben.hintergrund)).toBeLessThan(60);
+    expect(Math.min(...farben.text)).toBeGreaterThan(200);
+    const logo = await page.locator('.wortmarke img').evaluate((img) => img.currentSrc);
+    expect(new URL(logo).pathname).toBe('/logo-dunkel.svg');
+  });
+});
+
+for (const [pfad, konzept] of Object.entries(GRAFIKEN)) {
+  test.describe(`Isometrie ${pfad}`, () => {
+    test('genau eine Grafik, dekorativ, ohne Schrift', async ({ page }) => {
+      await page.goto(pfad);
+      const grafik = page.locator('[data-isometrie]');
+      await expect(grafik).toHaveCount(1);
+      await expect(grafik).toHaveAttribute('data-isometrie', konzept);
+      await expect(grafik).toHaveAttribute('aria-hidden', 'true');
+      expect(await grafik.locator('text, foreignObject').count()).toBe(0);
+      expect((await grafik.textContent()).trim()).toBe('');
+    });
+
+    test.describe('mit Bewegung', () => {
+      test.use({ reducedMotion: 'no-preference' });
+
+      test('die Linien bewegen sich', async ({ page }) => {
+        await page.goto(pfad);
+        const linie = page.locator('[data-isometrie] polyline').first();
+        const vorher = await linie.getAttribute('points');
+        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(vorher);
+      });
+
+      test('reduzierte Bewegung zur Laufzeit: zurück in den Ruhezustand aus dem Build', async ({
+        page,
+        request,
+      }) => {
+        const html = await (await request.get(pfad)).text();
+        await page.goto(pfad);
+        const linie = page.locator('[data-isometrie] polyline').first();
+        // Ruhezustand: das erste points-Attribut im HTML aus dem Build.
+        const ruhe = html.match(/<polyline[^>]*\spoints="([^"]+)"/)[1];
+        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(ruhe);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).toBe(ruhe);
+        await page.waitForTimeout(400);
+        expect(await linie.getAttribute('points')).toBe(ruhe);
+      });
+    });
+
+    test.describe('mit reduzierter Bewegung', () => {
+      test.use({ reducedMotion: 'reduce' });
+
+      test('die Linien bleiben im Ruhezustand aus dem Build', async ({ page, request }) => {
+        const html = await (await request.get(pfad)).text();
+        await page.goto(pfad);
+        const punkte = await page
+          .locator('[data-isometrie] polyline')
+          .evaluateAll((linien) => linien.map((l) => l.getAttribute('points')));
+        await page.waitForTimeout(600);
+        const spaeter = await page
+          .locator('[data-isometrie] polyline')
+          .evaluateAll((linien) => linien.map((l) => l.getAttribute('points')));
+        expect(spaeter).toEqual(punkte);
+        expect(html).toContain(`points="${punkte[0]}"`);
+      });
+    });
+  });
+}

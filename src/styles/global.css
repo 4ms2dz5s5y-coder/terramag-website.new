@@ -75,27 +75,58 @@ body {
   color: var(--farbe-text);
   font-family: var(--schrift-text);
   font-size: var(--groesse-text);
-  line-height: 1.6;
+  line-height: var(--zeilenhoehe-text);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  /* Lange Wörter (etwa Rechtsbegriffe) brechen um, statt die Seite auf 360 px zu verbreitern. */
+  overflow-wrap: break-word;
+  hyphens: auto;
+  font-feature-settings: 'ss01', 'cv11';
 }
 
 h1,
 h2,
 h3 {
   font-family: var(--schrift-titel);
-  line-height: 1.2;
+  font-weight: 600;
+  line-height: var(--zeilenhoehe-titel);
+  letter-spacing: -0.01em;
+  color: var(--farbe-text);
+  hyphens: manual;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--groesse-titel);
+  letter-spacing: -0.025em;
+}
+
+h2 {
+  font-size: var(--groesse-zwischentitel);
+}
+
+p,
+li {
+  max-width: var(--breite-text);
+  text-wrap: pretty;
 }
 
 a {
   color: var(--farbe-akzent-dunkel);
+  text-decoration-thickness: var(--linie-fein);
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
 }
 
 /* Quellenlink hinter einer Aussage: klein und gedämpft, Kontrast mindestens 4,5:1 auf Hintergrund und Fläche (geprüft von scripts/contrast-check.mjs). */
 .quelle {
   font-size: var(--groesse-klein);
   color: var(--farbe-text-gedaempft);
+  white-space: nowrap;
 }
 
 /* Sichtbarer Fokus für Tastatur-Bedienung */
@@ -120,9 +151,13 @@ a {
   transform: translateY(0);
 }
 
-/* Kopf, Inhalt, Fuß */
-.kopf,
-.fuss,
+/* Kopf: Logo links, Navigation rechts; auf schmalen Bildschirmen bricht der Kopf um. */
+.kopf {
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+
+.kopf-innen,
+.fuss-innen,
 main {
   width: 100%;
   max-width: var(--breite-inhalt);
@@ -130,17 +165,29 @@ main {
   padding-inline: var(--abstand-m);
 }
 
-/* Kopf: Logo links, Navigation rechts; auf schmalen Bildschirmen bricht der Kopf um. */
-.kopf {
-  padding-block: var(--abstand-l);
+.kopf-innen {
+  padding-block: var(--abstand-m);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--abstand-m) var(--abstand-l);
+  gap: var(--abstand-s) var(--abstand-l);
 }
 
-/* Hauptnavigation: Die Liste bricht auf schmalen Bildschirmen in mehrere Zeilen um. */
+.wortmarke {
+  display: block;
+  color: var(--farbe-text);
+  text-decoration: none;
+}
+
+/* Das Logo (public/logo.svg, dunkel: public/logo-dunkel.svg) behält sein Seitenverhältnis. */
+.wortmarke img {
+  display: block;
+  width: var(--breite-logo);
+  height: auto;
+}
+
+/* Hauptnavigation und rechtliche Links: Listen, die auf schmalen Bildschirmen umbrechen. */
 .hauptnavigation ul,
 .rechtliches ul {
   display: flex;
@@ -150,67 +197,336 @@ main {
   list-style: none;
 }
 
+.hauptnavigation a {
+  display: inline-block;
+  padding-block: var(--abstand-xs);
+  color: var(--farbe-text-gedaempft);
+  font-size: 0.9375rem;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  transition: color var(--dauer-kurz) ease;
+}
+
+.hauptnavigation a:hover {
+  color: var(--farbe-text);
+}
+
 /* Die aktuelle Seite ist unterstrichen, nicht nur farblich markiert. */
 .hauptnavigation a[aria-current='page'] {
   color: var(--farbe-text);
-  text-decoration-line: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 0.25em;
+  border-bottom-color: var(--farbe-akzent);
 }
 
-.wortmarke {
-  color: var(--farbe-text);
-  text-decoration: none;
-}
-
-/* Das Logo (public/logo.svg) behält sein Seitenverhältnis; die Breite kommt aus den Tokens. */
-.wortmarke img {
-  display: block;
-  width: var(--breite-logo);
-  height: auto;
-}
-
+/* Inhalt */
 main {
   flex: 1;
-  padding-block: var(--abstand-xl);
+  padding-block: var(--abstand-xl) var(--abstand-xxl);
 }
 
 main:focus {
   outline: none;
 }
 
-.fuss {
-  padding-block: var(--abstand-l);
-  border-top: 1px solid var(--farbe-linie);
-  font-size: var(--groesse-klein);
-  color: var(--farbe-text-leise);
-}
-
-.rechtliches ul {
-  margin-top: var(--abstand-s);
-}
-
-/* Abstände zwischen Abschnitten und Überschriften der Seiten */
+/* Grundabstände: gilt auch für Seiten ohne eigene Gliederung (Rechtsseiten, 404). */
 main > * + * {
   margin-top: var(--abstand-l);
 }
 
+main > h1 {
+  max-width: 22ch;
+  margin-bottom: var(--abstand-l);
+}
+
 main section > * + * {
-  margin-top: var(--abstand-s);
+  margin-top: var(--abstand-m);
 }
 
-main h1,
-main h2 {
-  margin-bottom: var(--abstand-s);
+main ul:not([class]) {
+  padding-left: 1.25rem;
 }
 
-/* Handlungsaufruf auf der Startseite */
+main li + li {
+  margin-top: var(--abstand-xs);
+}
+
+/* Abschnitte: feine Linie oben; ab mittlerer Breite steht die Überschrift in einer Randspalte. */
+main > section {
+  padding-top: var(--abstand-l);
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+}
+
+main > section + section {
+  margin-top: var(--abstand-xl);
+}
+
+@media (min-width: 48rem) {
+  main > section:not(.buehne) {
+    display: grid;
+    grid-template-columns: var(--breite-randspalte) minmax(0, 1fr);
+    column-gap: var(--abstand-l);
+    align-items: start;
+  }
+
+  main > section:not(.buehne) > * {
+    grid-column: 2;
+  }
+
+  main > section:not(.buehne) > h2 {
+    grid-column: 1;
+    grid-row: 1 / span 20;
+    font-size: var(--groesse-gross);
+  }
+
+  main > section > h2 + * {
+    margin-top: 0;
+  }
+}
+
+/* Kennzeile über einem Titel */
+.kennzeile {
+  font-family: var(--schrift-titel);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: var(--laufweite-kennzeile);
+  text-transform: uppercase;
+  color: var(--farbe-akzent-dunkel);
+}
+
+.kennzeile::before {
+  content: '';
+  display: inline-block;
+  width: 1.5rem;
+  height: var(--linie-fein);
+  margin-right: var(--abstand-s);
+  vertical-align: middle;
+  background: currentColor;
+}
+
+.einleitung {
+  font-size: var(--groesse-einleitung);
+  line-height: 1.55;
+  color: var(--farbe-text-gedaempft);
+}
+
+/* Bühne: Titel, Einleitung und Grafik am Seitenanfang */
+main > .buehne {
+  display: grid;
+  gap: var(--abstand-l);
+  align-items: center;
+  padding-block: var(--abstand-m) var(--abstand-xl);
+  border-top: 0;
+}
+
+main > .buehne + section {
+  margin-top: 0;
+}
+
+.buehne-text > * + * {
+  margin-top: var(--abstand-m);
+}
+
+.buehne-text h1 {
+  max-width: 18ch;
+  margin-block: var(--abstand-s) var(--abstand-s);
+}
+
+@media (min-width: 60rem) {
+  main > .buehne {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: var(--abstand-xl);
+    min-height: 26rem;
+  }
+}
+
+/* Handlungen: Knöpfe als Links */
+.aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--abstand-s) var(--abstand-m);
+  padding-top: var(--abstand-s);
+}
+
+.knopf,
 .aufruf a {
   display: inline-block;
-  padding: var(--abstand-s) var(--abstand-m);
+  padding: 0.625rem 1.125rem;
+  border: var(--linie-fein) solid var(--farbe-akzent);
+  border-radius: var(--radius);
   background: var(--farbe-akzent);
   color: var(--farbe-flaeche);
+  font-weight: 500;
   text-decoration: none;
+  transition:
+    background-color var(--dauer-kurz) ease,
+    color var(--dauer-kurz) ease;
+}
+
+.knopf:hover,
+.aufruf a:hover {
+  background: var(--farbe-akzent-dunkel);
+  border-color: var(--farbe-akzent-dunkel);
+}
+
+.knopf-zweit {
+  background: transparent;
+  border-color: var(--farbe-text-leise);
+  color: var(--farbe-text);
+}
+
+.knopf-zweit:hover {
+  background: var(--farbe-flaeche);
+  border-color: var(--farbe-text);
+}
+
+/* Weiterführender Link unter einem Abschnitt */
+.weiter a {
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.weiter a::after {
+  content: ' →';
+}
+
+.weiter a:hover {
+  text-decoration: underline;
+}
+
+/* Handlungsaufruf am Seitenende */
+main > .aufruf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-m) var(--abstand-l);
+  max-width: none;
+  margin-top: var(--abstand-xxl);
+  padding: var(--abstand-l);
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-left: 3px solid var(--farbe-akzent);
+  background: var(--farbe-akzent-hell);
+  font-family: var(--schrift-titel);
+  font-size: var(--groesse-gross);
+  line-height: 1.35;
+}
+
+main > .aufruf a {
+  font-family: var(--schrift-text);
+  font-size: var(--groesse-text);
+}
+
+/* Team-Liste */
+.team {
+  padding: 0;
+  list-style: none;
+}
+
+.team li {
+  padding-block: var(--abstand-s);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+
+/* Linien-Isometrien (src/components/Isometrie.astro). Dekorativ, ohne Schrift. */
+.isometrie {
+  position: relative;
+  width: 100%;
+  max-width: 36rem;
+  margin-inline: auto;
+  touch-action: pan-y;
+  background-image:
+    linear-gradient(var(--ton-raster) var(--linie-fein), transparent var(--linie-fein)),
+    linear-gradient(90deg, var(--ton-raster) var(--linie-fein), transparent var(--linie-fein));
+  background-size: 1.5rem 1.5rem;
+  background-position: center;
+  border: var(--linie-fein) solid var(--farbe-linie);
+}
+
+.isometrie svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.isometrie-turbine svg {
+  max-height: 30rem;
+  margin-inline: auto;
+}
+
+.iso {
+  fill: none;
+  stroke: var(--ton-iso);
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.iso-leise {
+  stroke: var(--ton-iso-leise);
+}
+
+.iso-akzent {
+  stroke: var(--farbe-akzent);
+  stroke-width: 1.4;
+}
+
+.iso-gestrichelt {
+  stroke-dasharray: 3 5;
+}
+
+/* Linien zeichnen sich beim Laden einmal ein, nur wenn Bewegung erwünscht ist. */
+@media (prefers-reduced-motion: no-preference) {
+  .iso:not(.iso-gestrichelt) {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: iso-zeichnen var(--dauer-zeichnen) cubic-bezier(0.3, 0.1, 0.2, 1) forwards;
+  }
+
+  .iso-gestrichelt {
+    opacity: 0;
+    animation: iso-einblenden var(--dauer-zeichnen) ease forwards;
+  }
+}
+
+@keyframes iso-zeichnen {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes iso-einblenden {
+  to {
+    opacity: 1;
+  }
+}
+
+/* Fuß */
+.fuss {
+  margin-top: auto;
+  border-top: var(--linie-fein) solid var(--farbe-linie);
+  font-size: var(--groesse-klein);
+  color: var(--farbe-text-leise);
+}
+
+.fuss-innen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--abstand-m) var(--abstand-l);
+  padding-block: var(--abstand-l);
+}
+
+.fuss-innen p {
+  max-width: none;
+}
+
+.fuss a {
+  color: var(--farbe-text-gedaempft);
+}
+
+.fuss a:hover {
+  color: var(--farbe-text);
 }
 
 /* Bewegung nur, wenn der Nutzer sie zulässt */
