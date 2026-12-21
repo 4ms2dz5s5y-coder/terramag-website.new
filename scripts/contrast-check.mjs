@@ -35,9 +35,12 @@ export const PAIRS = [
   { fg: '--farbe-akzent-dunkel', bg: '--farbe-hintergrund' },
   { fg: '--farbe-akzent-dunkel', bg: '--farbe-flaeche' },
   { fg: '--farbe-text', bg: '--farbe-akzent-hell' },
-  // Knöpfe: Schrift in Flächenfarbe auf Akzent, beim Überfahren auf Akzent-dunkel (global.css).
+  // Knöpfe: Schrift in Flächenfarbe auf Akzent, beim Überfahren auf Akzent-dunkel (frühere Gestaltung).
   { fg: '--farbe-flaeche', bg: '--farbe-akzent' },
   { fg: '--farbe-flaeche', bg: '--farbe-akzent-dunkel' },
+  // Knöpfe heute (global.css, .knopf): Schrift in Hintergrundfarbe auf Text, beim Überfahren auf Text-gedämpft.
+  { fg: '--farbe-hintergrund', bg: '--farbe-text' },
+  { fg: '--farbe-hintergrund', bg: '--farbe-text-gedaempft' },
 ];
 
 /**

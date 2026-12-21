@@ -1,10 +1,13 @@
 // Tests der Gestaltung: 360 px ohne waagerechtes Scrollen (hell und dunkel), dunkles Farbschema, dekorative
 // Isometrien (aria-hidden, ohne Schrift) und ihre Bewegung, die bei prefers-reduced-motion: reduce ausbleibt
-// und sonst nach spätestens 5 Sekunden stillsteht (WCAG 2.2.2).
+// und sonst nach spätestens 5 Sekunden stillsteht (WCAG 2.2.2). Dasselbe gilt für die Lupe im Titelbild der
+// Startseite (Feldlupe).
 import { test, expect } from '@playwright/test';
 import { PAGES } from './pages.mjs';
 
-const GRAFIKEN = { '/': 'rotor', '/technologie/': 'zerfall', '/markt/': 'turbine' };
+const GRAFIKEN = { '/technologie/': 'zerfall', '/markt/': 'turbine' };
+// Ruhestelle der Lupe in Prozent (src/components/Feldlupe.astro und src/lib/feldlupe-client.mjs).
+const LUPE_RUHE = { x: 50, y: 48 };
 
 for (const colorScheme of ['light', 'dark']) {
   test.describe(`Schmale Ansicht 360 px (${colorScheme})`, () => {
@@ -148,3 +151,90 @@ for (const [pfad, konzept] of Object.entries(GRAFIKEN)) {
     });
   });
 }
+
+test.describe('Titelbild Feldlupe /', () => {
+  // Lage beider Kreise (Ausschnitt und Rand); sie müssen immer übereinstimmen.
+  const lage = (page) =>
+    page.locator('[data-feldlupe] .feldlupe-kreis').evaluateAll((kreise) => {
+      const werte = kreise.map((k) => `${k.getAttribute('cx')}|${k.getAttribute('cy')}`);
+      if (new Set(werte).size !== 1) return { x: NaN, y: NaN };
+      const [x, y] = werte[0].split('|').map(parseFloat);
+      return { x, y };
+    });
+  const inRuhe = (p) => Math.abs(p.x - LUPE_RUHE.x) < 0.05 && Math.abs(p.y - LUPE_RUHE.y) < 0.05;
+
+  test('genau ein Titelbild, dekorativ, mit erklärendem Hinweis im Text', async ({ page }) => {
+    await page.goto('/');
+    const feld = page.locator('[data-feldlupe]');
+    await expect(feld).toHaveCount(1);
+    await expect(feld).toHaveAttribute('aria-hidden', 'true');
+    await expect(feld.locator('image')).toHaveCount(2);
+    expect(await feld.locator('text, foreignObject').count()).toBe(0);
+    for (const bild of await feld.locator('image').all()) {
+      const antwort = await page.request.get(await bild.getAttribute('href'));
+      expect(antwort.status()).toBe(200);
+      expect(antwort.headers()['content-type']).toBe('image/webp');
+    }
+    // Die Größe der Lupe kommt aus dem CSS (Eigenschaft r), nicht aus dem Startwert im Attribut.
+    const r = await feld.locator('.feldlupe-ring').evaluate((k) => getComputedStyle(k).r);
+    expect(r).not.toBe('120px');
+    await expect(page.locator('.feldlupe-hinweis')).toContainText('Illustration');
+    await expect(page.locator('h1')).toHaveText('Die Kraft ist noch da.');
+  });
+
+  test.describe('mit Bewegung', () => {
+    test.use({ reducedMotion: 'no-preference' });
+
+    test('die Lupe wandert und steht nach spätestens 5 Sekunden an der Ruhestelle still (WCAG 2.2.2)', async ({
+      page,
+    }) => {
+      await page.goto('/');
+      // Ab dem Beginn der Bewegung messen, nicht ab dem Laden.
+      await expect
+        .poll(async () => inRuhe(await lage(page)), { timeout: 3000, intervals: [50] })
+        .toBe(false);
+      const beginn = Date.now();
+      await expect
+        .poll(async () => inRuhe(await lage(page)), { timeout: 5000, intervals: [100] })
+        .toBe(true);
+      expect(Date.now() - beginn).toBeLessThan(5000);
+      const ruhe = await lage(page);
+      await page.waitForTimeout(1000);
+      expect(await lage(page)).toEqual(ruhe);
+    });
+
+    test('nach dem Stillstand folgt die Lupe dem Zeiger', async ({ page }) => {
+      await page.goto('/');
+      await expect
+        .poll(async () => inRuhe(await lage(page)), { timeout: 3000, intervals: [50] })
+        .toBe(false);
+      await expect.poll(async () => inRuhe(await lage(page)), { timeout: 6000 }).toBe(true);
+      const rahmen = await page.locator('[data-feldlupe]').boundingBox();
+      await page.mouse.move(rahmen.x + rahmen.width * 0.8, rahmen.y + rahmen.height * 0.3);
+      await expect
+        .poll(
+          async () => {
+            const p = await lage(page);
+            return Math.abs(p.x - 80) < 1 && Math.abs(p.y - 30) < 1;
+          },
+          { timeout: 3000 },
+        )
+        .toBe(true);
+    });
+  });
+
+  test.describe('mit reduzierter Bewegung', () => {
+    test.use({ reducedMotion: 'reduce' });
+
+    test('die Lupe wandert nicht und springt ohne Gleiten zum Zeiger', async ({ page }) => {
+      await page.goto('/');
+      await page.waitForTimeout(1500);
+      expect(inRuhe(await lage(page))).toBe(true);
+      const rahmen = await page.locator('[data-feldlupe]').boundingBox();
+      await page.mouse.move(rahmen.x + rahmen.width * 0.25, rahmen.y + rahmen.height * 0.75);
+      const p = await lage(page);
+      expect(Math.abs(p.x - 25)).toBeLessThan(1);
+      expect(Math.abs(p.y - 75)).toBeLessThan(1);
+    });
+  });
+});

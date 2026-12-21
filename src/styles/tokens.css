@@ -35,6 +35,11 @@
   --ton-iso-leise-dunkel: #4b5058;
   --ton-raster-dunkel: #1b1e22;
 
+  /* Lupe im Titelbild (Rand, Glanz und Schatten; dekorativ, kein Text). Das Foto ist in beiden Schemata hell. */
+  --ton-lupe: #14181d;
+  --ton-lupe-glanz: #ffffff8c;
+  --ton-lupe-schatten: #14181d55;
+
   /* Schriften */
   --schrift-text: Inter, system-ui, sans-serif;
   --schrift-titel: Space Grotesk, Inter, system-ui, sans-serif;
@@ -65,6 +70,8 @@
   --breite-randspalte: 15rem;
   --linie-fein: 1px;
   --radius: 2px;
+  --radius-rund: 99px;
+  --radius-tafel: 1rem;
 
   /* Bewegung */
   --dauer-kurz: 160ms;

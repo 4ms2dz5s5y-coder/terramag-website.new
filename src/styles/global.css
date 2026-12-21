@@ -153,7 +153,7 @@ a:hover {
 
 /* Kopf: Logo links, Navigation rechts; auf schmalen Bildschirmen bricht der Kopf um. */
 .kopf {
-  border-bottom: var(--linie-fein) solid var(--farbe-linie);
+  border-bottom: var(--linie-fein) solid transparent;
 }
 
 .kopf-innen,
@@ -282,24 +282,16 @@ main > section + section {
   }
 }
 
-/* Kennzeile über einem Titel */
+/* Kennzeile über einem Titel: kleines Etikett mit runder Kontur */
 .kennzeile {
-  font-family: var(--schrift-titel);
+  display: inline-block;
+  padding: 0.3125rem 0.75rem;
+  border: var(--linie-fein) solid var(--farbe-text);
+  border-radius: var(--radius-rund);
   font-size: 0.8125rem;
   font-weight: 500;
-  letter-spacing: var(--laufweite-kennzeile);
-  text-transform: uppercase;
-  color: var(--farbe-akzent-dunkel);
-}
-
-.kennzeile::before {
-  content: '';
-  display: inline-block;
-  width: 1.5rem;
-  height: var(--linie-fein);
-  margin-right: var(--abstand-s);
-  vertical-align: middle;
-  background: currentColor;
+  line-height: 1.3;
+  color: var(--farbe-text);
 }
 
 .einleitung {
@@ -330,6 +322,13 @@ main > .buehne + section {
   margin-block: var(--abstand-s) var(--abstand-s);
 }
 
+.buehne-feldlupe h1 {
+  font-size: clamp(2.375rem, 1.6rem + 3.6vw, 4.375rem);
+  line-height: 1;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
 @media (min-width: 60rem) {
   main > .buehne {
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
@@ -338,44 +337,47 @@ main > .buehne + section {
   }
 }
 
-/* Handlungen: Knöpfe als Links */
+/* Handlungen: dunkler runder Knopf, daneben ein unterstrichener Textlink */
 .aktionen {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--abstand-s) var(--abstand-m);
+  align-items: center;
+  gap: var(--abstand-xs) var(--abstand-l);
   padding-top: var(--abstand-s);
 }
 
 .knopf,
 .aufruf a {
-  display: inline-block;
-  padding: 0.625rem 1.125rem;
-  border: var(--linie-fein) solid var(--farbe-akzent);
-  border-radius: var(--radius);
-  background: var(--farbe-akzent);
-  color: var(--farbe-flaeche);
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.875rem;
+  padding: 0 1.375rem;
+  border-radius: var(--radius-rund);
+  background: var(--farbe-text);
+  color: var(--farbe-hintergrund);
   font-weight: 500;
   text-decoration: none;
-  transition:
-    background-color var(--dauer-kurz) ease,
-    color var(--dauer-kurz) ease;
+  transition: background-color var(--dauer-kurz) ease;
 }
 
 .knopf:hover,
 .aufruf a:hover {
-  background: var(--farbe-akzent-dunkel);
-  border-color: var(--farbe-akzent-dunkel);
+  background: var(--farbe-text-gedaempft);
 }
 
 .knopf-zweit {
-  background: transparent;
-  border-color: var(--farbe-text-leise);
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.875rem;
   color: var(--farbe-text);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: var(--linie-fein);
+  text-underline-offset: 0.3125rem;
 }
 
 .knopf-zweit:hover {
-  background: var(--farbe-flaeche);
-  border-color: var(--farbe-text);
+  text-decoration-thickness: 2px;
 }
 
 /* Weiterführender Link unter einem Abschnitt */
@@ -424,6 +426,86 @@ main > .aufruf a {
 .team li {
   padding-block: var(--abstand-s);
   border-bottom: var(--linie-fein) solid var(--farbe-linie);
+}
+
+/* Titelbild der Startseite (src/components/Feldlupe.astro): Text links, rechts eine Bildtafel mit dem Foto
+   der Magnete als SVG. Die Lupe zeigt an ihrer Stelle das Magnetfeld; die Lage (cx, cy) setzt
+   src/lib/feldlupe-client.mjs, die Größe steht hier in der CSS-Eigenschaft r. */
+main > .buehne-feldlupe {
+  margin-top: calc(var(--abstand-s) - var(--abstand-l));
+  padding-block: 0 var(--abstand-l);
+}
+
+.feldlupe {
+  position: relative;
+  height: 22rem;
+  overflow: hidden;
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-tafel);
+  touch-action: pan-y;
+}
+
+.feldlupe-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.feldlupe-kreis {
+  r: clamp(5.5rem, 10vw, 9.5rem);
+}
+
+.feldlupe-ring {
+  stroke: var(--ton-lupe);
+  stroke-width: 3;
+  filter: drop-shadow(0 1.25rem 1.5rem var(--ton-lupe-schatten));
+}
+
+.feldlupe-glanz-an {
+  stop-color: var(--ton-lupe-glanz);
+}
+
+.feldlupe-glanz-aus {
+  stop-color: transparent;
+}
+
+.feldlupe-hinweis {
+  font-size: var(--groesse-klein);
+  color: var(--farbe-text-leise);
+}
+
+@media (min-width: 60rem) {
+  main > .buehne-feldlupe {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    grid-template-areas:
+      'text bild'
+      'text hinweis';
+    gap: var(--abstand-s) var(--abstand-xl);
+    min-height: 0;
+  }
+
+  .buehne-feldlupe .buehne-text {
+    grid-area: text;
+  }
+
+  .buehne-feldlupe .feldlupe {
+    grid-area: bild;
+    height: auto;
+    aspect-ratio: 9 / 8;
+  }
+
+  .feldlupe-hinweis {
+    grid-area: hinweis;
+    margin-top: 0;
+  }
+}
+
+/* Auf schmalen Bildschirmen steht der Text über dem Bild. */
+@media (max-width: 59.999rem) {
+  .buehne-feldlupe .buehne-text {
+    order: -1;
+  }
 }
 
 /* Linien-Isometrien (src/components/Isometrie.astro). Dekorativ, ohne Schrift. */

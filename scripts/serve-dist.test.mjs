@@ -33,6 +33,7 @@ function setup(
   writeFileSync(join(root, 'f.xml'), '<x/>');
   writeFileSync(join(root, 'g.json'), '{}');
   writeFileSync(join(root, 'h.png'), 'png');
+  writeFileSync(join(root, 'j.webp'), 'webp');
   writeFileSync(join(root, 'i.bin'), 'bin');
   writeFileSync(join(dir, 'secret.txt'), 'geheim');
   writeFileSync(join(fixtures, 'x.html'), '<!doctype html><p>Fixture</p>');
@@ -75,6 +76,7 @@ test('liefert Dateien mit den Inhaltstypen und wendet die Kopfzeilen an', async 
       ['/f.xml', 'application/xml; charset=utf-8'],
       ['/g.json', 'application/json; charset=utf-8'],
       ['/h.png', 'image/png'],
+      ['/j.webp', 'image/webp'],
       ['/i.bin', 'application/octet-stream'],
     ]) {
       const res = await srv.request(name);

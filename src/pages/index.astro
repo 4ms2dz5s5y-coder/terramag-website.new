@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Claim from '../components/Claim.astro';
-import Isometrie from '../components/Isometrie.astro';
+import Feldlupe from '../components/Feldlupe.astro';
 ---
 
 <Base
@@ -9,24 +9,27 @@ import Isometrie from '../components/Isometrie.astro';
   description="ReoMag will Seltenerdmetalle aus ausgedienten Dauermagneten zurückgewinnen – mit einem wasserstoffbasierten Recyclingverfahren. Ein Start-up in der Ideenphase."
   fertig={true}
 >
-  <section class="buehne">
+  <section class="buehne buehne-feldlupe">
+    <Feldlupe />
     <div class="buehne-text">
-      <p class="kennzeile">Gründungsvorhaben in der Ideenphase</p>
-      <h1>ReoMag will Seltene Erden aus alten Magneten zurückgewinnen.</h1>
+      <p class="kennzeile">Ideenphase</p>
+      <h1>Die Kraft ist noch da.</h1>
       <p class="einleitung">
-        ReoMag will Seltenerdmetalle aus ausgedienten Dauermagneten zurückgewinnen, damit sie wieder
-        in neue Magnete gehen können.
+        ReoMag ist ein Gründungsvorhaben aus München. Wir wollen Seltene Erden aus alten Magneten
+        zurückgewinnen.
       </p>
       <p class="aktionen">
         <a class="knopf" href="/kontakt/">
           Kontakt aufnehmen
         </a>
-        <a class="knopf knopf-zweit" href="/technologie/">
+        <a class="knopf-zweit" href="/technologie/">
           Zur Technologie
         </a>
       </p>
     </div>
-    <Isometrie konzept="rotor" />
+    <p class="feldlupe-hinweis">
+      Unter der Lupe: das Magnetfeld als Illustration, Pole in Rostrot und Dunkel
+    </p>
   </section>
 
   <section>
