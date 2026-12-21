@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Claim from '../components/Claim.astro';
+import Isometrie from '../components/Isometrie.astro';
 ---
 
 <Base
@@ -8,7 +9,17 @@ import Claim from '../components/Claim.astro';
   description="Wie ReoMag Seltenerdmetalle aus alten Dauermagneten zurückgewinnen will: ein wasserstoffbasiertes Recyclingverfahren, beschrieben auf Ideenebene."
   fertig={true}
 >
-  <h1>Technologie</h1>
+  <section class="buehne">
+    <div class="buehne-text">
+      <p class="kennzeile">Verfahren auf Ideenebene</p>
+      <h1>Technologie</h1>
+      <p class="einleitung">
+        Wir wollen alte Dauermagnete mit Wasserstoff aufschließen und daraus ein Material gewinnen,
+        aus dem wieder neue Magnete entstehen können.
+      </p>
+    </div>
+    <Isometrie konzept="zerfall" />
+  </section>
 
   <section>
     <h2>Unser Ansatz</h2>
@@ -20,7 +31,7 @@ import Claim from '../components/Claim.astro';
   </section>
 
   <section>
-    <h2>Woher die Magnete kommen sollen</h2>
+    <h2>Herkunft der Magnete</h2>
     <p>
       Als Ausgangsmaterial denken wir an ausgediente Elektromotoren und Windturbinen.{' '}
       <Claim id="C-MKT-03" />
@@ -35,4 +46,9 @@ import Claim from '../components/Claim.astro';
       Leistungszahlen. Der nächste Schritt ist ein Machbarkeitsnachweis im Labor.
     </p>
   </section>
+
+  <p class="aufruf">
+    Sie möchten mehr über das Verfahren erfahren?
+    <a href="/kontakt/">Kontakt aufnehmen</a>
+  </p>
 </Base>

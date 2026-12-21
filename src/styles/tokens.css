@@ -1,25 +1,54 @@
-/* Gestaltungs-Tokens: Farben, Schriften, Abstände und Breiten an einer Stelle. */
+/* Gestaltungs-Tokens: Farben, Schriften, Abstände und Breiten an einer Stelle.
+   Ohne Anführungszeichen und Backslashes (Schriftnamen unquotiert): npm run contrast-check lehnt beides ab.
+   npm run contrast-check prüft die --farbe-*-Werte (hell) und die --dunkel-*-Werte. Das dunkle Schema steht in --dunkel-*
+   und wird unten über prefers-color-scheme auf dieselben Namen gelegt; die Seiten nutzen nur --farbe-* und --ton-*. */
 :root {
-  /* Farben */
+  color-scheme: light dark;
+
+  /* Farben, helles Schema */
   --farbe-text: #16191d;
-  --farbe-text-gedaempft: #444a52;
-  --farbe-text-leise: #5e646c;
+  --farbe-text-gedaempft: #41464e;
+  --farbe-text-leise: #5a6068;
   --farbe-hintergrund: #f5f4f0;
   --farbe-flaeche: #ffffff;
-  --farbe-linie: #dedbd2;
+  --farbe-linie: #d9d6cc;
   --farbe-akzent: #9a4422;
   --farbe-akzent-dunkel: #6e2f17;
   --farbe-akzent-hell: #f6e9e2;
 
+  /* Farben, dunkles Schema (gleiche Rollen; npm run contrast-check prüft dieselben Paare) */
+  --dunkel-text: #ecebe6;
+  --dunkel-text-gedaempft: #c3c6cb;
+  --dunkel-text-leise: #a5a9b0;
+  --dunkel-hintergrund: #111316;
+  --dunkel-flaeche: #1a1d21;
+  --dunkel-linie: #30353c;
+  --dunkel-akzent: #e39a72;
+  --dunkel-akzent-dunkel: #f2bb9a;
+  --dunkel-akzent-hell: #2a1e18;
+
+  /* Linien der Isometrien und des Rasters (dekorativ, kein Text) */
+  --ton-iso: #3b4047;
+  --ton-iso-leise: #b3afa4;
+  --ton-raster: #e7e4dc;
+  --ton-iso-dunkel: #c9ccd1;
+  --ton-iso-leise-dunkel: #4b5058;
+  --ton-raster-dunkel: #1b1e22;
+
   /* Schriften */
-  --schrift-text: 'Inter', system-ui, sans-serif;
-  --schrift-titel: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --schrift-text: Inter, system-ui, sans-serif;
+  --schrift-titel: Space Grotesk, Inter, system-ui, sans-serif;
 
   /* Schriftgrößen */
   --groesse-klein: 0.875rem;
   --groesse-text: 1rem;
   --groesse-gross: 1.25rem;
-  --groesse-titel: clamp(2rem, 1.5rem + 2.5vw, 3rem);
+  --groesse-einleitung: clamp(1.125rem, 1.05rem + 0.35vw, 1.3125rem);
+  --groesse-zwischentitel: clamp(1.25rem, 1.15rem + 0.5vw, 1.5rem);
+  --groesse-titel: clamp(2rem, 1.5rem + 2.5vw, 3.25rem);
+  --zeilenhoehe-text: 1.65;
+  --zeilenhoehe-titel: 1.12;
+  --laufweite-kennzeile: 0.12em;
 
   /* Abstände */
   --abstand-xs: 0.25rem;
@@ -27,8 +56,34 @@
   --abstand-m: 1rem;
   --abstand-l: 2rem;
   --abstand-xl: 4rem;
+  --abstand-xxl: clamp(4rem, 3rem + 5vw, 7rem);
 
-  /* Breiten */
-  --breite-inhalt: 68rem;
-  --breite-logo: 11rem;
+  /* Breiten und Linien */
+  --breite-inhalt: 72rem;
+  --breite-text: 40rem;
+  --breite-logo: 9.5rem;
+  --breite-randspalte: 15rem;
+  --linie-fein: 1px;
+  --radius: 2px;
+
+  /* Bewegung */
+  --dauer-kurz: 160ms;
+  --dauer-zeichnen: 1800ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --farbe-text: var(--dunkel-text);
+    --farbe-text-gedaempft: var(--dunkel-text-gedaempft);
+    --farbe-text-leise: var(--dunkel-text-leise);
+    --farbe-hintergrund: var(--dunkel-hintergrund);
+    --farbe-flaeche: var(--dunkel-flaeche);
+    --farbe-linie: var(--dunkel-linie);
+    --farbe-akzent: var(--dunkel-akzent);
+    --farbe-akzent-dunkel: var(--dunkel-akzent-dunkel);
+    --farbe-akzent-hell: var(--dunkel-akzent-hell);
+    --ton-iso: var(--ton-iso-dunkel);
+    --ton-iso-leise: var(--ton-iso-leise-dunkel);
+    --ton-raster: var(--ton-raster-dunkel);
+  }
 }

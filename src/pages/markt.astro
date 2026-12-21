@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Claim from '../components/Claim.astro';
+import Isometrie from '../components/Isometrie.astro';
 ---
 
 <Base
@@ -8,7 +9,16 @@ import Claim from '../components/Claim.astro';
   description="Markt: was die EU-Verordnung 2024/1252 zu Seltenerdmetallen, Dauermagneten und deren Recycling sagt."
   fertig={true}
 >
-  <h1>Markt</h1>
+  <section class="buehne">
+    <div class="buehne-text">
+      <p class="kennzeile">EU-Verordnung im Überblick</p>
+      <h1>Markt</h1>
+      <p class="einleitung">
+        Was die EU-Verordnung über Seltenerdmetalle, Dauermagnete und deren Recycling sagt.
+      </p>
+    </div>
+    <Isometrie konzept="turbine" />
+  </section>
 
   <section>
     <h2>Strategische Rohstoffe</h2>
@@ -18,14 +28,14 @@ import Claim from '../components/Claim.astro';
   </section>
 
   <section>
-    <h2>Das Ziel der EU</h2>
+    <h2>Ziel der EU</h2>
     <p>
       <Claim id="C-MKT-01" />
     </p>
   </section>
 
   <section>
-    <h2>Wo Dauermagnete stecken</h2>
+    <h2>Anwendungen von Dauermagneten</h2>
     <p>
       <Claim id="C-MKT-03" />
     </p>
@@ -37,4 +47,9 @@ import Claim from '../components/Claim.astro';
       <Claim id="C-MKT-04" /> Hier setzt ReoMag an.
     </p>
   </section>
+
+  <p class="aufruf">
+    Sie möchten über den Markt sprechen?
+    <a href="/kontakt/">Kontakt aufnehmen</a>
+  </p>
 </Base>
