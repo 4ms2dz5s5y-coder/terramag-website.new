@@ -63,25 +63,36 @@ for (const [pfad, konzept] of Object.entries(GRAFIKEN)) {
 
       test('die selbstständige Bewegung steht nach spätestens 5 Sekunden still (WCAG 2.2.2)', async ({
         page,
+        request,
       }) => {
+        const html = await (await request.get(pfad)).text();
+        // Ruhezustand aller Linien, wie ihn der Build ausliefert.
+        const ruhe = [...html.matchAll(/<polyline[^>]*\spoints="([^"]+)"/g)].map((m) => m[1]);
         await page.goto(pfad);
         const linien = page.locator('[data-isometrie] polyline');
         const lesen = () => linien.evaluateAll((ls) => ls.map((l) => l.getAttribute('points')));
-        await page.waitForTimeout(5000);
-        const nachFuenf = await lesen();
+        expect(ruhe).toHaveLength(await linien.count());
+        // Ab dem Beginn der Bewegung messen, nicht ab dem Laden.
+        await expect.poll(lesen, { timeout: 3000 }).not.toEqual(ruhe);
+        const beginn = Date.now();
+        // Spätestens 5 Sekunden nach Beginn: alle Linien im Ruhezustand aus dem Build.
+        await expect.poll(lesen, { timeout: 5000, intervals: [100] }).toEqual(ruhe);
+        expect(Date.now() - beginn).toBeLessThan(5000);
         await page.waitForTimeout(1000);
-        expect(await lesen()).toEqual(nachFuenf);
+        expect(await lesen()).toEqual(ruhe);
       });
 
-      test('nach dem Stillstand folgt die Grafik weiter dem Zeiger', async ({ page }) => {
+      test('nach dem Stillstand folgt die Grafik weiter dem Zeiger', async ({ page, request }) => {
+        const html = await (await request.get(pfad)).text();
+        const ruhe = html.match(/<polyline[^>]*\spoints="([^"]+)"/)[1];
         await page.goto(pfad);
         const grafik = page.locator('[data-isometrie]');
         const linie = grafik.locator('polyline').first();
-        await page.waitForTimeout(5000);
-        const still = await linie.getAttribute('points');
+        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(ruhe);
+        await expect.poll(() => linie.getAttribute('points'), { timeout: 6000 }).toBe(ruhe);
         const rahmen = await grafik.boundingBox();
         await page.mouse.move(rahmen.x + rahmen.width * 0.95, rahmen.y + rahmen.height / 2);
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(still);
+        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(ruhe);
       });
 
       test('reduzierte Bewegung zur Laufzeit: zurück in den Ruhezustand aus dem Build', async ({

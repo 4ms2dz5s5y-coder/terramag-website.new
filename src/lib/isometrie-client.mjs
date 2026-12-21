@@ -1,12 +1,12 @@
 // Bewegung der Linien-Isometrien im Browser. Läuft nur, solange die Grafik sichtbar ist, und nie bei
-// prefers-reduced-motion: reduce. Die selbstständige Bewegung endet nach BEWEGUNG_SEKUNDEN; danach kehrt die
-// Ansicht in weniger als einer Sekunde zur Mitte zurück und steht still (WCAG 2.2.2, unter 5 Sekunden). Danach
+// prefers-reduced-motion: reduce. Die selbstständige Bewegung endet nach BEWEGUNG_SEKUNDEN; danach gleitet die
+// Grafik in den ruhenden Zustand aus dem Build zurück und steht still (WCAG 2.2.2, unter 5 Sekunden). Danach
 // bewegt sich die Grafik nur noch, solange der Zeiger sie führt. Ändert nur das Attribut points der Linien (keine Inline-Stile, CSP).
 /* global window, document, requestAnimationFrame, IntersectionObserver */
 import { MODELLE, THETA_MAX, punkteAttribut } from './isometrie.mjs';
 
 const bewegungAus = window.matchMedia('(prefers-reduced-motion: reduce)');
-const BEWEGUNG_SEKUNDEN = 3.5;
+const BEWEGUNG_SEKUNDEN = 3;
 const RUHE_SCHWELLE = 1e-3;
 
 function starte(element) {
@@ -39,17 +39,23 @@ function starte(element) {
       if (bewegungAus.matches) ruhezustand();
       return;
     }
-    const dt = zuletzt ? Math.min(0.05, (jetzt - zuletzt) / 1000) : 0;
+    // Wanduhrzeit seit dem letzten Bild: zählt für die Grenze von BEWEGUNG_SEKUNDEN und das Zurückgleiten,
+    // damit der Stillstand auch bei niedriger Bildrate rechtzeitig kommt. Für das Pendeln wird sie gekappt.
+    const roh = zuletzt ? (jetzt - zuletzt) / 1000 : 0;
+    const dt = Math.min(0.05, roh);
     zuletzt = jetzt;
-    gelaufen += dt;
+    gelaufen += roh;
     const frei = gelaufen < BEWEGUNG_SEKUNDEN;
-    if (frei) t += dt;
+    // Nach dem Ende gleitet auch die Zeit zurück auf den ruhenden Zustand, damit kein Zwischenbild stehen bleibt.
+    t = frei ? t + dt : t + (ruhe - t) * Math.min(1, roh * 6);
     // Ohne Zeiger pendelt die Ansicht anfangs langsam und kehrt danach zur Mitte zurück; mit Zeiger folgt sie
     // der waagerechten Position.
     const soll = ziel ?? (frei ? Math.sin((t - ruhe) * 0.22) * THETA_MAX * 0.6 : 0);
-    theta += (soll - theta) * Math.min(1, dt * 6);
-    if (!frei && ziel === null && Math.abs(theta) < RUHE_SCHWELLE) {
-      theta = 0;
+    theta += (soll - theta) * Math.min(1, (frei ? dt : roh) * 6);
+    if (!frei && Math.abs(theta - soll) < RUHE_SCHWELLE && Math.abs(t - ruhe) < RUHE_SCHWELLE) {
+      // Am Ziel: anhalten. Eine neue Zeigerbewegung startet die Schleife wieder (weiter()).
+      t = ruhe;
+      theta = soll;
       zeichne();
       zuletzt = 0;
       return;
