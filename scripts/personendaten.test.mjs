@@ -4,6 +4,7 @@ import { leseImpressum, leseTeam, rechtsseite, rechtstextFreigegeben } from './p
 
 // Nur erfundene Testdaten (keine echten Personen, CONTRIBUTING).
 const PROD = { TM_PRODUCTION: '1' };
+const PROD_ACCESS = { ...PROD, TM_NUR_HINTER_ACCESS: '1' };
 const IMPRESSUM = {
   name: 'Testperson Eins',
   strasse: 'Testanschrift A',
@@ -82,7 +83,7 @@ const FREI = JSON.stringify({
 
 test('rechtstextFreigegeben: freigegeben nur mit Product Owner und Datum', () => {
   assert.equal(rechtstextFreigegeben('impressum', { text: FREI }), true);
-  assert.equal(rechtstextFreigegeben('impressum', { text: FREI, env: PROD }), true);
+  assert.equal(rechtstextFreigegeben('impressum', { text: FREI, env: PROD_ACCESS }), true);
   assert.equal(rechtstextFreigegeben('datenschutz', { text: FREI }), false);
   const anders = (eintrag) =>
     rechtstextFreigegeben('impressum', { text: JSON.stringify({ impressum: eintrag }) });
@@ -117,10 +118,10 @@ test('rechtstextFreigegeben: fehlerhafte Datei wirft immer (fail closed)', () =>
   assert.throws(t('{"impressum":{},"impressum":{}}'), /doppelter/);
 });
 
-test('rechtstextFreigegeben: liest content/legal.json aus dem Repository', () => {
-  // Nur Form und Lesbarkeit: der Inhalt ändert sich mit der Freigabe durch den Product Owner.
-  assert.equal(typeof rechtstextFreigegeben('impressum'), 'boolean');
-  assert.equal(typeof rechtstextFreigegeben('datenschutz'), 'boolean');
+test('rechtstextFreigegeben: content/legal.json im Repository ist freigegeben (OD-42, EV-031)', () => {
+  // Fester Sollwert: Eine Änderung der Freigabe muss diesen Test und die Browser-Tests bewusst mitändern.
+  assert.equal(rechtstextFreigegeben('impressum'), true);
+  assert.equal(rechtstextFreigegeben('datenschutz'), true);
 });
 
 test('Personendaten nur in Produktion: Vorschau und Test ignorieren gesetzte Variablen', () => {
@@ -148,7 +149,7 @@ test('rechtstextFreigegeben: approved_at muss ein echtes Datum ab 2026 sein', ()
 });
 
 test('rechtsseite: Daten und fertig nur mit Freigabe und in Produktion', () => {
-  const env = { ...PROD, TM_IMPRESSUM_JSON: JSON.stringify(IMPRESSUM) };
+  const env = { ...PROD_ACCESS, TM_IMPRESSUM_JSON: JSON.stringify(IMPRESSUM) };
   const beide = JSON.stringify({
     impressum: { reviewed_by: 'Product Owner', approved_at: '2026-12-07' },
     datenschutz: { reviewed_by: 'Product Owner', approved_at: '2026-12-07' },
@@ -168,4 +169,79 @@ test('rechtsseite: Daten und fertig nur mit Freigabe und in Produktion', () => {
   assert.deepEqual(rechtsseite('datenschutz', { text: FREI }), { daten: null, fertig: false });
   assert.throws(() => rechtsseite('kontakt', { env, text: FREI }), /LEGAL_UNREVIEWED: datenschutz/);
   assert.throws(() => rechtsseite('agb', { text: beide }), /unbekannter Rechtstext: agb/);
+});
+
+test('rechtstextFreigegeben: Geltungsbereich geschuetzt verlangt den Build hinter Access (OD-42)', () => {
+  const mit = (umfang) =>
+    JSON.stringify({
+      impressum: {
+        reviewed_by: 'Product Owner',
+        approved_at: '2026-12-21',
+        ...(umfang && { umfang }),
+      },
+    });
+  // Ohne Feld gilt geschuetzt.
+  for (const text of [mit(undefined), mit('geschuetzt')]) {
+    assert.equal(rechtstextFreigegeben('impressum', { text }), true);
+    assert.equal(rechtstextFreigegeben('impressum', { text, env: PROD_ACCESS }), true);
+    assert.throws(
+      () => rechtstextFreigegeben('impressum', { text, env: PROD }),
+      /^Error: LEGAL_SCOPE: impressum/,
+    );
+    assert.throws(
+      () =>
+        rechtstextFreigegeben('impressum', { text, env: { ...PROD, TM_NUR_HINTER_ACCESS: 'ja' } }),
+      /LEGAL_SCOPE/,
+    );
+  }
+  // oeffentlich nur mit beiden Nachweisen (externe Prüfung, Risikoerklärung).
+  assert.throws(
+    () => rechtstextFreigegeben('impressum', { text: mit('oeffentlich'), env: PROD }),
+    /umfang oeffentlich verlangt externe_pruefung/,
+  );
+  const oeffentlich = (extra) =>
+    JSON.stringify({
+      impressum: {
+        reviewed_by: 'Product Owner',
+        approved_at: '2026-12-21',
+        umfang: 'oeffentlich',
+        ...extra,
+      },
+    });
+  assert.throws(
+    () => rechtstextFreigegeben('impressum', { text: oeffentlich({ externe_pruefung: 'EV-040' }) }),
+    /verlangt risikoerklaerung/,
+  );
+  assert.throws(
+    () =>
+      rechtstextFreigegeben('impressum', {
+        text: oeffentlich({ externe_pruefung: 'ja', risikoerklaerung: 'EV-041' }),
+      }),
+    /verlangt externe_pruefung/,
+  );
+  assert.equal(
+    rechtstextFreigegeben('impressum', {
+      text: oeffentlich({ externe_pruefung: 'EV-040', risikoerklaerung: 'EV-041' }),
+      env: PROD,
+    }),
+    true,
+  );
+  assert.throws(
+    () => rechtstextFreigegeben('impressum', { text: mit('alle') }),
+    /umfang muss geschuetzt oder oeffentlich sein/,
+  );
+  // Ohne Freigabe bleibt LEGAL_UNREVIEWED vorrangig.
+  const offen = JSON.stringify({
+    impressum: { reviewed_by: '', approved_at: '', umfang: 'geschuetzt' },
+  });
+  assert.throws(
+    () => rechtstextFreigegeben('impressum', { text: offen, env: PROD_ACCESS }),
+    /LEGAL_UNREVIEWED/,
+  );
+});
+
+test('content/legal.json im Repository: Freigabe nur für den geschützten Build (OD-42)', () => {
+  assert.throws(() => rechtstextFreigegeben('impressum', { env: PROD }), /LEGAL_SCOPE/);
+  assert.equal(rechtstextFreigegeben('impressum', { env: PROD_ACCESS }), true);
+  assert.equal(rechtstextFreigegeben('datenschutz', { env: PROD_ACCESS }), true);
 });

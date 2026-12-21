@@ -15,11 +15,12 @@ const FUSS = [
 ];
 const ZIELE = [...NAV, ...FUSS].map((link) => link.href);
 /**
- * Fertige Seiten: indexierbar, ohne noindex. Alle übrigen sind Platzhalter. Kontakt, Team, Impressum und
- * Datenschutz bleiben im Test-Build Platzhalter: Personendaten gibt es nur in Produktion, und die Rechtstexte
- * sind noch nicht freigegeben (content/legal.json, scripts/personendaten.mjs).
+ * Fertige Seiten im Test-Build (fester Sollwert): indexierbar, ohne noindex. Kontakt ist fertig, weil die
+ * Datenschutzerklärung in content/legal.json freigegeben ist (OD-42). Team, Impressum und Datenschutz bleiben im
+ * Test-Build Platzhalter, weil Personendaten nur in Produktion gelesen werden (scripts/personendaten.mjs).
+ * Ändert sich die Freigabe, muss diese Liste bewusst mitgeändert werden.
  */
-const FERTIG = ['/', '/technologie/', '/markt/'];
+const FERTIG = ['/', '/technologie/', '/markt/', '/kontakt/'];
 
 const GROESSEN = [
   ['Desktop', { width: 1280, height: 800 }],
