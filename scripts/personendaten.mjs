@@ -12,7 +12,14 @@ import { isProduction } from './placeholder-guard.mjs';
 /** Freigabe der Rechtstexte durch den Product Owner (P-LEGAL-IMPRESSUM, P-LEGAL-PRIVACY). Sensibler Pfad. */
 export const RECHTSTEXT_PFAD = fileURLToPath(new URL('../content/legal.json', import.meta.url));
 const RECHTSTEXTE = ['impressum', 'datenschutz'];
-const FREIGABE_FELDER = ['reviewed_by', 'approved_at'];
+const FREIGABE_FELDER = ['reviewed_by', 'approved_at', 'umfang'];
+/**
+ * Geltungsbereich einer Freigabe (OD-42). "geschuetzt" (Vorgabe, auch wenn das Feld fehlt): Ein Produktionsbuild
+ * ist nur erlaubt, wenn er ausdrücklich als Build hinter Cloudflare Access gekennzeichnet ist
+ * (TM_NUR_HINTER_ACCESS=1). "oeffentlich": erst nach externer Rechtsprüfung und mitgezeichneter Risikoerklärung
+ * (OD-07b, OD-22b, Release-Checkliste).
+ */
+const UMFAENGE = ['geschuetzt', 'oeffentlich'];
 
 const MAX_LAENGE = 200;
 /** Steuerzeichen und unsichtbare Formatzeichen sind in Namen und Anschriften nie gewollt. */
@@ -102,10 +109,19 @@ export function rechtstextFreigegeben(seite, { env = {}, text } = {}) {
   if (unbekannt.length > 0) {
     throw new Error(`content/legal.json: ${seite}: unbekannte Felder ${unbekannt.join(', ')}`);
   }
+  const umfang = eintrag.umfang ?? 'geschuetzt';
+  if (!UMFAENGE.includes(umfang)) {
+    throw new Error(`content/legal.json: ${seite}: umfang muss geschuetzt oder oeffentlich sein`);
+  }
   const frei = eintrag.reviewed_by === 'Product Owner' && gueltigesDatum(eintrag.approved_at);
   if (!frei && isProduction(env)) {
     throw new Error(
       `LEGAL_UNREVIEWED: ${seite} ist nicht vom Product Owner freigegeben (content/legal.json)`,
+    );
+  }
+  if (frei && umfang === 'geschuetzt' && isProduction(env) && env.TM_NUR_HINTER_ACCESS !== '1') {
+    throw new Error(
+      `LEGAL_SCOPE: ${seite} ist nur für den Build hinter Cloudflare Access freigegeben (umfang geschuetzt, OD-42); TM_NUR_HINTER_ACCESS=1 fehlt`,
     );
   }
   return frei;

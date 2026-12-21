@@ -244,7 +244,7 @@ Außerdem gilt: Zufallstreffer sind möglich. Die kompakte Suche verbindet Wört
 
 ### Nicht in diesem Paket
 
-`LEGAL_UNREVIEWED` (rechtliche Prüfung) setzt `scripts/personendaten.mjs` um (Freigabe in `content/legal.json`). `CONSENT_MISSING` (Einwilligung) deckt das Pflichtfeld `consent_ref` je Person in `TM_TEAM_JSON` ab; den Nachweis prüft der Product Owner, bevor er die Variable setzt.
+`LEGAL_UNREVIEWED` (rechtliche Prüfung) setzt `scripts/personendaten.mjs` um (Freigabe in `content/legal.json`). Jede Freigabe hat einen Geltungsbereich `umfang` (OD-42): `geschuetzt` (Vorgabe) erlaubt einen Produktionsbuild nur mit `TM_NUR_HINTER_ACCESS=1` (Cloudflare-Produktionsvariable, nur solange die Seite hinter Cloudflare Access liegt), sonst bricht er mit `LEGAL_SCOPE` ab. `oeffentlich` setzt der Product Owner erst nach externer Rechtsprüfung (OD-07b) und mitgezeichneter Risikoerklärung (OD-22b); erst dann darf Access entfernt oder eine Domain verbunden werden. `CONSENT_MISSING` (Einwilligung) deckt das Pflichtfeld `consent_ref` je Person in `TM_TEAM_JSON` ab; den Nachweis prüft der Product Owner, bevor er die Variable setzt.
 
 ### Abweichungen vom Arbeitspaket P-CONTRACT-01
 
