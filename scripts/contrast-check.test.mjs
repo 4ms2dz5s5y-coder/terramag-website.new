@@ -152,40 +152,103 @@ test('parseDunkel: echte tokens.css enthält ein vollständiges dunkles Schema',
   assert.deepEqual(checkPairs(dunkel, PAIRS), []);
 });
 
+const DUNKEL_BLOCK = (inhalt) => `@media (prefers-color-scheme: dark) { :root { ${inhalt} } }`;
+const befund = (name, grund) => ({ code: 'TOKEN_DEKLARATION', name, grund });
+
 test('checkDeklarationen: erlaubte Formen ergeben keinen Befund', () => {
-  assert.deepEqual(checkDeklarationen('--farbe-text: #000; --farbe-flaeche: #fff;'), []);
+  assert.deepEqual(
+    checkDeklarationen('--farbe-text: #000; --farbe-flaeche: #fff; --ton-x: red'),
+    [],
+  );
   assert.deepEqual(
     checkDeklarationen(
-      '--farbe-text: #000; --dunkel-text: #eee; /* --farbe-x: rot; */ @media (x) { :root { --farbe-text: VAR( --dunkel-text ); } }',
+      `:root { --farbe-text: #000; --dunkel-text: #eee; /* --farbe-x: rot; */ }
+       ${DUNKEL_BLOCK('--farbe-text: VAR( --dunkel-text )')}`,
     ),
     [],
   );
   assert.deepEqual(checkDeklarationen(ECHTE_TOKENS), []);
 });
 
-test('checkDeklarationen: falsche Umleitung, Nicht-Hex-Werte und fehlende Umleitung', () => {
-  const befund = (name, grund) => ({ code: 'TOKEN_DEKLARATION', name, grund });
-  assert.deepEqual(checkDeklarationen('--farbe-text: var(--ton-x);'), [
-    befund('--farbe-text', 'Wert „var(--ton-x)“ nicht erlaubt, nur Hex oder var(--dunkel-text)'),
+test('checkDeklarationen: Werte außerhalb des dunklen Blocks nur als Hex, je einmal', () => {
+  assert.deepEqual(checkDeklarationen('--farbe-text: var(--dunkel-text);'), [
+    befund('--farbe-text', 'Wert „var(--dunkel-text)“ nicht erlaubt, nur ein Hex-Wert'),
   ]);
   assert.deepEqual(checkDeklarationen('--farbe-akzent: rgb(1 2 3);'), [
-    befund('--farbe-akzent', 'Wert „rgb(1 2 3)“ nicht erlaubt, nur Hex oder var(--dunkel-akzent)'),
+    befund('--farbe-akzent', 'Wert „rgb(1 2 3)“ nicht erlaubt, nur ein Hex-Wert'),
   ]);
-  // Hex-Wert im Dunkel-Block: zweiter Hex-Wert, und die Umleitung fehlt.
-  assert.deepEqual(
-    checkDeklarationen('--farbe-text: #000; --dunkel-text: #eee; --farbe-text: #2a2a2a;'),
-    [
-      befund('--farbe-text', 'mehr als ein Hex-Wert'),
-      befund('--farbe-text', 'braucht genau eine Umleitung var(--dunkel-text)'),
-    ],
-  );
-  // Dunkle Werte nur als Hex, genau einmal.
-  assert.deepEqual(checkDeklarationen('--dunkel-text: #eee; --dunkel-text: var(--ton-x);'), [
-    befund('--dunkel-text', 'nur ein Hex-Wert erlaubt'),
-  ]);
-  assert.deepEqual(checkDeklarationen('--dunkel-text: #eee; --dunkel-text: #fff;'), [
+  assert.deepEqual(checkDeklarationen('a { --dunkel-text: #eee } b { --dunkel-text: #fff }'), [
     befund('--dunkel-text', 'mehr als ein Hex-Wert'),
   ]);
+  // Anderer Media-Block zählt nicht als dunkles Schema.
+  assert.deepEqual(checkDeklarationen('@media (x) { --farbe-text: var(--dunkel-text) }'), [
+    befund('--farbe-text', 'Wert „var(--dunkel-text)“ nicht erlaubt, nur ein Hex-Wert'),
+  ]);
+});
+
+test('checkDeklarationen: im dunklen Block nur var(--dunkel-x) für --farbe-x', () => {
+  const hell = ':root { --farbe-text: #000; --dunkel-text: #eee; }';
+  const grund = (wert) =>
+    `Wert „${wert}“ im dunklen Schema nicht erlaubt, nur var(--dunkel-text) für --farbe-*`;
+  assert.deepEqual(checkDeklarationen(hell + DUNKEL_BLOCK('--farbe-text: #2a2a2a;')), [
+    befund('--farbe-text', grund('#2a2a2a')),
+    befund('--farbe-text', 'braucht genau eine Umleitung var(--dunkel-text)'),
+  ]);
+  assert.deepEqual(checkDeklarationen(hell + DUNKEL_BLOCK('--farbe-text: var(--ton-x);')), [
+    befund('--farbe-text', grund('var(--ton-x)')),
+    befund('--farbe-text', 'braucht genau eine Umleitung var(--dunkel-text)'),
+  ]);
+  // Ziel mit anderer Schreibweise ist eine andere Eigenschaft.
+  assert.deepEqual(checkDeklarationen(hell + DUNKEL_BLOCK('--farbe-text: var(--DUNKEL-TEXT);')), [
+    befund('--farbe-text', grund('var(--DUNKEL-TEXT)')),
+    befund('--farbe-text', 'braucht genau eine Umleitung var(--dunkel-text)'),
+  ]);
+  assert.deepEqual(
+    checkDeklarationen(
+      hell + DUNKEL_BLOCK('--farbe-text: var(--dunkel-text); --dunkel-text: #111;'),
+    ),
+    [
+      befund(
+        '--dunkel-text',
+        'Wert „#111“ im dunklen Schema nicht erlaubt, nur var(--dunkel-text) für --farbe-*',
+      ),
+    ],
+  );
+  assert.deepEqual(
+    checkDeklarationen(
+      hell + DUNKEL_BLOCK('--farbe-text: var(--dunkel-text); --farbe-text: var(--dunkel-text);'),
+    ),
+    [befund('--farbe-text', 'braucht genau eine Umleitung var(--dunkel-text)')],
+  );
+});
+
+test('checkDeklarationen: Großschreibung und CSS-Escapes in Namen werden gemeldet', () => {
+  const grund = 'Schreibweise nicht erlaubt (nur a-z, 0-9 und -, keine Escapes)';
+  assert.deepEqual(checkDeklarationen('--DUNKEL-TEXT: #777; --Farbe-text: #000'), [
+    befund('--DUNKEL-TEXT', grund),
+    befund('--Farbe-text', grund),
+  ]);
+  assert.deepEqual(checkDeklarationen('--farbe-\\74 ext: #777; --x\\79: #000'), [
+    befund('--farbe-\\74 ext', grund),
+    befund('--x\\79', grund),
+  ]);
+});
+
+test('checkDeklarationen: vertauschte Formen (Umleitung hell, Hex dunkel) werden gemeldet', () => {
+  const vertauscht = ECHTE_TOKENS.replace(
+    '--farbe-text: #16191d;',
+    '--farbe-text: var(--dunkel-text);',
+  ).replace(
+    '--farbe-text: var(--dunkel-text);\n    --farbe-text-gedaempft',
+    '--farbe-text: #16191d;\n    --farbe-text-gedaempft',
+  );
+  assert.notEqual(vertauscht, ECHTE_TOKENS);
+  const codes = checkDeklarationen(vertauscht).map((b) => b.grund);
+  assert.ok(
+    codes.includes('Wert „var(--dunkel-text)“ nicht erlaubt, nur ein Hex-Wert'),
+    codes.join('|'),
+  );
+  assert.ok(codes.includes('braucht genau eine Umleitung var(--dunkel-text)'));
 });
 
 test('checkDeklarationen: echte tokens.css ohne eine Umleitung ergibt einen Befund', () => {
@@ -221,7 +284,7 @@ test('main: Farbe an der Prüfung vorbei ergibt 1 und TOKEN_DEKLARATION', () => 
   assert.equal(main({ readFile: () => css, log }), 1);
   assert.ok(
     zeilen.fehler.includes(
-      'TOKEN_DEKLARATION: --farbe-text: Wert „var(--x)“ nicht erlaubt, nur Hex oder var(--dunkel-text)',
+      'TOKEN_DEKLARATION: --farbe-text: Wert „var(--x)“ im dunklen Schema nicht erlaubt, nur var(--dunkel-text) für --farbe-*',
     ),
   );
 });

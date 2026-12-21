@@ -2,8 +2,10 @@
 // Text-Hintergrund-Paare aus PAIRS gegen den Mindestwert und meldet die Verhältnisse. Ohne Abhängigkeiten.
 // Dunkles Schema: Werte stehen als --dunkel-<rolle> mit Hex-Wert und werden per var() auf --farbe-<rolle> gelegt.
 // Sind --dunkel-*-Farben vorhanden, gelten dieselben PAIRS auch für sie. Damit keine Farbe an der Prüfung vorbei
-// gesetzt wird, sind nur zwei Formen erlaubt (sonst TOKEN_DEKLARATION): --farbe-x und --dunkel-x je genau einmal mit
-// Hex-Wert, dazu bei vorhandenem dunklem Schema für jedes --farbe-x genau eine Zuweisung --farbe-x: var(--dunkel-x).
+// gesetzt wird, ist nur diese Form erlaubt (sonst TOKEN_DEKLARATION): außerhalb von
+// @media (prefers-color-scheme: dark) --farbe-x und --dunkel-x je genau einmal mit Hex-Wert; innerhalb nur
+// --farbe-x: var(--dunkel-x), bei vorhandenem dunklem Schema genau einmal je --farbe-x. Namen nur in Kleinbuchstaben,
+// Ziffern und Bindestrichen, ohne CSS-Escapes.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from './coverage-lib.mjs';
@@ -43,9 +45,9 @@ export function parseTokens(css) {
 
 // Dunkle Farben (--dunkel-<rolle>: #hex;).
 const DUNKEL_RE = /--dunkel-([a-z0-9-]+)\s*:\s*(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))\s*;/g;
-// Jede Deklaration einer Farb-Eigenschaft, Kommentare vorher entfernt.
-const DEKLARATION_RE = /(--(?:farbe|dunkel)-[a-z0-9-]+)\s*:\s*([^;{}]*)/g;
 const KOMMENTAR_RE = /\/\*[\s\S]*?\*\//g;
+const DUNKEL_MEDIA_RE = /^@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)$/i;
+const NAME_RE = /^--(?:farbe|dunkel)-[a-z0-9-]+$/;
 const HEX_RE = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/;
 
 /** Liest alle --dunkel-*-Farben. Liefert eine Map mit den Rollennamen des hellen Schemas (--farbe-…) als Schlüssel. */
@@ -56,34 +58,81 @@ export function parseDunkel(css) {
 }
 
 /**
+ * Zerlegt CSS (ohne Kommentare) in Deklarationen eigener Eigenschaften. Liefert { name, wert, dunkel }, wobei dunkel
+ * angibt, ob die Deklaration in einem Block @media (prefers-color-scheme: dark) steht.
+ */
+function deklarationen(css) {
+  const ergebnis = [];
+  const stapel = [];
+  let puffer = '';
+  const abschliessen = () => {
+    const teil = puffer.trim();
+    puffer = '';
+    const doppelpunkt = teil.indexOf(':');
+    if (!teil.startsWith('--') || doppelpunkt < 0) return;
+    ergebnis.push({
+      name: teil.slice(0, doppelpunkt).trim(),
+      wert: teil.slice(doppelpunkt + 1).trim(),
+      dunkel: stapel.some((kopf) => DUNKEL_MEDIA_RE.test(kopf)),
+    });
+  };
+  for (const zeichen of css.replace(KOMMENTAR_RE, '')) {
+    if (zeichen === '{') {
+      stapel.push(puffer.trim());
+      puffer = '';
+    } else if (zeichen === '}') {
+      abschliessen();
+      stapel.pop();
+    } else if (zeichen === ';') {
+      abschliessen();
+    } else {
+      puffer += zeichen;
+    }
+  }
+  abschliessen();
+  return ergebnis;
+}
+
+/**
  * Prüft die Form aller Farb-Deklarationen (siehe Kopfkommentar). Liefert Befunde
  * { code: 'TOKEN_DEKLARATION', name, grund }; ein leeres Ergebnis heißt: alles in Ordnung.
  */
 export function checkDeklarationen(css) {
-  const werte = new Map();
-  for (const [, name, wert] of css.replace(KOMMENTAR_RE, '').matchAll(DEKLARATION_RE)) {
-    if (!werte.has(name)) werte.set(name, []);
-    werte.get(name).push(wert.trim());
-  }
-  const mitDunkel = [...werte.keys()].some((name) => name.startsWith('--dunkel-'));
   const befunde = [];
   const melde = (name, grund) => befunde.push({ code: 'TOKEN_DEKLARATION', name, grund });
-  for (const [name, liste] of werte) {
-    const hex = liste.filter((wert) => HEX_RE.test(wert));
-    if (hex.length > 1) melde(name, 'mehr als ein Hex-Wert');
-    if (name.startsWith('--dunkel-')) {
-      if (hex.length !== liste.length) melde(name, 'nur ein Hex-Wert erlaubt');
+  const hexAnzahl = new Map();
+  const umleitungen = new Map();
+  const farben = new Set();
+  let mitDunkel = false;
+  for (const { name, wert, dunkel } of deklarationen(css)) {
+    const klein = name.toLowerCase();
+    const farbName = klein.startsWith('--farbe') || klein.startsWith('--dunkel');
+    if (name.includes('\\') || (farbName && !NAME_RE.test(name))) {
+      melde(name, 'Schreibweise nicht erlaubt (nur a-z, 0-9 und -, keine Escapes)');
+      continue;
+    }
+    if (!farbName) continue;
+    const istDunkel = name.startsWith('--dunkel-');
+    mitDunkel ||= istDunkel;
+    if (!istDunkel) farben.add(name);
+    if (!dunkel) {
+      if (!HEX_RE.test(wert)) melde(name, `Wert „${wert}“ nicht erlaubt, nur ein Hex-Wert`);
+      else hexAnzahl.set(name, (hexAnzahl.get(name) ?? 0) + 1);
       continue;
     }
     const ziel = name.replace('--farbe-', '--dunkel-');
-    const umleitung = new RegExp(`^var\\(\\s*${ziel}\\s*\\)$`, 'i');
-    for (const wert of liste) {
-      if (!HEX_RE.test(wert) && !umleitung.test(wert)) {
-        melde(name, `Wert „${wert}“ nicht erlaubt, nur Hex oder var(${ziel})`);
-      }
+    if (istDunkel || !new RegExp(`^[vV][aA][rR]\\(\\s*${ziel}\\s*\\)$`).test(wert)) {
+      melde(name, `Wert „${wert}“ im dunklen Schema nicht erlaubt, nur var(${ziel}) für --farbe-*`);
+      continue;
     }
-    const anzahl = liste.filter((wert) => umleitung.test(wert)).length;
-    if (mitDunkel && anzahl !== 1) melde(name, `braucht genau eine Umleitung var(${ziel})`);
+    umleitungen.set(name, (umleitungen.get(name) ?? 0) + 1);
+  }
+  for (const [name, anzahl] of hexAnzahl) {
+    if (anzahl > 1) melde(name, 'mehr als ein Hex-Wert');
+  }
+  for (const name of mitDunkel ? farben : []) {
+    const ziel = name.replace('--farbe-', '--dunkel-');
+    if (umleitungen.get(name) !== 1) melde(name, `braucht genau eine Umleitung var(${ziel})`);
   }
   return befunde;
 }
