@@ -298,6 +298,34 @@ test('checkDeklarationen: Strings und offene Kommentare werden gemeldet', () => 
   assert.deepEqual(checkDeklarationen('/* "erlaubt" */ --farbe-text: #000;'), []);
 });
 
+test('checkDeklarationen: url()-Token werden gemeldet (können /*, { und } enthalten)', () => {
+  const url = befund('(Datei)', 'url() nicht erlaubt');
+  assert.deepEqual(
+    checkDeklarationen(':root{--a:url(/*);--farbe-text-leise:#fafafa;--b:url(*/);}'),
+    [url],
+  );
+  assert.deepEqual(checkDeklarationen(':root { --z: URL({{); }'), [url]);
+  assert.deepEqual(checkDeklarationen(':root { --z: Url(}); }'), [url]);
+  assert.deepEqual(checkDeklarationen('/* url(x) */ :root { --farbe-text: #000; }'), []);
+});
+
+test('main: url()-Tricks aus der Prüfung ergeben 1', () => {
+  const verschoben = ECHTE_TOKENS.replace(
+    '--farbe-text: var(--dunkel-text);',
+    '--z: url({{);',
+  ).concat(':root { --farbe-text: var(--dunkel-text); }');
+  for (const css of [
+    ECHTE_TOKENS + ':root{--a:url(/*);--farbe-text-leise:#fafafa;--b:url(*/);}',
+    ECHTE_TOKENS +
+      '@media (prefers-color-scheme: dark){:root{--a:url(/*);--farbe-text:#333333;--b:url(*/);}}',
+    verschoben,
+  ]) {
+    const { zeilen, log } = sammler();
+    assert.equal(main({ readFile: () => css, log }), 1);
+    assert.ok(zeilen.fehler.includes('TOKEN_DEKLARATION: (Datei): url() nicht erlaubt'));
+  }
+});
+
 test('main: String-Trick aus der Prüfung ergibt 1', () => {
   for (const anhang of [
     ':root { --a: "/*"; } :root { --dunkel-text: #333333; --farbe-text: #aaaaaa; } :root { --b: "*/"; }',

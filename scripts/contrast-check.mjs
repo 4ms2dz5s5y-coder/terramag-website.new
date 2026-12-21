@@ -5,8 +5,8 @@
 // gesetzt wird, ist nur diese Form erlaubt (sonst TOKEN_DEKLARATION): außerhalb von
 // @media (prefers-color-scheme: dark) --farbe-x und --dunkel-x je genau einmal mit Hex-Wert; innerhalb nur
 // --farbe-x: var(--dunkel-x), bei vorhandenem dunklem Schema genau einmal je --farbe-x. Namen nur in Kleinbuchstaben,
-// Ziffern und Bindestrichen; Backslashes (CSS-Escapes), Anführungszeichen (Strings) und offene Kommentare sind in der
-// ganzen Datei verboten. Kontrastwerte und Formprüfung
+// Ziffern und Bindestrichen; Backslashes (CSS-Escapes), Anführungszeichen (Strings), url() und offene Kommentare
+// sind in der ganzen Datei verboten. Kontrastwerte und Formprüfung
 // lesen dieselbe kommentarfreie Zerlegung.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -109,9 +109,13 @@ export function checkDeklarationen(css) {
   const befunde = [];
   const melde = (name, grund) => befunde.push({ code: 'TOKEN_DEKLARATION', name, grund });
   // CSS-Escapes können Namen verschleiern (auch am Anfang, etwa \\2d-farbe-text); Backslashes sind deshalb verboten.
-  // Strings könnten Kommentare oder Blockgrenzen vortäuschen ("/*", "}"); Anführungszeichen sind deshalb verboten,
-  // ebenso ein nicht geschlossener Kommentar.
+  // Nach CSS Syntax Level 3 nehmen nur vier Token beliebige Zeichen auf: Kommentare, Strings, url()-Token und
+  // Escapes. Sie könnten Kommentare oder Blockgrenzen vortäuschen ("/*", "{", "}", ";"). Kommentare entfernt die
+  // Zerlegung; Strings, url( (ohne Rücksicht auf Groß-/Kleinschreibung), Backslashes und offene Kommentare sind verboten.
+  // Bis zum ersten solchen Zeichen liest der Browser dieselben Kommentare wie KOMMENTAR_RE; dieses Zeichen steht dann
+  // außerhalb eines Kommentars und wird gemeldet.
   const ohneKommentare = css.replace(KOMMENTAR_RE, '');
+  if (/url\(/i.test(ohneKommentare)) melde('(Datei)', 'url() nicht erlaubt');
   if (ohneKommentare.includes('\\')) melde('(Datei)', 'Backslash nicht erlaubt');
   if (/["']/.test(ohneKommentare)) melde('(Datei)', 'Anführungszeichen nicht erlaubt');
   if (ohneKommentare.includes('/*')) melde('(Datei)', 'nicht geschlossener Kommentar');
