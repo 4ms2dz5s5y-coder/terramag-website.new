@@ -1,5 +1,6 @@
 // Tests der Gestaltung: 360 px ohne waagerechtes Scrollen (hell und dunkel), dunkles Farbschema, dekorative
-// Isometrien (aria-hidden, ohne Schrift) und ihre Bewegung, die bei prefers-reduced-motion: reduce ausbleibt.
+// Isometrien (aria-hidden, ohne Schrift) und ihre Bewegung, die bei prefers-reduced-motion: reduce ausbleibt
+// und sonst nach spätestens 5 Sekunden stillsteht (WCAG 2.2.2).
 import { test, expect } from '@playwright/test';
 import { PAGES } from './pages.mjs';
 
@@ -58,6 +59,29 @@ for (const [pfad, konzept] of Object.entries(GRAFIKEN)) {
         const linie = page.locator('[data-isometrie] polyline').first();
         const vorher = await linie.getAttribute('points');
         await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(vorher);
+      });
+
+      test('die selbstständige Bewegung steht nach spätestens 5 Sekunden still (WCAG 2.2.2)', async ({
+        page,
+      }) => {
+        await page.goto(pfad);
+        const linien = page.locator('[data-isometrie] polyline');
+        const lesen = () => linien.evaluateAll((ls) => ls.map((l) => l.getAttribute('points')));
+        await page.waitForTimeout(5000);
+        const nachFuenf = await lesen();
+        await page.waitForTimeout(1000);
+        expect(await lesen()).toEqual(nachFuenf);
+      });
+
+      test('nach dem Stillstand folgt die Grafik weiter dem Zeiger', async ({ page }) => {
+        await page.goto(pfad);
+        const grafik = page.locator('[data-isometrie]');
+        const linie = grafik.locator('polyline').first();
+        await page.waitForTimeout(5000);
+        const still = await linie.getAttribute('points');
+        const rahmen = await grafik.boundingBox();
+        await page.mouse.move(rahmen.x + rahmen.width * 0.95, rahmen.y + rahmen.height / 2);
+        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(still);
       });
 
       test('reduzierte Bewegung zur Laufzeit: zurück in den Ruhezustand aus dem Build', async ({

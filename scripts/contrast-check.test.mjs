@@ -77,7 +77,7 @@ test('parseTokens: echte tokens.css liefert alle Farben', () => {
   assert.equal(tokens.size, 9);
 });
 
-test('PAIRS: deckt alle Text- und Linkpaare aus src/ ab', () => {
+test('PAIRS: enthält die festgelegten Text-, Link- und Knopfpaare (handgepflegte Liste)', () => {
   const schluessel = PAIRS.map((p) => `${p.fg}|${p.bg}`);
   for (const fg of ['--farbe-text', '--farbe-text-gedaempft', '--farbe-text-leise']) {
     for (const bg of ['--farbe-hintergrund', '--farbe-flaeche']) {
@@ -88,6 +88,10 @@ test('PAIRS: deckt alle Text- und Linkpaare aus src/ ab', () => {
     for (const bg of ['--farbe-hintergrund', '--farbe-flaeche']) {
       assert.ok(schluessel.includes(`${fg}|${bg}`), `${fg} auf ${bg} fehlt`);
     }
+    assert.ok(
+      schluessel.includes(`--farbe-flaeche|${fg}`),
+      `Knopf: --farbe-flaeche auf ${fg} fehlt`,
+    );
   }
   assert.ok(schluessel.includes('--farbe-text|--farbe-akzent-hell'));
 });

@@ -1,9 +1,13 @@
 // Bewegung der Linien-Isometrien im Browser. Läuft nur, solange die Grafik sichtbar ist, und nie bei
-// prefers-reduced-motion: reduce. Ändert nur das Attribut points der Linien (keine Inline-Stile, CSP).
+// prefers-reduced-motion: reduce. Die selbstständige Bewegung endet nach BEWEGUNG_SEKUNDEN; danach kehrt die
+// Ansicht in weniger als einer Sekunde zur Mitte zurück und steht still (WCAG 2.2.2, unter 5 Sekunden). Danach
+// bewegt sich die Grafik nur noch, solange der Zeiger sie führt. Ändert nur das Attribut points der Linien (keine Inline-Stile, CSP).
 /* global window, document, requestAnimationFrame, IntersectionObserver */
 import { MODELLE, THETA_MAX, punkteAttribut } from './isometrie.mjs';
 
 const bewegungAus = window.matchMedia('(prefers-reduced-motion: reduce)');
+const BEWEGUNG_SEKUNDEN = 3.5;
+const RUHE_SCHWELLE = 1e-3;
 
 function starte(element) {
   const bauplan = MODELLE[element.dataset.isometrie];
@@ -19,6 +23,7 @@ function starte(element) {
   let sichtbar = false;
   let frame = 0;
   let zuletzt = 0;
+  let gelaufen = 0;
 
   const laeuft = () => sichtbar && !bewegungAus.matches && !document.hidden;
 
@@ -36,10 +41,19 @@ function starte(element) {
     }
     const dt = zuletzt ? Math.min(0.05, (jetzt - zuletzt) / 1000) : 0;
     zuletzt = jetzt;
-    t += dt;
-    // Ohne Zeiger pendelt die Ansicht langsam; mit Zeiger folgt sie der waagerechten Position.
-    const soll = ziel ?? Math.sin((t - ruhe) * 0.22) * THETA_MAX * 0.6;
-    theta += (soll - theta) * Math.min(1, dt * 3);
+    gelaufen += dt;
+    const frei = gelaufen < BEWEGUNG_SEKUNDEN;
+    if (frei) t += dt;
+    // Ohne Zeiger pendelt die Ansicht anfangs langsam und kehrt danach zur Mitte zurück; mit Zeiger folgt sie
+    // der waagerechten Position.
+    const soll = ziel ?? (frei ? Math.sin((t - ruhe) * 0.22) * THETA_MAX * 0.6 : 0);
+    theta += (soll - theta) * Math.min(1, dt * 6);
+    if (!frei && ziel === null && Math.abs(theta) < RUHE_SCHWELLE) {
+      theta = 0;
+      zeichne();
+      zuletzt = 0;
+      return;
+    }
     zeichne();
     frame = requestAnimationFrame(schritt);
   };
@@ -67,9 +81,11 @@ function starte(element) {
     const rahmen = element.getBoundingClientRect();
     const x = (ereignis.clientX - rahmen.left) / rahmen.width;
     ziel = (Math.min(1, Math.max(0, x)) - 0.5) * 2 * THETA_MAX;
+    weiter();
   });
   element.addEventListener('pointerleave', () => {
     ziel = null;
+    weiter();
   });
   new IntersectionObserver((eintraege) => {
     sichtbar = eintraege.some((eintrag) => eintrag.isIntersecting);
