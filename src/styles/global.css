@@ -531,9 +531,9 @@ main .buehne-feldlupe > * {
   }
 }
 
-@media (min-width: 60rem) {
+@media (min-width: 60rem), (min-width: 40rem) and (max-height: 30rem) and (orientation: landscape) {
   .buehne-feldlupe {
-    grid-template-rows: minmax(32rem, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) auto;
   }
 
   .buehne-feldlupe .feldlupe,
@@ -590,14 +590,25 @@ main .buehne-feldlupe > * {
   height: 100vh;
   height: 100svh;
   overflow: hidden;
+  /* Schmal: Die Bildzone liegt über den Kapiteln, Text verschwindet beim Hochscrollen sauber darunter. */
+  z-index: 1;
+  pointer-events: none;
+}
+
+.film-buehne::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 57svh;
+  background: linear-gradient(to bottom, var(--ton-nacht) 92%, transparent);
 }
 
 .film-bild {
   position: absolute;
-  top: 9svh;
+  top: 8svh;
   left: 0;
   width: 100%;
-  height: 50svh;
+  height: 46svh;
   object-fit: cover;
   mask-image: linear-gradient(to bottom, transparent, black 8%, black 82%, transparent);
 }
@@ -639,7 +650,7 @@ main .film > .film-kapitel {
   align-items: flex-start;
   gap: var(--abstand-m);
   min-height: 130vh;
-  padding-bottom: 12svh;
+  padding-bottom: 9svh;
   /* Hält den Text ruhig lesbar, wenn Körner dahinter vorbeiziehen. */
   text-shadow:
     0 0 1rem var(--ton-nacht),
@@ -671,7 +682,7 @@ main .film > .film-kapitel {
   color: var(--farbe-text-gedaempft);
 }
 
-@media (min-width: 60rem) {
+@media (min-width: 60rem), (min-width: 40rem) and (max-height: 30rem) and (orientation: landscape) {
   .film-bild {
     top: 5%;
     left: 23%;
@@ -684,11 +695,19 @@ main .film > .film-kapitel {
   }
 
   /* Dunkler Verlauf hinter der Textspalte: Text bleibt auch vor hellem Metall lesbar. */
+  .film-buehne {
+    z-index: auto;
+  }
+
+  .film-buehne::before {
+    content: none;
+  }
+
   .film-buehne::after {
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(to right, var(--ton-nacht) 27%, transparent 50%);
+    background: linear-gradient(to right, var(--ton-nacht) 30%, transparent 52%);
   }
 
   main .film > .film-kapitel {
@@ -707,6 +726,34 @@ main .film > .film-kapitel {
   .kapitel h2,
   .kapitel p:not(.kennzeile) {
     max-width: min(30rem, 38vw);
+  }
+}
+
+/* Quer gehaltenes Handy: kleinere Titel, damit Titel und Text neben das Bild passen */
+@media (min-width: 40rem) and (max-height: 30rem) and (orientation: landscape) {
+  .buehne-text h1,
+  .kapitel h1,
+  .kapitel h2 {
+    font-size: 2.125rem;
+  }
+
+  .buehne-feldlupe .buehne-text {
+    padding-block: 4.5rem 0;
+  }
+
+  main .buehne-feldlupe > .feldlupe {
+    margin-top: 3.75rem;
+  }
+}
+
+/* Kleine Handys: Der erste Titel bleibt ganz unter dem Bild. */
+@media (max-width: 39.999rem) and (max-height: 44rem) {
+  .kapitel h1 {
+    font-size: 2.375rem;
+  }
+
+  .kapitel:first-child {
+    padding-bottom: 5svh;
   }
 }
 
