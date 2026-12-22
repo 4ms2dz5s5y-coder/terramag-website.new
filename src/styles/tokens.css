@@ -29,7 +29,7 @@
 
   /* Nacht: Grund der Scroll-Filme, in beiden Schemata gleich und genau wie der Rand der gerenderten Bilder.
      Noch nicht gelesene Woerter einer Aussage: 4,9:1 auf dem Grund. */
-  --ton-nacht: #0d0f13;
+  --ton-nacht: #0c1013;
   --ton-wort-aus: #7d838b;
 
   /* Lupe im Titelbild (Rand, Glanz und Schatten; dekorativ, kein Text). Die Illustration ist in beiden Schemata hell. */

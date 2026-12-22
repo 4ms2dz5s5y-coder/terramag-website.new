@@ -113,6 +113,28 @@ for (const [pfad, szenen] of Object.entries(FILME)) {
         });
       }
 
+      test('Stillstand mitten im Film: ein ganzes, scharfes Bild statt einer Überblendung', async ({
+        page,
+      }) => {
+        await page.goto(pfad);
+        const film = page.locator('[data-film]').first();
+        await zumFilm(film);
+        await expect(film).toHaveClass(/laeuft/, { timeout: 8000 });
+        await page.waitForLoadState('networkidle');
+        const anteile = new Set();
+        for (let i = 0; i < 12; i += 1) {
+          await page.evaluate(() => window.scrollBy({ top: 37, behavior: 'instant' }));
+          await page.waitForTimeout(40);
+          anteile.add(await film.evaluate((el) => el.dataset.anteil));
+        }
+        // Unterwegs wird überblendet, danach steht genau ein Bild.
+        expect([...anteile].some((a) => a !== '0.000')).toBe(true);
+        await expect.poll(() => film.evaluate((el) => el.dataset.anteil)).toBe('0.000');
+        const bild = await film.evaluate((el) => el.dataset.bild);
+        await page.waitForTimeout(600);
+        expect(await film.evaluate((el) => el.dataset.bild)).toBe(bild);
+      });
+
       test('reduzierte Bewegung zur Laufzeit: Standbild statt Film', async ({ page }) => {
         await page.goto(pfad);
         const film = page.locator('[data-film]').first();
