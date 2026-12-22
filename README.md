@@ -12,7 +12,7 @@ Quellcode der Website von **ReoMag** (früher TerraMag). ReoMag ist ein Start-up
 | Hosting               | Cloudflare Pages (kostenloser Tarif)                 |
 | `production`          | nur dieser Branch wird veröffentlicht                |
 | `main`                | Entwicklungsstand; Änderungen nur über Pull Requests |
-| Sprache der Seite     | Deutsch                                              |
+| Sprache der Seite     | Englisch (Impressum und Datenschutz: Deutsch)        |
 
 ## Grundregeln
 

@@ -7,6 +7,7 @@ import {
   STILLSTAND_SEKUNDEN,
   WANDERN_SEKUNDEN,
   bahn,
+  lupenRadius,
   schritt,
 } from '../src/lib/feldlupe.mjs';
 
@@ -102,4 +103,16 @@ test('erstes Bild (roh 0): keine Bewegung, Zeit läuft nicht', () => {
   assert.deepEqual(neu.p, RUHE);
   assert.equal(neu.gelaufen, 0);
   assert.equal(neu.fertig, false);
+});
+
+test('Radius beim Scrollen: Startgröße, wächst stetig, voll bei 85 % des Wegs', () => {
+  assert.equal(lupenRadius(0, 144, 1700), 144);
+  assert.equal(lupenRadius(0.85, 144, 1700), 1700);
+  assert.equal(lupenRadius(1, 144, 1700), 1700);
+  let vorher = 0;
+  for (let a = 0; a <= 0.85; a += 0.05) {
+    const r = lupenRadius(a, 144, 1700);
+    assert.ok(r > vorher);
+    vorher = r;
+  }
 });

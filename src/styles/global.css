@@ -81,8 +81,12 @@ body {
   flex-direction: column;
   /* Lange Wörter (etwa Rechtsbegriffe) brechen um, statt die Seite auf 360 px zu verbreitern. */
   overflow-wrap: break-word;
-  hyphens: auto;
   font-feature-settings: 'ss01', 'cv11';
+}
+
+/* Silbentrennung nur auf den deutschen Rechtsseiten */
+:lang(de) main {
+  hyphens: auto;
 }
 
 h1,
@@ -95,6 +99,10 @@ h3 {
   color: var(--farbe-text);
   hyphens: manual;
   text-wrap: balance;
+}
+
+:lang(de) main h2 {
+  hyphens: auto;
 }
 
 h1 {
@@ -154,12 +162,25 @@ a:hover {
 
 /* Kopf: Logo links, Navigation rechts; auf schmalen Bildschirmen bricht der Kopf um. */
 .kopf {
-  border-bottom: var(--linie-fein) solid transparent;
+  position: relative;
+  z-index: 2;
+}
+
+/* Startseite: Der Kopf liegt auf dem Titelbild. */
+body:has(.auftakt) .kopf {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+/* Kopf auf Seiten, die mit einem Film beginnen: liegt dunkel über dem Film. */
+.kopf.kopf-nacht {
+  position: absolute;
+  inset: 0 0 auto;
+  background: linear-gradient(to bottom, var(--ton-nacht) 55%, transparent);
 }
 
 .kopf-innen,
-.fuss-innen,
-main {
+.fuss-innen {
   width: 100%;
   max-width: var(--breite-inhalt);
   margin-inline: auto;
@@ -218,10 +239,30 @@ main {
   border-bottom-color: var(--farbe-akzent);
 }
 
-/* Inhalt */
+/* Inhalt: Raster mit Rändern. Abschnitte stehen in der Mitte; .film, .nacht und .auftakt gehen von Rand zu Rand. */
 main {
   flex: 1;
+  display: grid;
+  grid-template-columns:
+    minmax(var(--abstand-m), 1fr) minmax(0, calc(var(--breite-inhalt) - 2 * var(--abstand-m)))
+    minmax(var(--abstand-m), 1fr);
+  align-content: start;
   padding-block: var(--abstand-xl) var(--abstand-xxl);
+}
+
+main > * {
+  grid-column: 2;
+}
+
+main > .film,
+main > .nacht,
+main > .auftakt {
+  grid-column: 1 / -1;
+}
+
+main:has(> .film:first-child),
+main:has(> .auftakt:first-child) {
+  padding-top: 0;
 }
 
 main:focus {
@@ -234,8 +275,16 @@ main > * + * {
 }
 
 main > h1 {
-  max-width: 22ch;
+  max-width: 14ch;
   margin-bottom: var(--abstand-l);
+  font-size: var(--groesse-riesig);
+  line-height: 1;
+}
+
+/* Impressum und Datenschutz: lange deutsche Titel */
+:lang(de) main > h1 {
+  max-width: 22ch;
+  font-size: var(--groesse-titel);
 }
 
 main section > * + * {
@@ -250,29 +299,25 @@ main li + li {
   margin-top: var(--abstand-xs);
 }
 
-/* Abschnitte: feine Linie oben; ab mittlerer Breite steht die Überschrift in einer Randspalte. */
-main > section {
+/* Abschnitte ohne eigene Gestaltung (Rechtsseiten, Kontakt, Team): feine Linie, ab mittlerer Breite mit Randspalte */
+main > section:not([class]) {
   padding-top: var(--abstand-l);
   border-top: var(--linie-fein) solid var(--farbe-linie);
 }
 
-main > section + section {
-  margin-top: var(--abstand-xl);
-}
-
 @media (min-width: 48rem) {
-  main > section:not(.buehne) {
+  main > section:not([class]) {
     display: grid;
     grid-template-columns: var(--breite-randspalte) minmax(0, 1fr);
     column-gap: var(--abstand-l);
     align-items: start;
   }
 
-  main > section:not(.buehne) > * {
+  main > section:not([class]) > * {
     grid-column: 2;
   }
 
-  main > section:not(.buehne) > h2 {
+  main > section:not([class]) > h2 {
     grid-column: 1;
     grid-row: 1 / span 20;
     font-size: var(--groesse-gross);
@@ -281,6 +326,22 @@ main > section + section {
   main > section > h2 + * {
     margin-top: 0;
   }
+}
+
+/* Nacht: dunkle Abschnitte in beiden Schemata. Legt die dunklen Farben auf die üblichen Namen. */
+.nacht,
+.film,
+.kopf-nacht {
+  --farbe-text: var(--dunkel-text);
+  --farbe-text-gedaempft: var(--dunkel-text-gedaempft);
+  --farbe-text-leise: var(--dunkel-text-leise);
+  --farbe-hintergrund: var(--ton-nacht);
+  --farbe-linie: var(--dunkel-linie);
+  --farbe-akzent: var(--dunkel-akzent);
+  --farbe-akzent-dunkel: var(--dunkel-akzent-dunkel);
+
+  background: var(--ton-nacht);
+  color: var(--farbe-text);
 }
 
 /* Kennzeile über einem Titel: kleines Etikett mit runder Kontur */
@@ -301,44 +362,6 @@ main > section + section {
   color: var(--farbe-text-gedaempft);
 }
 
-/* Bühne: Titel, Einleitung und Grafik am Seitenanfang */
-main > .buehne {
-  display: grid;
-  gap: var(--abstand-l);
-  align-items: center;
-  padding-block: var(--abstand-m) var(--abstand-xl);
-  border-top: 0;
-}
-
-main > .buehne + section {
-  margin-top: 0;
-}
-
-.buehne-text > * + * {
-  margin-top: var(--abstand-m);
-}
-
-.buehne-text h1 {
-  max-width: 18ch;
-  margin-block: var(--abstand-s) var(--abstand-s);
-}
-
-/* Große Titel wie im Entwurf der Startseite, auch auf Technologie und Markt */
-.buehne h1 {
-  font-size: clamp(2.375rem, 1.6rem + 3.6vw, 4.375rem);
-  line-height: 1;
-  letter-spacing: -0.035em;
-  text-wrap: balance;
-}
-
-@media (min-width: 60rem) {
-  main > .buehne {
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-    gap: var(--abstand-xl);
-    min-height: 26rem;
-  }
-}
-
 /* Handlungen: dunkler runder Knopf, daneben ein unterstrichener Textlink */
 .aktionen {
   display: flex;
@@ -348,8 +371,7 @@ main > .buehne + section {
   padding-top: var(--abstand-s);
 }
 
-.knopf,
-.aufruf a {
+.knopf {
   display: inline-flex;
   align-items: center;
   min-height: 2.875rem;
@@ -362,8 +384,7 @@ main > .buehne + section {
   transition: background-color var(--dauer-kurz) ease;
 }
 
-.knopf:hover,
-.aufruf a:hover {
+.knopf:hover {
   background: var(--farbe-text-gedaempft);
 }
 
@@ -382,49 +403,22 @@ main > .buehne + section {
   text-decoration-thickness: 2px;
 }
 
-/* Weiterführender Link unter einem Abschnitt */
-.weiter a {
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.weiter a::after {
-  content: ' →';
-}
-
-.weiter a:hover {
-  text-decoration: underline;
-}
-
-/* Handlungsaufruf am Seitenende */
-main > .aufruf {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--abstand-m) var(--abstand-l);
-  max-width: none;
-  margin-top: var(--abstand-xxl);
-  padding: var(--abstand-l);
-  border: var(--linie-fein) solid var(--farbe-linie);
-  border-radius: var(--radius-tafel);
-  background: var(--farbe-flaeche);
-  font-family: var(--schrift-titel);
-  font-size: var(--groesse-gross);
-  line-height: 1.35;
-}
-
-main > .aufruf a {
-  font-family: var(--schrift-text);
-  font-size: var(--groesse-text);
-}
-
 /* Kontaktadresse im Seiteninhalt groß wie ein Titel (Kontaktseite); der Fuß behält die kleine Schrift. */
-main a[href^='mailto:'] {
+:lang(en) main a[href^='mailto:'] {
   font-family: var(--schrift-titel);
-  font-size: var(--groesse-gross);
+  font-size: var(--groesse-kapitel);
   font-weight: 500;
-  text-underline-offset: 0.3125rem;
+  letter-spacing: -0.03em;
+  text-underline-offset: 0.12em;
+}
+
+/* Band: breites Standbild aus einem Film (Kontakt, Team); dekorativ */
+.band {
+  width: 100%;
+  height: clamp(14rem, 46vh, 30rem);
+  border-radius: var(--radius-tafel);
+  background: var(--ton-nacht);
+  object-fit: contain;
 }
 
 /* Team-Liste */
@@ -434,24 +428,50 @@ main a[href^='mailto:'] {
 }
 
 .team li {
-  padding-block: var(--abstand-s);
+  padding-block: var(--abstand-m);
+  font-family: var(--schrift-titel);
+  font-size: var(--groesse-kapitel);
+  line-height: var(--zeilenhoehe-titel);
   border-bottom: var(--linie-fein) solid var(--farbe-linie);
 }
 
-/* Titelbild der Startseite (src/components/Feldlupe.astro): Text links, rechts eine Bildtafel mit der Illustration
-   der Magnete als SVG. Die Lupe zeigt an ihrer Stelle das Magnetfeld; die Lage (cx, cy) setzt
-   src/lib/feldlupe-client.mjs, die Größe steht hier in der CSS-Eigenschaft r. */
-main > .buehne-feldlupe {
-  margin-top: calc(var(--abstand-s) - var(--abstand-l));
-  padding-block: 0 var(--abstand-l);
+/* Titelbild der Startseite (src/components/Feldlupe.astro): Bild über die ganze Breite, Text darauf. Die Lupe zeigt
+   an ihrer Stelle das Magnetfeld. Die Lage (cx, cy) setzt src/lib/feldlupe-client.mjs, die Größe steht hier in r.
+   Beim Scrollen bleibt die Bühne stehen, und die Lupe wächst über das ganze Bild (Klasse .waechst, Attribut r). */
+.buehne-feldlupe {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(16rem, 1fr);
+  min-height: 100svh;
+  overflow: hidden;
+  background: var(--ton-bild);
+}
+
+main .buehne-feldlupe > * {
+  margin-top: 0;
+}
+
+.buehne-feldlupe .buehne-text {
+  position: relative;
+  z-index: 1;
+  order: -1;
+  padding: 7.5rem var(--abstand-m) var(--abstand-m);
+  transition: opacity var(--dauer-lang) ease;
+}
+
+.buehne-text > * + * {
+  margin-top: var(--abstand-m);
+}
+
+.buehne-text h1 {
+  font-size: clamp(2.75rem, 1.2rem + 4.2vw, 5.5rem);
+  line-height: 0.98;
+  letter-spacing: -0.04em;
 }
 
 .feldlupe {
   position: relative;
-  height: 22rem;
   overflow: hidden;
-  border: var(--linie-fein) solid var(--farbe-linie);
-  border-radius: var(--radius-tafel);
   touch-action: pan-y;
 }
 
@@ -462,14 +482,23 @@ main > .buehne-feldlupe {
   height: 100%;
 }
 
-.feldlupe-kreis {
-  r: clamp(5.5rem, 10vw, 9.5rem);
+.feldlupe-dunkel {
+  display: none;
+}
+
+.feldlupe:not(.waechst) .feldlupe-kreis {
+  r: clamp(5.5rem, 10vw, 11rem);
 }
 
 .feldlupe-ring {
   stroke: var(--ton-lupe);
   stroke-width: 3;
   filter: drop-shadow(0 1.25rem 1.5rem var(--ton-lupe-schatten));
+}
+
+/* Beim Wachsen ohne Schatten: Ein großer Weichzeichner je Bild macht das Scrollen ruckelig. */
+.waechst .feldlupe-ring {
+  filter: none;
 }
 
 .feldlupe-glanz-an {
@@ -481,105 +510,532 @@ main > .buehne-feldlupe {
 }
 
 .feldlupe-hinweis {
+  max-width: none;
+  padding: var(--abstand-s) var(--abstand-m);
+  background: var(--farbe-hintergrund);
   font-size: var(--groesse-klein);
   color: var(--farbe-text-leise);
 }
 
-@media (min-width: 60rem) {
-  main > .buehne-feldlupe {
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-    grid-template-areas:
-      'text bild'
-      'text hinweis';
-    gap: var(--abstand-s) var(--abstand-xl);
-    min-height: 0;
+@media (prefers-color-scheme: dark) {
+  .feldlupe-hell {
+    display: none;
+  }
+
+  .feldlupe-dunkel {
+    display: inline;
+  }
+
+  .feldlupe-ring {
+    stroke: var(--farbe-text);
+  }
+}
+
+@media (min-width: 60rem), (min-width: 40rem) and (max-height: 30rem) and (orientation: landscape) {
+  .buehne-feldlupe {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .buehne-feldlupe .feldlupe,
+  .buehne-feldlupe .buehne-text {
+    grid-area: 1 / 1;
   }
 
   .buehne-feldlupe .buehne-text {
-    grid-area: text;
+    order: 0;
+    align-self: center;
+    justify-self: start;
+    max-width: 40vw;
+    padding-block: var(--abstand-l);
+    padding-left: max(
+      var(--abstand-m),
+      calc((100vw - var(--breite-inhalt)) / 2 + var(--abstand-m))
+    );
+    /* Der Zeiger führt die Lupe auch über dem Text. */
+    pointer-events: none;
   }
 
-  .buehne-feldlupe .feldlupe {
-    grid-area: bild;
-    height: auto;
-    aspect-ratio: 9 / 8;
+  .buehne-feldlupe .buehne-text a {
+    pointer-events: auto;
   }
 
   .feldlupe-hinweis {
-    grid-area: hinweis;
+    padding-inline: max(
+      var(--abstand-m),
+      calc((100vw - var(--breite-inhalt)) / 2 + var(--abstand-m))
+    );
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (min-height: 36rem) {
+  .auftakt.fest {
+    height: 210vh;
+  }
+
+  .auftakt.fest .buehne-feldlupe {
+    position: sticky;
+    top: 0;
+    min-height: 100svh;
+  }
+
+  .auftakt.fest .buehne-text:not(:focus-within).weg {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+/* Scroll-Film (src/components/Film.astro): Bild steht fest, Kapitel scrollen darüber. */
+.film-buehne {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100svh;
+  overflow: hidden;
+  /* Schmal: Die Bildzone liegt über den Kapiteln, Text verschwindet beim Hochscrollen sauber darunter. */
+  z-index: 1;
+  pointer-events: none;
+}
+
+.film-buehne::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 57svh;
+  background: linear-gradient(to bottom, var(--ton-nacht) 92%, transparent);
+}
+
+.film-bild {
+  position: absolute;
+  top: 8svh;
+  left: 0;
+  width: 100%;
+  height: 46svh;
+  object-fit: cover;
+  mask-image: linear-gradient(to bottom, transparent, black 8%, black 82%, transparent);
+}
+
+.film-flaeche {
+  visibility: hidden;
+}
+
+.laeuft .film-flaeche {
+  visibility: visible;
+}
+
+.laeuft img.film-bild {
+  visibility: hidden;
+}
+
+/* Reduzierte Bewegung gilt sofort, auch wenn der Browser den Wechsel nicht als Ereignis meldet. */
+@media (prefers-reduced-motion: reduce) {
+  .laeuft .film-flaeche {
+    visibility: hidden;
+  }
+
+  .laeuft img.film-bild {
+    visibility: visible;
+  }
+}
+
+main .film > .film-kapitel {
+  position: relative;
+  margin-top: -100vh;
+  margin-top: -100svh;
+  padding-inline: var(--abstand-m);
+}
+
+.kapitel {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: var(--abstand-m);
+  min-height: 130vh;
+  padding-bottom: 9svh;
+  /* Hält den Text ruhig lesbar, wenn Körner dahinter vorbeiziehen. */
+  text-shadow:
+    0 0 1rem var(--ton-nacht),
+    0 0 0.25rem var(--ton-nacht);
+}
+
+.kapitel:first-child {
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
+.kapitel h1 {
+  max-width: 13ch;
+  font-size: var(--groesse-riesig);
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+}
+
+.kapitel h2 {
+  max-width: 14ch;
+  font-size: var(--groesse-kapitel);
+  letter-spacing: -0.03em;
+}
+
+.kapitel p:not(.kennzeile) {
+  max-width: 30rem;
+  font-size: var(--groesse-einleitung);
+  line-height: 1.5;
+  color: var(--farbe-text-gedaempft);
+}
+
+@media (min-width: 60rem), (min-width: 40rem) and (max-height: 30rem) and (orientation: landscape) {
+  .film-bild {
+    top: 5%;
+    left: 23%;
+    width: 88%;
+    height: 90%;
+    mask-image:
+      linear-gradient(to right, transparent 4%, black 20%),
+      linear-gradient(to bottom, transparent, black 5%, black 95%, transparent);
+    mask-composite: intersect;
+  }
+
+  /* Dunkler Verlauf hinter der Textspalte: Text bleibt auch vor hellem Metall lesbar. */
+  .film-buehne {
+    z-index: auto;
+  }
+
+  .film-buehne::before {
+    content: none;
+  }
+
+  .film-buehne::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to right, var(--ton-nacht) 30%, transparent 52%);
+  }
+
+  main .film > .film-kapitel {
+    width: 100%;
+    max-width: var(--breite-inhalt);
+    margin-inline: auto;
+  }
+
+  .kapitel,
+  .kapitel:first-child {
+    justify-content: center;
+    padding-block: 12svh;
+  }
+
+  .kapitel h1,
+  .kapitel h2,
+  .kapitel p:not(.kennzeile) {
+    max-width: min(30rem, 38vw);
+  }
+}
+
+/* Quer gehaltenes Handy: kleinere Titel, damit Titel und Text neben das Bild passen */
+@media (min-width: 40rem) and (max-height: 30rem) and (orientation: landscape) {
+  .buehne-text h1,
+  .kapitel h1,
+  .kapitel h2 {
+    font-size: 2.125rem;
+  }
+
+  .buehne-feldlupe .buehne-text {
+    padding-block: 4.5rem 0;
+  }
+
+  main .buehne-feldlupe > .feldlupe {
+    margin-top: 3.75rem;
+  }
+}
+
+/* Kleine Handys: Der erste Titel bleibt ganz unter dem Bild. */
+@media (max-width: 39.999rem) and (max-height: 44rem) {
+  .kapitel h1 {
+    font-size: 2.375rem;
+  }
+
+  .kapitel:first-child {
+    padding-bottom: 5svh;
+  }
+}
+
+/* Aussage: Wörter werden beim Scrollen nacheinander hell. */
+main > .aussage {
+  margin-top: 0;
+  padding: clamp(7rem, 22vh, 14rem) max(var(--abstand-m), calc((100% - 62rem) / 2));
+}
+
+.aussage p {
+  max-width: none;
+  font-family: var(--schrift-titel);
+  font-size: var(--groesse-riesig);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+
+.wort {
+  color: var(--ton-wort-aus);
+  transition: color var(--dauer-lang) ease;
+}
+
+.wort.an {
+  color: var(--farbe-text);
+}
+
+/* Tore: zwei große Bildkarten zu Technologie und Markt */
+main > .tore {
+  display: grid;
+  gap: var(--abstand-m);
+  margin-top: 0;
+  padding: 0 var(--abstand-m) var(--abstand-xxl);
+}
+
+main .tore > * {
+  margin-top: 0;
+}
+
+.tor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: var(--linie-fein) solid var(--farbe-linie);
+  border-radius: var(--radius-tafel);
+  color: var(--farbe-text);
+  text-decoration: none;
+}
+
+.tor img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  transition: transform var(--dauer-lang) ease;
+}
+
+.tor:hover img {
+  transform: scale(1.04);
+}
+
+.tor-text {
+  position: relative;
+  padding: var(--abstand-m) var(--abstand-l) var(--abstand-l);
+  background: var(--ton-nacht);
+}
+
+.tor-titel,
+.tor-zeile {
+  display: block;
+}
+
+.tor-titel {
+  font-family: var(--schrift-titel);
+  font-size: clamp(1.5rem, 1.2rem + 1.4vw, 2.5rem);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+}
+
+.tor-zeile {
+  margin-top: var(--abstand-s);
+  color: var(--farbe-text-gedaempft);
+}
+
+.tor-zeile::after {
+  content: ' →';
+}
+
+@media (min-width: 48rem) {
+  main > .tore {
+    grid-template-columns: 1fr 1fr;
+    padding-inline: max(
+      var(--abstand-m),
+      calc((100% - var(--breite-inhalt)) / 2 + var(--abstand-m))
+    );
+  }
+}
+
+/* Zahl: eine große Zahl aus der EU-Verordnung, daneben die belegte Aussage */
+main > .zahl {
+  display: grid;
+  gap: var(--abstand-l);
+  align-items: center;
+  margin-top: 0;
+  padding-block: clamp(5rem, 16vh, 11rem);
+}
+
+.zahl-gross {
+  max-width: none;
+  font-family: var(--schrift-titel);
+  font-size: clamp(7rem, 24vw, 21rem);
+  font-weight: 500;
+  line-height: 0.82;
+  letter-spacing: -0.07em;
+  color: var(--farbe-akzent);
+  white-space: nowrap;
+}
+
+.zahl-text > * + * {
+  margin-top: var(--abstand-m);
+}
+
+.zahl-text h2,
+.stand h2,
+.gross h2,
+.aufruf h2 {
+  font-size: var(--groesse-kapitel);
+  letter-spacing: -0.03em;
+}
+
+.zahl-text p {
+  font-size: var(--groesse-einleitung);
+}
+
+@media (min-width: 60rem) {
+  main > .zahl {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--abstand-xl);
+  }
+
+  main .zahl > .zahl-text {
     margin-top: 0;
   }
 }
 
-/* Auf schmalen Bildschirmen steht der Text über dem Bild. */
-@media (max-width: 59.999rem) {
-  .buehne-feldlupe .buehne-text {
-    order: -1;
+/* Stand: was da ist, was fehlt, was kommt */
+main > .stand {
+  margin-top: 0;
+  padding-bottom: var(--abstand-xxl);
+}
+
+.stand h2 {
+  max-width: 18ch;
+}
+
+.stand dl {
+  display: grid;
+  gap: var(--abstand-l);
+  margin-top: var(--abstand-xl);
+}
+
+.stand dl > div {
+  padding-top: var(--abstand-m);
+  border-top: 2px solid var(--farbe-text);
+}
+
+.stand dt {
+  font-family: var(--schrift-titel);
+  font-size: var(--groesse-zwischentitel);
+  font-weight: 600;
+}
+
+.stand dd {
+  max-width: 26rem;
+  margin-top: var(--abstand-s);
+  font-size: var(--groesse-einleitung);
+  line-height: 1.5;
+  color: var(--farbe-text-gedaempft);
+}
+
+@media (min-width: 60rem) {
+  .stand dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-/* Linien-Isometrien (src/components/Isometrie.astro). Dekorativ, ohne Schrift. */
-.isometrie {
-  position: relative;
-  width: 100%;
-  max-width: 36rem;
-  margin-inline: auto;
-  touch-action: pan-y;
-  background-image:
-    linear-gradient(var(--ton-raster) var(--linie-fein), transparent var(--linie-fein)),
-    linear-gradient(90deg, var(--ton-raster) var(--linie-fein), transparent var(--linie-fein));
-  background-size: 1.5rem 1.5rem;
-  background-position: center;
-  border: var(--linie-fein) solid var(--farbe-linie);
-  border-radius: var(--radius-tafel);
+/* Große Textabschnitte (Technologie): Frage links, Antwort rechts */
+main > .gross {
+  margin-top: 0;
+  padding-block: clamp(4rem, 12vh, 8rem);
+  border-bottom: var(--linie-fein) solid var(--farbe-linie);
 }
 
-.isometrie svg {
-  width: 100%;
-  height: auto;
-  overflow: visible;
+.gross p {
+  max-width: 34rem;
+  font-size: clamp(1.25rem, 1.1rem + 0.7vw, 1.75rem);
+  line-height: 1.4;
 }
 
-.isometrie-turbine svg {
-  max-height: 30rem;
-  margin-inline: auto;
-}
+@media (min-width: 60rem) {
+  main > .gross {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--abstand-xl);
+    align-items: start;
+  }
 
-.iso {
-  fill: none;
-  stroke: var(--ton-iso);
-  stroke-width: 1.15;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
+  .gross > h2 {
+    grid-row: 1 / span 5;
+    max-width: 12ch;
+  }
 
-.iso-leise {
-  stroke: var(--ton-iso-leise);
-}
-
-.iso-akzent {
-  stroke: var(--farbe-akzent);
-  stroke-width: 1.4;
-}
-
-.iso-gestrichelt {
-  stroke-dasharray: 3 5;
-}
-
-/* Linien blenden sich beim Laden einmal ein, nur wenn Bewegung erwünscht ist. Kein Einzeichnen über
-   stroke-dasharray: Mit vector-effect: non-scaling-stroke rechnet Chromium Striche in Bildschirmeinheiten,
-   pathLength greift dann nicht, und die Linien blieben zerstückelt. */
-@media (prefers-reduced-motion: no-preference) {
-  .iso {
-    opacity: 0;
-    animation: iso-einblenden var(--dauer-zeichnen) ease forwards;
+  .gross > p {
+    grid-column: 2;
   }
 }
 
-@keyframes iso-einblenden {
-  to {
-    opacity: 1;
+/* Aufruf am Seitenende */
+main > .aufruf {
+  margin-top: 0;
+  padding-top: clamp(5rem, 16vh, 10rem);
+}
+
+.aufruf h2 {
+  max-width: 16ch;
+  font-size: var(--groesse-riesig);
+  line-height: 1;
+}
+
+.aufruf p {
+  margin-top: var(--abstand-l);
+}
+
+.nur-vorlesen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Einfahren beim Scrollen: nur Lage und Größe, nie Deckkraft (Text bleibt immer lesbar). */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .zahl-gross,
+    .stand dl > div,
+    .gross > p,
+    .aufruf h2 {
+      animation: einfahren linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 35%;
+    }
+
+    .stand dl > div:nth-child(2) {
+      animation-range: entry 0% cover 45%;
+    }
+
+    .stand dl > div:nth-child(3) {
+      animation-range: entry 0% cover 55%;
+    }
+
+    .tor {
+      animation: heranfahren linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 40%;
+    }
+  }
+}
+
+@keyframes einfahren {
+  from {
+    transform: translateY(5rem);
+  }
+}
+
+@keyframes heranfahren {
+  from {
+    transform: translateY(4rem) scale(0.92);
   }
 }
 

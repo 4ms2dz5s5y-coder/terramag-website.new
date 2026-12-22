@@ -15,7 +15,7 @@ test('Kontakt: E-Mail-Link, Hinweis auf kein Angebot und Link zur Datenschutzerk
     `mailto:${ADRESSE}?subject=Investorenanfrage%20ReoMag`,
   );
   await expect(link).toHaveText(ADRESSE);
-  await expect(page.locator('main')).toContainText('kein Angebot');
+  await expect(page.locator('main')).toContainText('not an offer');
   await expect(page.locator('main a[href="/datenschutz/"]')).toHaveCount(1);
 });
 
@@ -25,10 +25,10 @@ test('Kontakt: Adresse steht im ausgelieferten HTML nur entitäts-kodiert', asyn
 });
 
 for (const [pfad, hinweis, status] of [
-  ['/kontakt/', 'Was mit Ihrer E-Mail passiert', 'fertig'],
+  ['/kontakt/', 'What happens to your email', 'fertig'],
   ['/impressum/', 'werden vor der Veröffentlichung ergänzt', 'platzhalter'],
   ['/datenschutz/', 'werden vor der Veröffentlichung ergänzt', 'platzhalter'],
-  ['/team/', 'Hier stellen wir bald das Team vor.', 'platzhalter'],
+  ['/team/', 'We will introduce the team here soon.', 'platzhalter'],
 ]) {
   test(`${pfad} ohne Produktionsdaten: Status ${status}`, async ({ page }) => {
     await page.goto(pfad);

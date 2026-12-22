@@ -1,0 +1,29 @@
+---
+// Scroll-Film: Eine gerenderte Bildfolge steht fest im Fenster, während die Kapitel (Slot) darüber hinwegscrollen.
+// src/lib/film-client.mjs zeichnet das Bild zur Scrollposition; ohne JavaScript, bei reduzierter Bewegung und im
+// Datensparmodus bleibt das Standbild. Dekorativ (aria-hidden): Der Inhalt steht in den Kapiteln.
+// Bilder: public/film/<szene>/<gross|klein>/NNN.webp, eigene 3D-Renderings (public/film/HERKUNFT.txt).
+interface Props {
+  szene: 'pulver' | 'motor' | 'wind';
+  /** Nummer des Standbilds. */
+  standbild: number;
+}
+
+const { szene, standbild } = Astro.props;
+const ANZAHL = { pulver: 64, motor: 52, wind: 52 };
+const adresse = `/film/${szene}/gross/${String(standbild).padStart(3, '0')}.webp`;
+---
+
+<section class="film" data-film={szene} data-bilder={ANZAHL[szene]}>
+  <div class="film-buehne" aria-hidden="true">
+    <img class="film-bild" src={adresse} alt="" width="1280" height="720" />
+    <canvas class="film-bild film-flaeche" width="1280" height="720"></canvas>
+  </div>
+  <div class="film-kapitel">
+    <slot />
+  </div>
+</section>
+
+<script>
+  import '../lib/film-client.mjs';
+</script>

@@ -3,15 +3,15 @@
 import { test, expect } from '@playwright/test';
 
 const NAV = [
-  { href: '/', text: 'Start' },
-  { href: '/technologie/', text: 'Technologie' },
-  { href: '/markt/', text: 'Markt' },
+  { href: '/', text: 'Home' },
+  { href: '/technologie/', text: 'Technology' },
+  { href: '/markt/', text: 'Market' },
   { href: '/team/', text: 'Team' },
-  { href: '/kontakt/', text: 'Kontakt' },
+  { href: '/kontakt/', text: 'Contact' },
 ];
 const FUSS = [
-  { href: '/impressum/', text: 'Impressum' },
-  { href: '/datenschutz/', text: 'Datenschutz' },
+  { href: '/impressum/', text: 'Legal notice (German)' },
+  { href: '/datenschutz/', text: 'Privacy (German)' },
 ];
 const ZIELE = [...NAV, ...FUSS].map((link) => link.href);
 /**
@@ -63,7 +63,7 @@ for (const [name, viewport] of GROESSEN) {
     for (const { href } of NAV) {
       test(`aria-current="page" steht auf dem Link zu ${href}`, async ({ page }) => {
         await page.goto(href);
-        const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
+        const nav = page.getByRole('navigation', { name: 'Main navigation' });
         await expect(nav.locator('a[aria-current="page"]')).toHaveCount(1);
         await expect(nav.locator('a[aria-current="page"]')).toHaveAttribute('href', href);
       });

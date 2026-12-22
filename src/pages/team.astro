@@ -8,11 +8,12 @@ import { leseTeam } from '../../scripts/personendaten.mjs';
 const team = leseTeam(process.env);
 ---
 
-<Base title="Team | ReoMag" description="Das Gründungsteam von ReoMag." fertig={team !== null}>
-  <h1>Team</h1>
+<Base title="Team | ReoMag" description="The founding team of ReoMag." fertig={team !== null}>
+  <h1>The people behind it.</h1>
+  <img class="band" src="/film/pulver/gross/054.webp" alt="" width="1280" height="720" />
   {team ? (
     <section>
-      <p>ReoMag wird von einem kleinen Gründungsteam aufgebaut:</p>
+      <p>ReoMag is being built by a small founding team:</p>
       <ul class="team">
         {team.map((p) => (
           <li>{p.name}</li>
@@ -20,6 +21,6 @@ const team = leseTeam(process.env);
       </ul>
     </section>
   ) : (
-    <p>Hier stellen wir bald das Team vor.</p>
+    <p>We will introduce the team here soon.</p>
   )}
 </Base>
