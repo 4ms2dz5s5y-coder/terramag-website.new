@@ -1,7 +1,7 @@
 // Scroll-Filme und Aussagen im Browser. Der Film läuft nur mit dem Scrollen: Er bewegt sich nie von selbst
 // (WCAG 2.2.2 ist damit erfüllt). Bei prefers-reduced-motion: reduce, im Datensparmodus und ohne JavaScript bleibt
 // das Standbild stehen; die Texte sind immer da. Zeichnet auf ein <canvas>, setzt keine Inline-Stile (CSP).
-/* global window, document, navigator, Image, IntersectionObserver, requestAnimationFrame */
+/* global window, document, Image, IntersectionObserver, requestAnimationFrame */
 import {
   aussageFortschritt,
   bildAdresse,
