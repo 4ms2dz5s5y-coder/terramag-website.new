@@ -214,7 +214,8 @@ Stämme und Schreibweisen werden in einer kompakten Form gesucht. Dabei entfalle
 
 - klimaneutral; CO2-neutral (auch CO₂, CO²); umweltfreundlich*; nachhaltig*; ökologisch* und oekologisch*; emissionsfrei\*; Netto-Null (auch nettonull, netto null);
 - „100 % recycelbar“ mit Prozentzeichen oder „Prozent“, „100-prozentig recycelbar“, „hundertprozentig recycelbar“ und „vollständig recycelbar“ (auch mit ae);
-- recyclingfähig (auch recyclingfaehig).
+- recyclingfähig (auch recyclingfaehig);
+- englisch: climate neutral, carbon neutral, carbon free, climate friendly, eco-friendly, environmentally friendly, sustainab* (sustainable, sustainability), ecolog*, emission-free, zero emission, net zero, „100 % recyclable“ (auch 100 percent, fully, completely, totally recyclable) und green als Wort (auch greener, greenest; nicht greenhouse).
 
 grün wird als Wort gesucht, nicht in der kompakten Form: ein Wort, das auf gru(e)n endet, mit optionaler Endung für Adjektiv, Komparativ und Superlativ (e, er, es, en, em, ere, erer, eres, eren, erem, st, ste, ster, stes, sten, stem). Beispiele: grün, grüne, grünste, grünere, gruen, klimagrüne. Nicht gemeldet werden Wörter, in denen nach grün weitere Buchstaben folgen: Gründer, gründen, Grund, Grünfläche, Grünstrom, Grünkohl, Gruendung.
 

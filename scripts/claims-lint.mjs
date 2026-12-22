@@ -222,6 +222,26 @@ for (const praefix of ['vollstandig', 'vollstaendig']) {
     KOMPAKT.push([praefix + endung, 'vollständig recycelbar']);
 }
 KOMPAKT.push(['recyclingfahig', 'recyclingfähig'], ['recyclingfaehig', 'recyclingfähig']);
+// Englische Begriffe (Seiten auf Englisch). Kompakte Form wie oben, Stämme decken Ableitungen ab
+// (sustainab: sustainable, sustainability; ecolog: ecological, ecology).
+KOMPAKT.push(
+  ['climateneutral', 'climate neutral'],
+  ['carbonneutral', 'carbon neutral'],
+  ['carbonfree', 'carbon free'],
+  ['climatefriendly', 'climate friendly'],
+  ['ecofriendly', 'eco-friendly'],
+  ['environmentallyfriendly', 'environmentally friendly'],
+  ['environmentfriendly', 'environmentally friendly'],
+  ['sustainab', 'sustainable'],
+  ['ecolog', 'ecological'],
+  ['emissionfree', 'emission-free'],
+  ['emissionsfree', 'emission-free'],
+  ['zeroemission', 'zero emission'],
+  ['netzero', 'net zero'],
+);
+for (const praefix of ['100%', '100percent', 'hundredpercent', 'fully', 'completely', 'totally']) {
+  KOMPAKT.push([praefix + 'recyclable', '100 % recyclable']);
+}
 
 /** Endungen hinter „grün“ (Adjektiv, Komparativ, Superlativ). Die Liste ist fest, damit die Suche linear bleibt. */
 const GRUEN_ENDUNGEN = 'ere|erer|eres|eren|erem|er|es|en|em|e|ste|ster|stes|sten|stem|st';
@@ -230,6 +250,8 @@ const GRUEN = new RegExp(
   `(?<![\\p{L}\\p{N}])[\\p{L}\\p{N}]*gru(?:e)?n(?:${GRUEN_ENDUNGEN})?(?![\\p{L}\\p{N}])`,
   'gu',
 );
+/** green als Wort mit Komparativ und Superlativ (englische Seiten); greenhouse oder evergreen sind keine Treffer. */
+const GREEN = /(?<![\p{L}\p{N}])green(?:er|est)?(?![\p{L}\p{N}])/gu;
 
 /**
  * Faltet Text für die Begriffsprüfung: Konfusable auf Latein, NFKD-Zerlegung, Kombinationszeichen und Format- sowie
@@ -282,6 +304,8 @@ export function findeVerboteneBegriffe(text) {
   }
   const gruen = gefaltet.match(GRUEN)?.length ?? 0;
   for (let i = 0; i < gruen; i++) funde.push('grün');
+  const green = gefaltet.match(GREEN)?.length ?? 0;
+  for (let i = 0; i < green; i++) funde.push('green');
   return funde;
 }
 

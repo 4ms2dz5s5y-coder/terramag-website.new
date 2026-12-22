@@ -968,3 +968,35 @@ test('lintDist: symbolische Links und Sonderdateien sind UNCHECKED_FILE', async 
     [['UNCHECKED_FILE', 'link.html']],
   );
 });
+
+// --- findeVerboteneBegriffe: englische Begriffe ---------------------------------------------------
+
+test('findeVerboteneBegriffe: englische Umweltbegriffe werden gemeldet', () => {
+  assert.deepEqual(findeVerboteneBegriffe('climate neutral'), ['climate neutral']);
+  assert.deepEqual(findeVerboteneBegriffe('carbon-neutral production'), ['carbon neutral']);
+  assert.deepEqual(findeVerboteneBegriffe('carbon free'), ['carbon free']);
+  assert.deepEqual(findeVerboteneBegriffe('climate-friendly'), ['climate friendly']);
+  assert.deepEqual(findeVerboteneBegriffe('eco-friendly'), ['eco-friendly']);
+  assert.deepEqual(findeVerboteneBegriffe('environmentally friendly'), [
+    'environmentally friendly',
+  ]);
+  assert.deepEqual(findeVerboteneBegriffe('Sustainable recycling'), ['sustainable']);
+  assert.deepEqual(findeVerboteneBegriffe('sustainability'), ['sustainable']);
+  assert.deepEqual(findeVerboteneBegriffe('ecological'), ['ecological']);
+  assert.deepEqual(findeVerboteneBegriffe('emission-free'), ['emission-free']);
+  assert.deepEqual(findeVerboteneBegriffe('zero emissions'), ['zero emission']);
+  assert.deepEqual(findeVerboteneBegriffe('net zero'), ['net zero']);
+  assert.deepEqual(findeVerboteneBegriffe('100 % recyclable'), ['100 % recyclable']);
+  assert.deepEqual(findeVerboteneBegriffe('100-percent recyclable'), ['100 % recyclable']);
+  assert.deepEqual(findeVerboteneBegriffe('fully recyclable'), ['100 % recyclable']);
+  assert.deepEqual(findeVerboteneBegriffe('a green process'), ['green']);
+  assert.deepEqual(findeVerboteneBegriffe('greener'), ['green']);
+});
+
+test('findeVerboteneBegriffe: englische Wörter ohne Umweltaussage sind kein Treffer', () => {
+  assert.deepEqual(findeVerboteneBegriffe('greenhouse'), []);
+  assert.deepEqual(findeVerboteneBegriffe('evergreen'), []);
+  assert.deepEqual(findeVerboteneBegriffe('carbon. Neutral'), []);
+  assert.deepEqual(findeVerboteneBegriffe('recyclable magnets'), []);
+  assert.deepEqual(findeVerboteneBegriffe('Recycling permanent magnets is possible'), []);
+});

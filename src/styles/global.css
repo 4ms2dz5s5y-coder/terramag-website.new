@@ -580,6 +580,7 @@ main .buehne-feldlupe > * {
 
   .auftakt.fest .buehne-text:not(:focus-within).weg {
     opacity: 0;
+    pointer-events: none;
   }
 }
 

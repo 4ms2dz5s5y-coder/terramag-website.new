@@ -115,6 +115,28 @@ for (const [pfad, szenen] of Object.entries(FILME)) {
       });
     });
 
+    test.describe('im Datensparmodus', () => {
+      test.use({ reducedMotion: 'no-preference' });
+
+      test('nur das Standbild, keine Einzelbilder', async ({ page }) => {
+        await page.addInitScript(() => {
+          Object.defineProperty(navigator, 'connection', { value: { saveData: true } });
+        });
+        const geladen = [];
+        page.on('request', (r) => {
+          if (r.url().includes('/film/')) geladen.push(new URL(r.url()).pathname);
+        });
+        await page.goto(pfad);
+        await page.evaluate(() => window.scrollTo(0, window.innerHeight));
+        await page.waitForTimeout(800);
+        const standbilder = await page
+          .locator('[data-film] img')
+          .evaluateAll((els) => els.map((el) => el.getAttribute('src')));
+        expect([...new Set(geladen)].sort()).toEqual([...standbilder].sort());
+        await expect(page.locator('[data-film]').first()).not.toHaveClass(/laeuft/);
+      });
+    });
+
     test.describe('ohne JavaScript', () => {
       test.use({ javaScriptEnabled: false });
 
@@ -173,7 +195,7 @@ test.describe('Titelbild Feldlupe /', () => {
     // Die Größe der Lupe kommt aus dem CSS (Eigenschaft r), nicht aus dem Startwert im Attribut.
     const r = await feld.locator('.feldlupe-ring').evaluate((k) => getComputedStyle(k).r);
     expect(r).not.toBe('120px');
-    await expect(page.locator('.feldlupe-hinweis')).toContainText('Illustration');
+    await expect(page.locator('.feldlupe-hinweis')).toContainText('AI-generated');
     await expect(page.locator('h1')).toHaveText('The power is still there.');
   });
 
