@@ -28,6 +28,9 @@ export default defineConfig({
   vite: {
     build: {
       sourcemap: false,
+      // Keine Inline-Skripte und keine data-URIs: Vite würde kleine Skripte sonst ins HTML schreiben, was die
+      // CSP (script-src 'self') blockiert.
+      assetsInlineLimit: 0,
     },
   },
   devToolbar: {

@@ -94,6 +94,12 @@ test('PAIRS: enthält die festgelegten Text-, Link- und Knopfpaare (handgepflegt
     );
   }
   assert.ok(schluessel.includes('--farbe-text|--farbe-akzent-hell'));
+  for (const bg of ['--farbe-text', '--farbe-text-gedaempft']) {
+    assert.ok(
+      schluessel.includes(`--farbe-hintergrund|${bg}`),
+      `Knopf: --farbe-hintergrund auf ${bg} fehlt`,
+    );
+  }
 });
 
 test('checkPairs: echte Tokens bestehen alle Paare', () => {

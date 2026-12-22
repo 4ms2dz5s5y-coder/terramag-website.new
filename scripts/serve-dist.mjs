@@ -31,6 +31,7 @@ export const MIME_TYPES = {
   '.xml': 'application/xml; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
+  '.webp': 'image/webp',
 };
 
 /** Prüft, ob der Pfad existiert und die verlangte Art hat (isFile oder isDirectory). */
