@@ -1,14 +1,28 @@
 ---
+// Die ganze Website auf einer Seite: Titelbild, Verfahren, Markt, Stand, Team, Kontakt. Eigene Seiten sind nur noch
+// Impressum und Datenschutz. Die Sprungmarken (#technology, #market, #team, #contact) nutzt src/components/Nav.astro.
 import Base from '../layouts/Base.astro';
 import Aussage from '../components/Aussage.astro';
 import Claim from '../components/Claim.astro';
 import Feldlupe from '../components/Feldlupe.astro';
+import Film from '../components/Film.astro';
+import Kontakt from '../components/Kontakt.astro';
+import Team from '../components/Team.astro';
+import { leseTeam, rechtsseite } from '../../scripts/personendaten.mjs';
+// Als Text eingebunden, damit der Build die Datei unabhängig vom Ausgabeordner findet.
+import freigaben from '../../content/legal.json?raw';
+
+// Die Seite enthält Datenschutzhinweise und das Team. Fertig ist sie erst mit der Freigabe der Datenschutzerklärung
+// (content/legal.json) und mit den Namen aus TM_TEAM_JSON (nur Produktion, OD-11c). Sonst bleibt sie Platzhalter mit
+// noindex, und ein Produktionsbuild bricht ab.
+const kontakt = rechtsseite('kontakt', { env: process.env, text: freigaben });
+const team = leseTeam(process.env);
 ---
 
 <Base
   title="ReoMag | New magnets from old ones"
   description="ReoMag wants to recover rare earths from worn-out permanent magnets with a hydrogen-based process. A start-up project at the idea stage."
-  fertig={true}
+  fertig={kontakt.fertig && team !== null}
 >
   <div class="auftakt">
     <section class="buehne buehne-feldlupe">
@@ -20,10 +34,10 @@ import Feldlupe from '../components/Feldlupe.astro';
           ReoMag is a start-up project. We want to recover rare earths from old magnets.
         </p>
         <p class="aktionen">
-          <a class="knopf" href="/kontakt/">
+          <a class="knopf" href="#contact">
             Talk to us
           </a>
-          <a class="knopf-zweit" href="/technologie/">
+          <a class="knopf-zweit" href="#technology">
             See the process
           </a>
         </p>
@@ -36,23 +50,56 @@ import Feldlupe from '../components/Feldlupe.astro';
 
   <Aussage text="A worn-out magnet still holds the metals it was made with. We want to bring them back into new magnets." />
 
-  <section class="tore nacht">
-    <h2 class="nur-vorlesen">Explore</h2>
-    <a class="tor" href="/technologie/">
-      <img src="/film/pulver/gross/022.webp" alt="" width="1280" height="720" loading="lazy" />
-      <span class="tor-text">
-        <span class="tor-titel">Break it down. Build it again.</span>
-        <span class="tor-zeile">How the process is meant to work</span>
-      </span>
-    </a>
-    <a class="tor" href="/markt/">
-      <img src="/film/motor/gross/051.webp" alt="" width="1280" height="720" loading="lazy" />
-      <span class="tor-text">
-        <span class="tor-titel">Look inside a motor.</span>
-        <span class="tor-zeile">Where the magnets are today</span>
-      </span>
-    </a>
+  <Film id="technology" szene="pulver" standbild={110} takt={1.35}>
+    <div class="kapitel">
+      <p class="kennzeile">Process at idea level</p>
+      <h2>From old magnet to new magnet.</h2>
+      <p>Scroll to follow the plan. It is an illustration, not a running plant.</p>
+    </div>
+    <div class="kapitel">
+      <h3>Hydrogen gets in.</h3>
+      <p>
+        The magnet material takes up hydrogen, expands and cracks from within. The technical term is
+        hydrogen decrepitation.
+      </p>
+    </div>
+    <div class="kapitel">
+      <h3>The block turns to powder.</h3>
+      <p>What was one solid piece falls apart into grains. The rare earths are still in them.</p>
+    </div>
+    <div class="kapitel">
+      <h3>The powder becomes a magnet.</h3>
+      <p>Our goal is a material that can go into new magnets.</p>
+    </div>
+  </Film>
+
+  <section class="gross">
+    <h2>What is inside</h2>
+    <p>
+      <Claim id="C-MKT-05" />
+    </p>
   </section>
+
+  <Film id="market" szene="wind" standbild={164}>
+    <div class="kapitel">
+      <p class="kennzeile">Market</p>
+      <h2>The magnets are already out there.</h2>
+      <p>They turn in wind farms and drive electric cars. Keep scrolling to look inside.</p>
+    </div>
+    <div class="kapitel">
+      <h3>High up in the wind.</h3>
+      <p>
+        <Claim id="C-MKT-03" />
+      </p>
+    </div>
+    <div class="kapitel">
+      <h3>Inside the generator.</h3>
+      <p>
+        Some wind turbines make electricity with permanent magnets. In this simplified model they
+        are the rust-coloured parts.
+      </p>
+    </div>
+  </Film>
 
   <section class="zahl">
     <p class="zahl-gross" aria-hidden="true">
@@ -68,6 +115,23 @@ import Feldlupe from '../components/Feldlupe.astro';
       </p>
     </div>
   </section>
+
+  <Film szene="motor" standbild={151}>
+    <div class="kapitel">
+      <h2>Now take a motor apart.</h2>
+      <p>Housing, stator, rotor. The part we care about is hidden inside.</p>
+    </div>
+    <div class="kapitel">
+      <h3>The magnets sit in the rotor.</h3>
+      <p>In a motor like this one, they surround the shaft. They are what we are after.</p>
+    </div>
+    <div class="kapitel">
+      <h3>Getting the magnets out comes first.</h3>
+      <p>
+        <Claim id="C-MKT-04" /> ReoMag comes in at this step.
+      </p>
+    </div>
+  </Film>
 
   <section class="stand">
     <h2>What we can say today, and what we can’t.</h2>
@@ -87,12 +151,7 @@ import Feldlupe from '../components/Feldlupe.astro';
     </dl>
   </section>
 
-  <section class="aufruf">
-    <h2>Do you have hard questions about the idea?</h2>
-    <p>
-      <a class="knopf" href="/kontakt/">
-        Ask us yours
-      </a>
-    </p>
-  </section>
+  <Team team={team} />
+
+  <Kontakt />
 </Base>

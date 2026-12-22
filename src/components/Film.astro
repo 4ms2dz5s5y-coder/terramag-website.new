@@ -5,18 +5,22 @@
 // Bilder: public/film/<szene>/<gross|klein>/NNN.webp, eigene 3D-Renderings (public/film/HERKUNFT.txt).
 interface Props {
   szene: 'pulver' | 'motor' | 'wind';
+  /** Sprungmarke für die Navigation. */
+  id?: string;
   /** Nummer des Standbilds. */
   standbild: number;
+  /** Über 1 läuft der Anfang des Films langsamer (filmStelle in src/lib/film.mjs). */
+  takt?: number;
 }
 
-const { szene, standbild } = Astro.props;
-const ANZAHL = { pulver: 64, motor: 52, wind: 52 };
+const { szene, id, standbild, takt = 1 } = Astro.props;
+const ANZAHL = { pulver: 111, motor: 152, wind: 165 };
 const adresse = `/film/${szene}/gross/${String(standbild).padStart(3, '0')}.webp`;
 ---
 
-<section class="film" data-film={szene} data-bilder={ANZAHL[szene]}>
+<section id={id} class="film" data-film={szene} data-bilder={ANZAHL[szene]} data-takt={takt}>
   <div class="film-buehne" aria-hidden="true">
-    <img class="film-bild" src={adresse} alt="" width="1280" height="720" />
+    <img class="film-bild" src={adresse} alt="" width="1280" height="720" loading="lazy" />
     <canvas class="film-bild film-flaeche" width="1280" height="720"></canvas>
   </div>
   <div class="film-kapitel">
