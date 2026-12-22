@@ -64,7 +64,12 @@ const kanonisch = new URL(Astro.url.pathname, Astro.site).href;
           {/* Dunkles Farbschema: Logo mit hellem Schriftzug (public/logo-dunkel.svg). */}
           <picture>
             <source srcset="/logo-dunkel.svg" media="(prefers-color-scheme: dark)" />
-            <img src={nacht ? '/logo-dunkel.svg' : '/logo.svg'} alt="ReoMag" width="511" height="100" />
+            <img
+              src={nacht ? '/logo-dunkel.svg' : '/logo.svg'}
+              alt="ReoMag"
+              width="511"
+              height="100"
+            />
           </picture>
         </a>
         <Nav />
