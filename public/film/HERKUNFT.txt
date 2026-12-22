@@ -1,0 +1,6 @@
+Herkunft der Bilder in diesem Ordner
+
+pulver/, motor/, wind/: Bildfolgen für die Scroll-Filme (src/components/Film.astro). Eigene 3D-Renderings,
+mit einem selbst geschriebenen Programm berechnet, ohne fremde Modelle, Fotos oder Texturen. Vereinfachte
+Darstellungen, keine Messung, keine Konstruktionszeichnung und kein Foto einer Anlage.
+gross/ (1280 x 720) für breite Fenster, klein/ (854 x 480) für schmale.

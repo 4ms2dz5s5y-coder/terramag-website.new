@@ -71,8 +71,11 @@ for (const path of ROUTEN) {
 test('unbekannte Adresse: 404 mit Überschrift und Link zur Startseite', async ({ page }) => {
   const response = await page.goto('/gibt-es-nicht/');
   expect(response.status()).toBe(404);
-  await expect(page.locator('h1')).toHaveText('Seite nicht gefunden');
-  await expect(page.getByRole('link', { name: 'Zur Startseite' })).toHaveAttribute('href', '/');
+  await expect(page.locator('h1')).toHaveText('Nothing here.');
+  await expect(page.getByRole('link', { name: 'Back to the home page' })).toHaveAttribute(
+    'href',
+    '/',
+  );
 });
 
 test('robots.txt ist erreichbar und nennt die Sitemap', async ({ request }) => {

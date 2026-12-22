@@ -54,3 +54,9 @@ export function schritt({ p, ziel, gelaufen }, roh, { breit, ruhig }) {
   }
   return { p: neu, gelaufen: zeit, fertig: false };
 }
+
+/** Radius der Lupe beim Scrollen: von der Startgröße bis über das ganze Bild, voll bei 85 % des Wegs. */
+export function lupenRadius(anteil, start, ganz) {
+  const t = Math.min(1, Math.max(0, anteil / 0.85));
+  return start + (ganz - start) * t * t;
+}

@@ -1,0 +1,17 @@
+---
+// Große Aussage, deren Wörter beim Scrollen nacheinander hell werden (src/lib/film-client.mjs).
+// Ohne JavaScript und bei reduzierter Bewegung steht der ganze Text in voller Farbe.
+interface Props {
+  text: string;
+}
+
+const { text } = Astro.props;
+---
+
+<section class="nacht aussage">
+  <p data-aussage>{text}</p>
+</section>
+
+<script>
+  import '../lib/film-client.mjs';
+</script>

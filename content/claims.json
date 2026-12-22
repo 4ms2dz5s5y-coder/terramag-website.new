@@ -2,7 +2,7 @@
   "claims": [
     {
       "id": "C-MKT-01",
-      "text_de": "Die EU-Verordnung 2024/1252 nennt als Richtwert für 2030, dass die Recyclingkapazität der EU mindestens 25 % des jährlichen Verbrauchs an strategischen Rohstoffen erzeugen kann.",
+      "text_de": "EU Regulation 2024/1252 sets a benchmark for 2030: EU recycling capacity should be able to produce at least 25 % of the EU’s annual consumption of strategic raw materials.",
       "kind": "third-party",
       "source_url": "https://eur-lex.europa.eu/eli/reg/2024/1252/oj/deu",
       "source_retrieved": "2026-12-02",
@@ -12,7 +12,7 @@
     },
     {
       "id": "C-MKT-02",
-      "text_de": "Laut EU-Verordnung 2024/1252 zählen Seltenerdmetalle für Dauermagnete zu den strategischen Rohstoffen.",
+      "text_de": "EU Regulation 2024/1252 lists rare earth elements for permanent magnets as strategic raw materials.",
       "kind": "third-party",
       "source_url": "https://eur-lex.europa.eu/eli/reg/2024/1252/oj/deu",
       "source_retrieved": "2026-12-02",
@@ -22,7 +22,7 @@
     },
     {
       "id": "C-MKT-03",
-      "text_de": "Windturbinen und Elektrofahrzeuge sind laut EU-Verordnung die wichtigsten und am schnellsten wachsenden Anwendungen von Dauermagneten.",
+      "text_de": "According to the EU regulation, wind turbines and electric vehicles are the most important and fastest-growing applications of permanent magnets.",
       "kind": "third-party",
       "source_url": "https://eur-lex.europa.eu/eli/reg/2024/1252/oj/deu",
       "source_retrieved": "2026-12-02",
@@ -32,7 +32,7 @@
     },
     {
       "id": "C-MKT-04",
-      "text_de": "Das Recycling von Dauermagneten ist möglich, wurde in der EU laut EU-Verordnung von 2024 aber nur in kleinem Maßstab oder in Forschungsprojekten durchgeführt.",
+      "text_de": "Recycling permanent magnets is possible, but according to the 2024 EU regulation it was only done in the EU at a small scale or in research projects.",
       "kind": "third-party",
       "source_url": "https://eur-lex.europa.eu/eli/reg/2024/1252/oj/deu",
       "source_retrieved": "2026-12-02",
@@ -42,7 +42,7 @@
     },
     {
       "id": "C-MKT-05",
-      "text_de": "Die meisten Dauermagnete enthalten laut EU-Verordnung kritische Rohstoffe wie Neodym, Praseodym, Dysprosium und Terbium.",
+      "text_de": "According to the EU regulation, most permanent magnets contain critical raw materials such as neodymium, praseodymium, dysprosium and terbium.",
       "kind": "third-party",
       "source_url": "https://eur-lex.europa.eu/eli/reg/2024/1252/oj/deu",
       "source_retrieved": "2026-12-02",

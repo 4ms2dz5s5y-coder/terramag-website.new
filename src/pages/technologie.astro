@@ -1,54 +1,67 @@
 ---
 import Base from '../layouts/Base.astro';
 import Claim from '../components/Claim.astro';
-import Isometrie from '../components/Isometrie.astro';
+import Film from '../components/Film.astro';
 ---
 
 <Base
-  title="Technologie | ReoMag"
-  description="Wie ReoMag Seltenerdmetalle aus alten Dauermagneten zurückgewinnen will: ein wasserstoffbasiertes Recyclingverfahren, beschrieben auf Ideenebene."
+  title="Technology | ReoMag"
+  description="How ReoMag wants to turn old permanent magnets into material for new ones: a hydrogen-based recycling process, described at idea level."
   fertig={true}
+  nacht={true}
 >
-  <section class="buehne">
-    <div class="buehne-text">
-      <p class="kennzeile">Verfahren auf Ideenebene</p>
-      <h1>Technologie</h1>
-      <p class="einleitung">
-        Wir wollen alte Dauermagnete mit Wasserstoff aufschließen und daraus ein Material gewinnen,
-        aus dem wieder neue Magnete entstehen können.
+  <Film szene="pulver" standbild={63}>
+    <div class="kapitel">
+      <p class="kennzeile">Process at idea level</p>
+      <h1>From old magnet to new magnet.</h1>
+      <p>Scroll to follow the plan. It is an illustration, not a running plant.</p>
+    </div>
+    <div class="kapitel">
+      <h2>Hydrogen gets in.</h2>
+      <p>
+        The magnet material takes up hydrogen, expands and cracks from within. The technical term is
+        hydrogen decrepitation.
       </p>
     </div>
-    <Isometrie konzept="zerfall" />
-  </section>
+    <div class="kapitel">
+      <h2>The block turns to powder.</h2>
+      <p>What was one solid piece falls apart into grains. The rare earths are still in them.</p>
+    </div>
+    <div class="kapitel">
+      <h2>The powder becomes a magnet.</h2>
+      <p>That is our goal: a material that can go into new magnets.</p>
+    </div>
+  </Film>
 
-  <section>
-    <h2>Unser Ansatz</h2>
+  <section class="gross">
+    <h2>What is inside</h2>
     <p>
-      <Claim id="C-MKT-05" /> Wir wollen diese Magnete am Ende ihrer Nutzung mit einem
-      wasserstoffbasierten Recyclingverfahren (Wasserstoffversprödung) aufschließen. Ziel ist ein
-      Material, aus dem wieder neue Magnete entstehen können.
+      <Claim id="C-MKT-05" />
     </p>
   </section>
 
-  <section>
-    <h2>Herkunft der Magnete</h2>
+  <section class="gross">
+    <h2>Where the magnets would come from</h2>
     <p>
-      Als Ausgangsmaterial denken wir an ausgediente Elektromotoren und Windturbinen.{' '}
-      <Claim id="C-MKT-03" />
-      Welche Quellen sich am besten eignen, wollen wir im Laborschritt klären.
+      We are looking at worn-out electric motors and wind turbines. <Claim id="C-MKT-03" />
+    </p>
+    <p>Which sources work best is one of the things we want to find out.</p>
+  </section>
+
+  <section class="gross">
+    <h2>What is still open</h2>
+    <p>
+      We have no measurements of our own yet, so we don’t quote performance figures. The next step
+      is a feasibility test in the lab.
     </p>
   </section>
 
-  <section>
-    <h2>Stand</h2>
+  <section class="aufruf">
+    <h2>Want to go deeper into the process?</h2>
     <p>
-      Das Verfahren ist eine Idee. Wir haben noch keine eigenen Messwerte und nennen deshalb keine
-      Leistungszahlen. Der nächste Schritt ist ein Machbarkeitsnachweis im Labor.
+      <a class="knopf" href="/kontakt/">
+        Talk to us
+      </a>
     </p>
   </section>
-
-  <p class="aufruf">
-    Sie möchten mehr über das Verfahren erfahren?
-    <a href="/kontakt/">Kontakt aufnehmen</a>
-  </p>
 </Base>
