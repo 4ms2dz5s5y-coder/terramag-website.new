@@ -173,10 +173,10 @@ body:has(.auftakt) .kopf {
 }
 
 /* Kopf auf Seiten, die mit einem Film beginnen: liegt dunkel über dem Film. */
-.kopf-nacht {
+.kopf.kopf-nacht {
   position: absolute;
   inset: 0 0 auto;
-  background: transparent;
+  background: linear-gradient(to bottom, var(--ton-nacht) 55%, transparent);
 }
 
 .kopf-innen,
