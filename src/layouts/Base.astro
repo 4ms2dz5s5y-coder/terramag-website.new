@@ -1,5 +1,5 @@
 ---
-// Grundgerüst aller Seiten: Sprache Deutsch, Sprunglink, Kopf, Inhalt und Fuß.
+// Grundgerüst aller Seiten: Sprache Englisch (Rechtsseiten Deutsch), Sprunglink, Kopf, Inhalt und Fuß.
 // Alle Stile liegen in src/styles/global.css; diese Datei enthält bewusst kein <style> und kein <script>.
 // Hell und dunkel folgen der Systemeinstellung (prefers-color-scheme, Tokens in src/styles/tokens.css).
 import '../styles/global.css';
@@ -14,9 +14,20 @@ interface Props {
   fertig?: boolean;
   /** Erzwingt noindex, auch auf einer fertigen Seite (etwa die 404-Seite). */
   noindex?: boolean;
+  /** Sprache der Seite: Englisch, nur die Rechtsseiten sind deutsch. */
+  sprache?: 'en' | 'de';
+  /** Kopf dunkel über dem ersten Abschnitt (Seiten, die mit einem Scroll-Film beginnen). */
+  nacht?: boolean;
 }
 
-const { title, description, fertig = false, noindex = false } = Astro.props;
+const {
+  title,
+  description,
+  fertig = false,
+  noindex = false,
+  sprache = 'en',
+  nacht = false,
+} = Astro.props;
 // Vorschaubild für geteilte Links: absolute Adresse aus `site` in astro.config.mjs (Domain noch offen, OD-34).
 const ogBild = new URL('/og.png', Astro.site).href;
 // Kanonische Adresse immer auf die Produktionsdomain aus `site` (nicht auf die Adresse der Vorschau).
@@ -24,7 +35,7 @@ const kanonisch = new URL(Astro.url.pathname, Astro.site).href;
 ---
 
 <!doctype html>
-<html lang="de">
+<html lang={sprache}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -41,19 +52,19 @@ const kanonisch = new URL(Astro.url.pathname, Astro.site).href;
     <meta property="og:image" content={ogBild} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Logo ReoMag" />
+    <meta property="og:image:alt" content="ReoMag logo" />
   </head>
   <body data-seitenstatus={fertig ? 'fertig' : 'platzhalter'}>
     <a class="skip-link" href="#inhalt">
-      Zum Inhalt springen
+      Skip to content
     </a>
-    <header class="kopf">
+    <header class={nacht ? 'kopf kopf-nacht' : 'kopf'}>
       <div class="kopf-innen">
         <a class="wortmarke" href="/">
           {/* Dunkles Farbschema: Logo mit hellem Schriftzug (public/logo-dunkel.svg). */}
           <picture>
             <source srcset="/logo-dunkel.svg" media="(prefers-color-scheme: dark)" />
-            <img src="/logo.svg" alt="ReoMag" width="511" height="100" />
+            <img src={nacht ? '/logo-dunkel.svg' : '/logo.svg'} alt="ReoMag" width="511" height="100" />
           </picture>
         </a>
         <Nav />

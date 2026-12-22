@@ -1,76 +1,96 @@
 ---
 import Base from '../layouts/Base.astro';
+import Aussage from '../components/Aussage.astro';
 import Claim from '../components/Claim.astro';
 import Feldlupe from '../components/Feldlupe.astro';
 ---
 
 <Base
-  title="ReoMag will Seltene Erden aus alten Magneten zurückgewinnen."
-  description="ReoMag will Seltenerdmetalle aus ausgedienten Dauermagneten zurückgewinnen – mit einem wasserstoffbasierten Recyclingverfahren. Ein Start-up in der Ideenphase."
+  title="ReoMag | New magnets from old ones"
+  description="ReoMag wants to recover rare earths from worn-out permanent magnets with a hydrogen-based process. A start-up project at the idea stage."
   fertig={true}
 >
-  <section class="buehne buehne-feldlupe">
-    <Feldlupe />
-    <div class="buehne-text">
-      <p class="kennzeile">Ideenphase</p>
-      <h1>Die Kraft ist noch da.</h1>
-      <p class="einleitung">
-        ReoMag ist ein Gründungsvorhaben. Wir wollen Seltene Erden aus alten Magneten
-        zurückgewinnen.
+  <div class="auftakt">
+    <section class="buehne buehne-feldlupe">
+      <Feldlupe />
+      <div class="buehne-text">
+        <p class="kennzeile">Idea stage</p>
+        <h1>The power is still there.</h1>
+        <p class="einleitung">
+          ReoMag is a start-up project. We want to recover rare earths from old magnets.
+        </p>
+        <p class="aktionen">
+          <a class="knopf" href="/kontakt/">
+            Talk to us
+          </a>
+          <a class="knopf-zweit" href="/technologie/">
+            See the process
+          </a>
+        </p>
+      </div>
+      <p class="feldlupe-hinweis">
+        Illustration. Under the lens: the magnetic field.
       </p>
-      <p class="aktionen">
-        <a class="knopf" href="/kontakt/">
-          Kontakt aufnehmen
-        </a>
-        <a class="knopf-zweit" href="/technologie/">
-          Zur Technologie
-        </a>
+    </section>
+  </div>
+
+  <Aussage text="A worn-out magnet still holds the metals it was made with. We want to bring them back into new magnets." />
+
+  <section class="tore nacht">
+    <h2 class="nur-vorlesen">Explore</h2>
+    <a class="tor" href="/technologie/">
+      <img src="/film/pulver/gross/022.webp" alt="" width="1280" height="720" loading="lazy" />
+      <span class="tor-text">
+        <span class="tor-titel">Break it down. Build it again.</span>
+        <span class="tor-zeile">How the process is meant to work</span>
+      </span>
+    </a>
+    <a class="tor" href="/markt/">
+      <img src="/film/motor/gross/051.webp" alt="" width="1280" height="720" loading="lazy" />
+      <span class="tor-text">
+        <span class="tor-titel">Look inside a motor.</span>
+        <span class="tor-zeile">Where the magnets are today</span>
+      </span>
+    </a>
+  </section>
+
+  <section class="zahl">
+    <p class="zahl-gross" aria-hidden="true">25 %</p>
+    <div class="zahl-text">
+      <h2>Europe has set itself a target.</h2>
+      <p>
+        <Claim id="C-MKT-01" />
+      </p>
+      <p>
+        <Claim id="C-MKT-02" />
       </p>
     </div>
-    <p class="feldlupe-hinweis">
-      Beide Bilder sind KI-Illustrationen. Unter der Lupe: das Magnetfeld, die Pole rostrot und
-      dunkelgrau.
-    </p>
   </section>
 
-  <section>
-    <h2>Das Problem</h2>
+  <section class="stand">
+    <h2>What we can say today, and what we can’t.</h2>
+    <dl>
+      <div>
+        <dt>What we have</dt>
+        <dd>A clear goal, a founding team and a route: recycling magnets with hydrogen.</dd>
+      </div>
+      <div>
+        <dt>What is missing</dt>
+        <dd>Measurements of our own. That is why you won’t find performance figures here.</dd>
+      </div>
+      <div>
+        <dt>What comes next</dt>
+        <dd>A feasibility test in the lab. It decides whether the idea holds.</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="aufruf">
+    <h2>Early is a good time for hard questions.</h2>
     <p>
-      <Claim id="C-MKT-02" />
-    </p>
-    <p>
-      <Claim id="C-MKT-04" />
-    </p>
-  </section>
-
-  <section>
-    <h2>Unsere Idee</h2>
-    <p>
-      Wir wollen alte Magnete mit einem wasserstoffbasierten Recyclingverfahren
-      (Wasserstoffversprödung) aufschließen und so die Seltenerdmetalle wiederverwendbar machen.
-    </p>
-    <p class="weiter">
-      <a href="/technologie/">Mehr zur Technologie</a>
+      <a class="knopf" href="/kontakt/">
+        Ask us yours
+      </a>
     </p>
   </section>
-
-  <section>
-    <h2>Warum jetzt</h2>
-    <p>
-      <Claim id="C-MKT-01" />
-    </p>
-    <p class="weiter">
-      <a href="/markt/">Mehr zum Markt</a>
-    </p>
-  </section>
-
-  <section>
-    <h2>Stand</h2>
-    <p>ReoMag ist in der Ideenphase. Der nächste Schritt ist ein Machbarkeitsnachweis im Labor.</p>
-  </section>
-
-  <p class="aufruf">
-    Sie haben Fragen oder möchten ins Gespräch kommen?
-    <a href="/kontakt/">Kontakt aufnehmen</a>
-  </p>
 </Base>

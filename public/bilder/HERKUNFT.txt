@@ -4,3 +4,5 @@ magnete-1920.webp und magnetfeld-1280.webp: KI-erzeugte Illustrationen aus dem E
 "ReoMag Titelbild-Varianten, Runde 3", Variante "Die Feldlupe". Das Magnetfeld ist eine Illustration,
 keine Messung oder Berechnung. Nutzung vom Product Owner freigegeben (Planungs-Repository, EV-032).
 Verkleinert und nach WebP umgewandelt, sonst unverändert.
+
+magnete-dunkel-1920.webp: dieselbe Anordnung für das dunkle Farbschema, eigenes 3D-Rendering (Computergrafik).

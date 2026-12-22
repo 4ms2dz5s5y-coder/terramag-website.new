@@ -2,9 +2,10 @@
 // src/lib/feldlupe.mjs: kurze Wanderung, Stillstand ohne Zeiger nach spätestens 4,5 Sekunden (WCAG 2.2.2), danach
 // folgt die Lupe dem Zeiger (Maus über dem Bild oder Tippen darauf). Bei prefers-reduced-motion: reduce wandert
 // sie nie und springt ohne Gleiten zum Zeiger. Im Hintergrund-Tab zählt keine Zeit.
-// Ändert nur die Attribute cx und cy der Kreise im SVG (keine Inline-Stile, CSP style-src 'self').
-/* global window, document, requestAnimationFrame, cancelAnimationFrame */
-import { RUHE, STILLSTAND_SEKUNDEN, WANDERN_SEKUNDEN, schritt } from './feldlupe.mjs';
+// Ändert nur die Attribute cx, cy und r der Kreise im SVG (keine Inline-Stile, CSP style-src 'self').
+/* global window, document, requestAnimationFrame, cancelAnimationFrame, getComputedStyle */
+import { filmFortschritt } from './film.mjs';
+import { RUHE, STILLSTAND_SEKUNDEN, WANDERN_SEKUNDEN, lupenRadius, schritt } from './feldlupe.mjs';
 
 const bewegungAus = window.matchMedia('(prefers-reduced-motion: reduce)');
 const breit = window.matchMedia('(min-width: 48rem)');
@@ -15,6 +16,10 @@ function starte(feld) {
   let zuletzt = 0;
   let frame = 0;
   let wecker = 0;
+  const ring = feld.querySelector('.feldlupe-ring');
+  const auftakt = feld.closest('.auftakt');
+  const text = auftakt?.querySelector('.buehne-text');
+  let start = 0;
 
   const setze = () => {
     const x = `${(zustand.p.x * 100).toFixed(2)}%`;
@@ -100,7 +105,31 @@ function starte(feld) {
     setze();
   };
 
-  feld.addEventListener('pointermove', zeiger);
+  // Beim Scrollen wächst die Lupe von ihrer Größe aus dem CSS bis über das ganze Bild; der Text weicht.
+  const wachse = () => {
+    if (!auftakt) return;
+    const rahmen = auftakt.getBoundingClientRect();
+    const anteil = bewegungAus.matches
+      ? 0
+      : filmFortschritt(rahmen.top, rahmen.height, window.innerHeight);
+    if (anteil > 0 && !feld.classList.contains('waechst')) {
+      start = parseFloat(getComputedStyle(ring).r);
+    }
+    feld.classList.toggle('waechst', anteil > 0);
+    text?.classList.toggle('weg', anteil > 0.12);
+    if (anteil > 0) {
+      const ganz = Math.hypot(feld.clientWidth, feld.clientHeight);
+      const r = lupenRadius(anteil, start, ganz);
+      kreise.forEach((kreis) => kreis.setAttribute('r', r.toFixed(1)));
+    }
+  };
+  auftakt?.classList.add('fest');
+  window.addEventListener('scroll', wachse, { passive: true });
+  window.addEventListener('resize', wachse);
+  bewegungAus.addEventListener('change', wachse);
+  wachse();
+
+  feld.closest('.buehne-feldlupe').addEventListener('pointermove', zeiger);
   feld.addEventListener('pointerdown', zeiger);
   document.addEventListener('visibilitychange', () => {
     zuletzt = 0;

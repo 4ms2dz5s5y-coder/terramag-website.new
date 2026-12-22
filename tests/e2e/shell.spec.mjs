@@ -10,6 +10,9 @@ import { PAGES } from './pages.mjs';
 // Die Seitenliste steht in pages.mjs; sie wird hier nur bezogen, damit die Meta-Prüfung dieselbe Liste nutzt.
 export { PAGES } from './pages.mjs';
 
+// Nur die Rechtsseiten sind deutsch.
+const DEUTSCH = ['/impressum/', '/datenschutz/'];
+
 const RULES = parseHeaders(
   readFileSync(fileURLToPath(new URL('../../public/_headers', import.meta.url)), 'utf8'),
 );
@@ -85,7 +88,8 @@ for (const path of PAGES) {
 
     test('Sprache ist Deutsch', async ({ page }) => {
       await page.goto(path);
-      await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+      const sprache = DEUTSCH.includes(path) ? 'de' : 'en';
+      await expect(page.locator('html')).toHaveAttribute('lang', sprache);
     });
 
     test('der erste Tab-Druck fokussiert den Sprunglink zu #inhalt', async ({ page }) => {

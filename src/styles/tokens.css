@@ -27,15 +27,13 @@
   --dunkel-akzent-dunkel: #f2bb9a;
   --dunkel-akzent-hell: #2a1e18;
 
-  /* Linien der Isometrien und des Rasters (dekorativ, kein Text) */
-  --ton-iso: #3b4047;
-  --ton-iso-leise: #b3afa4;
-  --ton-raster: #e7e4dc;
-  --ton-iso-dunkel: #c9ccd1;
-  --ton-iso-leise-dunkel: #4b5058;
-  --ton-raster-dunkel: #1b1e22;
+  /* Nacht: Grund der Scroll-Filme, in beiden Schemata gleich und genau wie der Rand der gerenderten Bilder.
+     Noch nicht gelesene Woerter einer Aussage: 4,9:1 auf dem Grund. */
+  --ton-nacht: #0d0f13;
+  --ton-wort-aus: #7d838b;
 
   /* Lupe im Titelbild (Rand, Glanz und Schatten; dekorativ, kein Text). Die Illustration ist in beiden Schemata hell. */
+  --ton-bild: #f4f2ee;
   --ton-lupe: #14181d;
   --ton-lupe-glanz: #ffffff8c;
   --ton-lupe-schatten: #14181d55;
@@ -50,6 +48,8 @@
   --groesse-gross: 1.25rem;
   --groesse-einleitung: clamp(1.125rem, 1.05rem + 0.35vw, 1.3125rem);
   --groesse-zwischentitel: clamp(1.25rem, 1.15rem + 0.5vw, 1.5rem);
+  --groesse-riesig: clamp(2.75rem, 1.7rem + 4.6vw, 6rem);
+  --groesse-kapitel: clamp(2rem, 1.5rem + 2.4vw, 3.75rem);
   --groesse-titel: clamp(2rem, 1.5rem + 2.5vw, 3.25rem);
   --zeilenhoehe-text: 1.65;
   --zeilenhoehe-titel: 1.12;
@@ -64,7 +64,7 @@
   --abstand-xxl: clamp(4rem, 3rem + 5vw, 7rem);
 
   /* Breiten und Linien */
-  --breite-inhalt: 72rem;
+  --breite-inhalt: 80rem;
   --breite-text: 40rem;
   --breite-logo: 9.5rem;
   --breite-randspalte: 15rem;
@@ -75,7 +75,7 @@
 
   /* Bewegung */
   --dauer-kurz: 160ms;
-  --dauer-zeichnen: 1800ms;
+  --dauer-lang: 400ms;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -89,8 +89,6 @@
     --farbe-akzent: var(--dunkel-akzent);
     --farbe-akzent-dunkel: var(--dunkel-akzent-dunkel);
     --farbe-akzent-hell: var(--dunkel-akzent-hell);
-    --ton-iso: var(--ton-iso-dunkel);
-    --ton-iso-leise: var(--ton-iso-leise-dunkel);
-    --ton-raster: var(--ton-raster-dunkel);
+    --ton-bild: #15191c;
   }
 }

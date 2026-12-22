@@ -1,11 +1,10 @@
-// Tests der Gestaltung: 360 px ohne waagerechtes Scrollen (hell und dunkel), dunkles Farbschema, dekorative
-// Isometrien (aria-hidden, ohne Schrift) und ihre Bewegung, die bei prefers-reduced-motion: reduce ausbleibt
-// und sonst nach spätestens 5 Sekunden stillsteht (WCAG 2.2.2). Dasselbe gilt für die Lupe im Titelbild der
-// Startseite (Feldlupe).
+// Tests der Gestaltung: 360 px ohne waagerechtes Scrollen (hell und dunkel), dunkles Farbschema, Scroll-Filme
+// (dekorativ, laufen nur mit dem Scrollen, Standbild bei prefers-reduced-motion: reduce und ohne JavaScript) und die
+// Lupe im Titelbild der Startseite, die nach spätestens 5 Sekunden stillsteht (WCAG 2.2.2) und beim Scrollen wächst.
 import { test, expect } from '@playwright/test';
 import { PAGES } from './pages.mjs';
 
-const GRAFIKEN = { '/technologie/': 'zerfall', '/markt/': 'turbine' };
+const FILME = { '/technologie/': ['pulver'], '/markt/': ['wind', 'motor'] };
 // Ruhestelle der Lupe in Prozent (src/components/Feldlupe.astro und src/lib/feldlupe.mjs).
 const LUPE_RUHE = { x: 50, y: 48 };
 
@@ -42,115 +41,111 @@ test.describe('Dunkles Farbschema', () => {
   });
 });
 
-for (const [pfad, konzept] of Object.entries(GRAFIKEN)) {
-  test.describe(`Isometrie ${pfad}`, () => {
-    test('genau eine Grafik, dekorativ, ohne Schrift', async ({ page }) => {
+for (const [pfad, szenen] of Object.entries(FILME)) {
+  test.describe(`Scroll-Filme ${pfad}`, () => {
+    test('Szenen, dekorativ, und jedes Einzelbild ist da', async ({ page }) => {
       await page.goto(pfad);
-      const grafik = page.locator('[data-isometrie]');
-      await expect(grafik).toHaveCount(1);
-      await expect(grafik).toHaveAttribute('data-isometrie', konzept);
-      await expect(grafik).toHaveAttribute('aria-hidden', 'true');
-      expect(await grafik.locator('text, foreignObject').count()).toBe(0);
-      expect((await grafik.textContent()).trim()).toBe('');
+      const filme = page.locator('[data-film]');
+      expect(await filme.evaluateAll((els) => els.map((el) => el.dataset.film))).toEqual(szenen);
+      for (const film of await filme.all()) {
+        const buehne = film.locator('.film-buehne');
+        await expect(buehne).toHaveAttribute('aria-hidden', 'true');
+        expect((await buehne.textContent()).trim()).toBe('');
+        const { film: szene, bilder } = await film.evaluate((el) => ({ ...el.dataset }));
+        for (const groesse of ['gross', 'klein']) {
+          for (let i = 0; i < Number(bilder); i += 1) {
+            const adresse = `/film/${szene}/${groesse}/${String(i).padStart(3, '0')}.webp`;
+            const antwort = await page.request.get(adresse);
+            expect(antwort.status(), adresse).toBe(200);
+          }
+        }
+      }
     });
 
     test.describe('mit Bewegung', () => {
       test.use({ reducedMotion: 'no-preference' });
 
-      test('die Linien bewegen sich', async ({ page }) => {
+      test('der Film folgt dem Scrollen und steht sonst still (WCAG 2.2.2)', async ({ page }) => {
         await page.goto(pfad);
-        const linie = page.locator('[data-isometrie] polyline').first();
-        const vorher = await linie.getAttribute('points');
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(vorher);
+        const film = page.locator('[data-film]').first();
+        const bild = () => film.evaluate((el) => Number(el.dataset.bild ?? -1));
+        await expect.poll(bild, { timeout: 8000 }).toBe(0);
+        await page.waitForTimeout(800);
+        expect(await bild()).toBe(0);
+        // Ans Ende des Films: letztes Bild.
+        await film.evaluate((el) => {
+          const { bottom } = el.getBoundingClientRect();
+          window.scrollBy({ top: bottom - window.innerHeight, behavior: 'instant' });
+        });
+        const letztes = await film.evaluate((el) => Number(el.dataset.bilder) - 1);
+        await expect.poll(bild, { timeout: 15000 }).toBe(letztes);
+        await page.waitForTimeout(500);
+        expect(await bild()).toBe(letztes);
+        // Zurück an den Anfang: wieder das erste Bild.
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+        await expect.poll(bild, { timeout: 5000 }).toBe(0);
       });
 
-      test('nach dem Einblenden sind alle Linien vollständig sichtbar (nicht zerstückelt)', async ({
-        page,
-      }) => {
+      test('reduzierte Bewegung zur Laufzeit: Standbild statt Film', async ({ page }) => {
         await page.goto(pfad);
-        const linien = page.locator('[data-isometrie] polyline:not(.iso-gestrichelt)');
-        const stil = () =>
-          linien.evaluateAll((ls) =>
-            ls.map((l) => {
-              const s = getComputedStyle(l);
-              return `${s.strokeDasharray}|${s.opacity}`;
-            }),
-          );
-        await expect
-          .poll(async () => [...new Set(await stil())], { timeout: 4000 })
-          .toEqual(['none|1']);
-      });
-
-      test('die selbstständige Bewegung steht nach spätestens 5 Sekunden still (WCAG 2.2.2)', async ({
-        page,
-        request,
-      }) => {
-        const html = await (await request.get(pfad)).text();
-        // Ruhezustand aller Linien, wie ihn der Build ausliefert.
-        const ruhe = [...html.matchAll(/<polyline[^>]*\spoints="([^"]+)"/g)].map((m) => m[1]);
-        await page.goto(pfad);
-        const linien = page.locator('[data-isometrie] polyline');
-        const lesen = () => linien.evaluateAll((ls) => ls.map((l) => l.getAttribute('points')));
-        expect(ruhe).toHaveLength(await linien.count());
-        // Ab dem Beginn der Bewegung messen, nicht ab dem Laden.
-        await expect.poll(lesen, { timeout: 3000 }).not.toEqual(ruhe);
-        const beginn = Date.now();
-        // Spätestens 5 Sekunden nach Beginn: alle Linien im Ruhezustand aus dem Build.
-        await expect.poll(lesen, { timeout: 5000, intervals: [100] }).toEqual(ruhe);
-        expect(Date.now() - beginn).toBeLessThan(5000);
-        await page.waitForTimeout(1000);
-        expect(await lesen()).toEqual(ruhe);
-      });
-
-      test('nach dem Stillstand folgt die Grafik weiter dem Zeiger', async ({ page, request }) => {
-        const html = await (await request.get(pfad)).text();
-        const ruhe = html.match(/<polyline[^>]*\spoints="([^"]+)"/)[1];
-        await page.goto(pfad);
-        const grafik = page.locator('[data-isometrie]');
-        const linie = grafik.locator('polyline').first();
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(ruhe);
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 6000 }).toBe(ruhe);
-        const rahmen = await grafik.boundingBox();
-        await page.mouse.move(rahmen.x + rahmen.width * 0.95, rahmen.y + rahmen.height / 2);
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(ruhe);
-      });
-
-      test('reduzierte Bewegung zur Laufzeit: zurück in den Ruhezustand aus dem Build', async ({
-        page,
-        request,
-      }) => {
-        const html = await (await request.get(pfad)).text();
-        await page.goto(pfad);
-        const linie = page.locator('[data-isometrie] polyline').first();
-        // Ruhezustand: das erste points-Attribut im HTML aus dem Build.
-        const ruhe = html.match(/<polyline[^>]*\spoints="([^"]+)"/)[1];
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).not.toBe(ruhe);
+        const film = page.locator('[data-film]').first();
+        await expect(film).toHaveClass(/laeuft/, { timeout: 8000 });
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        await expect.poll(() => linie.getAttribute('points'), { timeout: 3000 }).toBe(ruhe);
-        await page.waitForTimeout(400);
-        expect(await linie.getAttribute('points')).toBe(ruhe);
+        await expect(film).not.toHaveClass(/laeuft/);
+        await expect(film.locator('img')).toBeVisible();
       });
     });
 
     test.describe('mit reduzierter Bewegung', () => {
       test.use({ reducedMotion: 'reduce' });
 
-      test('die Linien bleiben im Ruhezustand aus dem Build', async ({ page, request }) => {
-        const html = await (await request.get(pfad)).text();
+      test('nur das Standbild, keine Einzelbilder', async ({ page }) => {
+        const geladen = [];
+        page.on('request', (r) => {
+          if (r.url().includes('/film/')) geladen.push(new URL(r.url()).pathname);
+        });
         await page.goto(pfad);
-        const punkte = await page
-          .locator('[data-isometrie] polyline')
-          .evaluateAll((linien) => linien.map((l) => l.getAttribute('points')));
-        await page.waitForTimeout(600);
-        const spaeter = await page
-          .locator('[data-isometrie] polyline')
-          .evaluateAll((linien) => linien.map((l) => l.getAttribute('points')));
-        expect(spaeter).toEqual(punkte);
-        expect(html).toContain(`points="${punkte[0]}"`);
+        await page.evaluate(() => window.scrollTo(0, window.innerHeight));
+        await page.waitForTimeout(800);
+        const standbilder = await page
+          .locator('[data-film] img')
+          .evaluateAll((els) => els.map((el) => el.getAttribute('src')));
+        expect([...new Set(geladen)].sort()).toEqual([...standbilder].sort());
+        await expect(page.locator('[data-film] img').first()).toBeVisible();
+      });
+    });
+
+    test.describe('ohne JavaScript', () => {
+      test.use({ javaScriptEnabled: false });
+
+      test('Standbild und alle Kapitel sind sichtbar', async ({ page }) => {
+        await page.goto(pfad);
+        await expect(page.locator('[data-film] img').first()).toBeVisible();
+        for (const kapitel of await page.locator('.kapitel').all()) {
+          await expect(kapitel).toBeVisible();
+        }
       });
     });
   });
 }
+
+test.describe('Aussage /', () => {
+  test.use({ reducedMotion: 'no-preference' });
+
+  test('Wörter werden beim Scrollen hell, der Text bleibt vollständig', async ({ page }) => {
+    await page.goto('/');
+    const aussage = page.locator('[data-aussage]');
+    await expect(aussage).toHaveText(
+      'A worn-out magnet still holds the metals it was made with. We want to bring them back into new magnets.',
+    );
+    await expect(aussage.locator('.an')).toHaveCount(0);
+    await aussage.evaluate((el) => {
+      const { bottom } = el.getBoundingClientRect();
+      window.scrollBy({ top: bottom - window.innerHeight * 0.3, behavior: 'instant' });
+    });
+    await expect(aussage.locator('.wort:not(.an)')).toHaveCount(0);
+  });
+});
 
 test.describe('Titelbild Feldlupe /', () => {
   // Lage beider Kreise (Ausschnitt und Rand); sie müssen immer übereinstimmen.
@@ -168,7 +163,7 @@ test.describe('Titelbild Feldlupe /', () => {
     const feld = page.locator('[data-feldlupe]');
     await expect(feld).toHaveCount(1);
     await expect(feld).toHaveAttribute('aria-hidden', 'true');
-    await expect(feld.locator('image')).toHaveCount(2);
+    await expect(feld.locator('image')).toHaveCount(3);
     expect(await feld.locator('text, foreignObject').count()).toBe(0);
     for (const bild of await feld.locator('image').all()) {
       const antwort = await page.request.get(await bild.getAttribute('href'));
@@ -178,10 +173,8 @@ test.describe('Titelbild Feldlupe /', () => {
     // Die Größe der Lupe kommt aus dem CSS (Eigenschaft r), nicht aus dem Startwert im Attribut.
     const r = await feld.locator('.feldlupe-ring').evaluate((k) => getComputedStyle(k).r);
     expect(r).not.toBe('120px');
-    await expect(page.locator('.feldlupe-hinweis')).toContainText(
-      'Beide Bilder sind KI-Illustrationen',
-    );
-    await expect(page.locator('h1')).toHaveText('Die Kraft ist noch da.');
+    await expect(page.locator('.feldlupe-hinweis')).toContainText('Illustration');
+    await expect(page.locator('h1')).toHaveText('The power is still there.');
   });
 
   test.describe('mit Bewegung', () => {
@@ -273,6 +266,26 @@ test.describe('Titelbild Feldlupe /', () => {
       const p = await lage(page);
       expect(Math.abs(p.x - 25)).toBeLessThan(1);
       expect(Math.abs(p.y - 75)).toBeLessThan(1);
+    });
+  });
+
+  test.describe('beim Scrollen', () => {
+    test.use({ reducedMotion: 'no-preference' });
+
+    test('die Lupe wächst über das ganze Bild und geht wieder zurück', async ({ page }) => {
+      await page.goto('/');
+      const feld = page.locator('[data-feldlupe]');
+      const radius = () =>
+        feld.locator('.feldlupe-ring').evaluate((k) => parseFloat(getComputedStyle(k).r));
+      const start = await radius();
+      await page.locator('.auftakt').evaluate((el) => {
+        const { bottom } = el.getBoundingClientRect();
+        window.scrollBy({ top: bottom - window.innerHeight, behavior: 'instant' });
+      });
+      const ganz = await feld.evaluate((el) => Math.hypot(el.clientWidth, el.clientHeight));
+      await expect.poll(radius).toBeGreaterThan(ganz * 0.99);
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await expect.poll(radius).toBe(start);
     });
   });
 });

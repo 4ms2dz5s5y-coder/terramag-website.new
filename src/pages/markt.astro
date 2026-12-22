@@ -1,55 +1,72 @@
 ---
 import Base from '../layouts/Base.astro';
 import Claim from '../components/Claim.astro';
-import Isometrie from '../components/Isometrie.astro';
+import Film from '../components/Film.astro';
 ---
 
 <Base
-  title="Markt | ReoMag"
-  description="Markt: was die EU-Verordnung 2024/1252 zu Seltenerdmetallen, Dauermagneten und deren Recycling sagt."
+  title="Market | ReoMag"
+  description="Where permanent magnets are used today, and what EU Regulation 2024/1252 says about rare earths and recycling them."
   fertig={true}
+  nacht={true}
 >
-  <section class="buehne">
-    <div class="buehne-text">
-      <p class="kennzeile">EU-Verordnung im Überblick</p>
-      <h1>Markt</h1>
-      <p class="einleitung">
-        Was die EU-Verordnung über Seltenerdmetalle, Dauermagnete und deren Recycling sagt.
+  <Film szene="wind" standbild={51}>
+    <div class="kapitel">
+      <p class="kennzeile">Market</p>
+      <h1>The magnets are already out there.</h1>
+      <p>They turn in wind farms and drive electric cars. Scroll to look inside.</p>
+    </div>
+    <div class="kapitel">
+      <h2>High up in the wind.</h2>
+      <p>
+        <Claim id="C-MKT-03" />
       </p>
     </div>
-    <Isometrie konzept="turbine" />
+    <div class="kapitel">
+      <h2>Inside the generator.</h2>
+      <p>
+        Some wind turbines make electricity with permanent magnets. In this simplified model they
+        are the rust-coloured parts.
+      </p>
+    </div>
+  </Film>
+
+  <section class="zahl">
+    <p class="zahl-gross" aria-hidden="true">2030</p>
+    <div class="zahl-text">
+      <h2>The EU wants recycling capacity.</h2>
+      <p>
+        <Claim id="C-MKT-01" />
+      </p>
+      <p>
+        <Claim id="C-MKT-02" />
+      </p>
+    </div>
   </section>
 
-  <section>
-    <h2>Strategische Rohstoffe</h2>
+  <Film szene="motor" standbild={51}>
+    <div class="kapitel">
+      <h2>Now take a motor apart.</h2>
+      <p>Housing, stator, rotor. The part we care about is hidden inside.</p>
+    </div>
+    <div class="kapitel">
+      <h2>The magnets sit in the rotor.</h2>
+      <p>In a motor like this one, they surround the shaft. They are what we are after.</p>
+    </div>
+    <div class="kapitel">
+      <h2>Getting them out is where it starts.</h2>
+      <p>
+        <Claim id="C-MKT-04" /> This is where ReoMag comes in.
+      </p>
+    </div>
+  </Film>
+
+  <section class="aufruf">
+    <h2>Do you see this market differently?</h2>
     <p>
-      <Claim id="C-MKT-02" />
+      <a class="knopf" href="/kontakt/">
+        Tell us
+      </a>
     </p>
   </section>
-
-  <section>
-    <h2>Ziel der EU</h2>
-    <p>
-      <Claim id="C-MKT-01" />
-    </p>
-  </section>
-
-  <section>
-    <h2>Anwendungen von Dauermagneten</h2>
-    <p>
-      <Claim id="C-MKT-03" />
-    </p>
-  </section>
-
-  <section>
-    <h2>Die Lücke</h2>
-    <p>
-      <Claim id="C-MKT-04" /> Hier setzt ReoMag an.
-    </p>
-  </section>
-
-  <p class="aufruf">
-    Sie möchten über den Markt sprechen?
-    <a href="/kontakt/">Kontakt aufnehmen</a>
-  </p>
 </Base>
