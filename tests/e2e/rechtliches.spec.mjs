@@ -7,7 +7,7 @@ const ADRESSE = 'kontakt@terramag.eu';
 test('Kontakt: E-Mail-Link, Hinweis auf kein Angebot und Link zur Datenschutzerklärung', async ({
   page,
 }) => {
-  await page.goto('/kontakt/');
+  await page.goto('/');
   const link = page.locator('main a[href^="mailto:"]');
   await expect(link).toHaveCount(1);
   await expect(link).toHaveAttribute(
@@ -20,17 +20,17 @@ test('Kontakt: E-Mail-Link, Hinweis auf kein Angebot und Link zur Datenschutzerk
 });
 
 test('Kontakt: Adresse steht im ausgelieferten HTML nur entitäts-kodiert', async ({ request }) => {
-  const html = await (await request.get('/kontakt/')).text();
+  const html = await (await request.get('/')).text();
   expect(html).not.toContain(ADRESSE);
 });
 
 for (const [pfad, hinweis, status] of [
-  ['/kontakt/', 'What happens to your email', 'fertig'],
+  ['/', 'What happens to your email', 'platzhalter'],
   ['/impressum/', 'werden vor der Veröffentlichung ergänzt', 'platzhalter'],
   ['/datenschutz/', 'werden vor der Veröffentlichung ergänzt', 'platzhalter'],
-  ['/team/', 'We will introduce the team here soon.', 'platzhalter'],
+  ['/', 'We will introduce the team here soon.', 'platzhalter'],
 ]) {
-  test(`${pfad} ohne Produktionsdaten: Status ${status}`, async ({ page }) => {
+  test(`${pfad} ohne Produktionsdaten: „${hinweis}“, Status ${status}`, async ({ page }) => {
     await page.goto(pfad);
     await expect(page.locator('main')).toContainText(hinweis);
     await expect(page.locator('body')).toHaveAttribute('data-seitenstatus', status);

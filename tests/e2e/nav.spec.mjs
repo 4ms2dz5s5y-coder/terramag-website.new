@@ -1,26 +1,20 @@
-// Tests der Navigation und der Fußzeile: Erreichbarkeit der Ziele, Markierung der aktuellen Seite,
+// Tests der Navigation und der Fußzeile: Erreichbarkeit der Ziele, Sprungmarken der Startseite,
 // Seitenstatus (Platzhalter mit noindex) und Tastaturbedienung mit sichtbarem Fokus. Läuft auf Desktop- und Mobil-Größe.
 import { test, expect } from '@playwright/test';
 
 const NAV = [
-  { href: '/', text: 'Home' },
-  { href: '/technologie/', text: 'Technology' },
-  { href: '/markt/', text: 'Market' },
-  { href: '/team/', text: 'Team' },
-  { href: '/kontakt/', text: 'Contact' },
+  { href: '/#technology', text: 'Technology' },
+  { href: '/#market', text: 'Market' },
+  { href: '/#team', text: 'Team' },
+  { href: '/#contact', text: 'Contact' },
 ];
 const FUSS = [
   { href: '/impressum/', text: 'Legal notice (German)' },
   { href: '/datenschutz/', text: 'Privacy (German)' },
 ];
-const ZIELE = [...NAV, ...FUSS].map((link) => link.href);
-/**
- * Fertige Seiten im Test-Build (fester Sollwert): indexierbar, ohne noindex. Kontakt ist fertig, weil die
- * Datenschutzerklärung in content/legal.json freigegeben ist (OD-42). Team, Impressum und Datenschutz bleiben im
- * Test-Build Platzhalter, weil Personendaten nur in Produktion gelesen werden (scripts/personendaten.mjs).
- * Ändert sich die Freigabe, muss diese Liste bewusst mitgeändert werden.
- */
-const FERTIG = ['/', '/technologie/', '/markt/', '/kontakt/'];
+const ZIELE = ['/', ...FUSS.map((link) => link.href)];
+// Im Test-Build sind alle Seiten Platzhalter mit noindex, weil Personendaten (Team, Impressum) nur in Produktion
+// gelesen werden (scripts/personendaten.mjs). Den fertigen Zustand prüft der Produktionsbuild (Platzhalter-Wächter).
 
 const GROESSEN = [
   ['Desktop', { width: 1280, height: 800 }],
@@ -45,27 +39,26 @@ for (const [name, viewport] of GROESSEN) {
         await expect(page.locator('h1')).toHaveCount(1);
       });
 
-      if (FERTIG.includes(href)) {
-        test(`Seite ${href} ist fertig und hat kein noindex`, async ({ page }) => {
-          await page.goto(href);
-          await expect(page.locator('body')).toHaveAttribute('data-seitenstatus', 'fertig');
-          await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
-        });
-      } else {
-        test(`Seite ${href} ist als Platzhalter mit noindex markiert`, async ({ page }) => {
-          await page.goto(href);
-          await expect(page.locator('body')).toHaveAttribute('data-seitenstatus', 'platzhalter');
-          await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
-        });
-      }
+      test(`Seite ${href} ist als Platzhalter mit noindex markiert`, async ({ page }) => {
+        await page.goto(href);
+        await expect(page.locator('body')).toHaveAttribute('data-seitenstatus', 'platzhalter');
+        await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
+      });
     }
 
-    for (const { href } of NAV) {
-      test(`aria-current="page" steht auf dem Link zu ${href}`, async ({ page }) => {
-        await page.goto(href);
-        const nav = page.getByRole('navigation', { name: 'Main navigation' });
-        await expect(nav.locator('a[aria-current="page"]')).toHaveCount(1);
-        await expect(nav.locator('a[aria-current="page"]')).toHaveAttribute('href', href);
+    for (const { href, text } of NAV) {
+      test(`Link ${text} springt zu seinem Abschnitt, auch von einer Rechtsseite aus`, async ({
+        page,
+      }) => {
+        for (const start of ['/', '/impressum/']) {
+          await page.goto(start);
+          const nav = page.getByRole('navigation', { name: 'Main navigation' });
+          await nav.getByRole('link', { name: text }).click();
+          await expect(page).toHaveURL(new RegExp(`${href}$`));
+          const abschnitt = page.locator(href.slice(1));
+          await expect(abschnitt).toHaveCount(1);
+          await expect(abschnitt).toBeInViewport();
+        }
       });
     }
 

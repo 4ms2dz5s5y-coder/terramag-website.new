@@ -23,6 +23,7 @@ function starteFilm(film) {
   const stift = flaeche.getContext('2d');
   const geladen = new Array(anzahl);
   let gestartet = false;
+  let runde = 0;
   let sichtbar = false;
   let ist = 0;
   let gezeigt = -1;
@@ -59,13 +60,16 @@ function starteFilm(film) {
   const lade = () => {
     if (gestartet || sparsam || wenigBewegung.matches) return;
     gestartet = true;
+    runde += 1;
+    const meine = runde;
     const groesse = breit.matches ? 'gross' : 'klein';
     const offen = ladeReihenfolge(anzahl);
     const naechstes = () => {
-      const nummer = offen.shift();
+      const nummer = meine === runde ? offen.shift() : undefined;
       if (nummer === undefined) return;
       const bild = new Image();
       bild.onload = () => {
+        if (meine !== runde) return;
         geladen[nummer] = bild;
         weiter();
         naechstes();
@@ -76,11 +80,26 @@ function starteFilm(film) {
     for (let i = 0; i < GLEICHZEITIG; i += 1) naechstes();
   };
 
+  // Weit entfernte Filme geben ihre Bilder frei: Alle drei Filme zugleich wären für manche Handys zu viel Speicher.
+  // Beim Zurückscrollen kommen die Bilder aus dem Zwischenspeicher des Browsers.
+  const entlade = () => {
+    if (!gestartet) return;
+    runde += 1;
+    gestartet = false;
+    geladen.fill(undefined);
+  };
+
   new IntersectionObserver(
     (eintraege) => {
       if (eintraege.at(-1).isIntersecting) lade();
     },
     { rootMargin: '150% 0px' },
+  ).observe(film);
+  new IntersectionObserver(
+    (eintraege) => {
+      if (!eintraege.at(-1).isIntersecting) entlade();
+    },
+    { rootMargin: '400% 0px' },
   ).observe(film);
   new IntersectionObserver((eintraege) => {
     sichtbar = eintraege.at(-1).isIntersecting;

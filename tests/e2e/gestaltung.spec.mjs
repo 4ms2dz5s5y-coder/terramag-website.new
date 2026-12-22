@@ -4,7 +4,23 @@
 import { test, expect } from '@playwright/test';
 import { PAGES } from './pages.mjs';
 
-const FILME = { '/technologie/': ['pulver'], '/markt/': ['wind', 'motor'] };
+const FILME = { '/': ['pulver', 'wind', 'motor'] };
+
+/** Bringt den Anfang eines Films oben ans Fenster. */
+const zumFilm = (film) =>
+  film.evaluate((el) => {
+    window.scrollBy({ top: el.getBoundingClientRect().top, behavior: 'instant' });
+  });
+/** Scrollt die ganze Seite in Schritten durch, damit auch Bilder mit loading="lazy" laden. */
+const scrolleDurch = async (page) => {
+  const schritte = await page.evaluate(() =>
+    Math.ceil(document.documentElement.scrollHeight / window.innerHeight),
+  );
+  for (let i = 0; i <= schritte; i += 1) {
+    await page.evaluate((n) => window.scrollTo(0, n * window.innerHeight), i);
+    await page.waitForTimeout(60);
+  }
+};
 // Ruhestelle der Lupe in Prozent (src/components/Feldlupe.astro und src/lib/feldlupe.mjs).
 const LUPE_RUHE = { x: 50, y: 48 };
 
@@ -65,30 +81,42 @@ for (const [pfad, szenen] of Object.entries(FILME)) {
     test.describe('mit Bewegung', () => {
       test.use({ reducedMotion: 'no-preference' });
 
-      test('der Film folgt dem Scrollen und steht sonst still (WCAG 2.2.2)', async ({ page }) => {
-        await page.goto(pfad);
-        const film = page.locator('[data-film]').first();
-        const bild = () => film.evaluate((el) => Number(el.dataset.bild ?? -1));
-        await expect.poll(bild, { timeout: 8000 }).toBe(0);
-        await page.waitForTimeout(800);
-        expect(await bild()).toBe(0);
-        // Ans Ende des Films: letztes Bild.
-        await film.evaluate((el) => {
-          const { bottom } = el.getBoundingClientRect();
-          window.scrollBy({ top: bottom - window.innerHeight, behavior: 'instant' });
+      for (const szene of szenen) {
+        test(`Film ${szene} folgt dem Scrollen und steht sonst still (WCAG 2.2.2)`, async ({
+          page,
+        }) => {
+          await page.goto(pfad);
+          const film = page.locator(`[data-film="${szene}"]`);
+          const bild = () => film.evaluate((el) => Number(el.dataset.bild ?? -1));
+          await zumFilm(film);
+          await expect.poll(bild, { timeout: 8000 }).toBe(0);
+          await page.waitForTimeout(800);
+          expect(await bild()).toBe(0);
+          // Ans Ende des Films: letztes Bild.
+          await film.evaluate((el) => {
+            const { bottom } = el.getBoundingClientRect();
+            window.scrollBy({ top: bottom - window.innerHeight, behavior: 'instant' });
+          });
+          const letztes = await film.evaluate((el) => Number(el.dataset.bilder) - 1);
+          await expect.poll(bild, { timeout: 15000 }).toBe(letztes);
+          await page.waitForTimeout(500);
+          expect(await bild()).toBe(letztes);
+          // Weit weg (Bilder werden freigegeben) und zurück an den Anfang: wieder das erste Bild.
+          await page.evaluate(() => {
+            const unten = document.documentElement.scrollHeight;
+            const weit = window.scrollY > unten / 2 ? 0 : unten;
+            window.scrollTo({ top: weit, behavior: 'instant' });
+          });
+          await page.waitForTimeout(400);
+          await zumFilm(film);
+          await expect.poll(bild, { timeout: 8000 }).toBe(0);
         });
-        const letztes = await film.evaluate((el) => Number(el.dataset.bilder) - 1);
-        await expect.poll(bild, { timeout: 15000 }).toBe(letztes);
-        await page.waitForTimeout(500);
-        expect(await bild()).toBe(letztes);
-        // Zurück an den Anfang: wieder das erste Bild.
-        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-        await expect.poll(bild, { timeout: 5000 }).toBe(0);
-      });
+      }
 
       test('reduzierte Bewegung zur Laufzeit: Standbild statt Film', async ({ page }) => {
         await page.goto(pfad);
         const film = page.locator('[data-film]').first();
+        await zumFilm(film);
         await expect(film).toHaveClass(/laeuft/, { timeout: 8000 });
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await expect(film.locator('canvas')).toBeHidden();
@@ -105,12 +133,12 @@ for (const [pfad, szenen] of Object.entries(FILME)) {
           if (r.url().includes('/film/')) geladen.push(new URL(r.url()).pathname);
         });
         await page.goto(pfad);
-        await page.evaluate(() => window.scrollTo(0, window.innerHeight));
-        await page.waitForTimeout(800);
+        await scrolleDurch(page);
+        await page.waitForTimeout(400);
         const standbilder = await page
           .locator('[data-film] img')
           .evaluateAll((els) => els.map((el) => el.getAttribute('src')));
-        expect([...new Set(geladen)].sort()).toEqual([...standbilder].sort());
+        expect([...new Set(geladen)].sort()).toEqual([...new Set(standbilder)].sort());
         await expect(page.locator('[data-film] img').first()).toBeVisible();
       });
     });
@@ -127,12 +155,12 @@ for (const [pfad, szenen] of Object.entries(FILME)) {
           if (r.url().includes('/film/')) geladen.push(new URL(r.url()).pathname);
         });
         await page.goto(pfad);
-        await page.evaluate(() => window.scrollTo(0, window.innerHeight));
-        await page.waitForTimeout(800);
+        await scrolleDurch(page);
+        await page.waitForTimeout(400);
         const standbilder = await page
           .locator('[data-film] img')
           .evaluateAll((els) => els.map((el) => el.getAttribute('src')));
-        expect([...new Set(geladen)].sort()).toEqual([...standbilder].sort());
+        expect([...new Set(geladen)].sort()).toEqual([...new Set(standbilder)].sort());
         await expect(page.locator('[data-film]').first()).not.toHaveClass(/laeuft/);
       });
     });

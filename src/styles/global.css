@@ -172,13 +172,6 @@ body:has(.auftakt) .kopf {
   inset: 0 0 auto;
 }
 
-/* Kopf auf Seiten, die mit einem Film beginnen: liegt dunkel über dem Film. */
-.kopf.kopf-nacht {
-  position: absolute;
-  inset: 0 0 auto;
-  background: linear-gradient(to bottom, var(--ton-nacht) 55%, transparent);
-}
-
 .kopf-innen,
 .fuss-innen {
   width: 100%;
@@ -260,8 +253,8 @@ main > .auftakt {
   grid-column: 1 / -1;
 }
 
-main:has(> .film:first-child),
 main:has(> .auftakt:first-child) {
+  padding-bottom: 0;
   padding-top: 0;
 }
 
@@ -330,8 +323,7 @@ main > section:not([class]) {
 
 /* Nacht: dunkle Abschnitte in beiden Schemata. Legt die dunklen Farben auf die üblichen Namen. */
 .nacht,
-.film,
-.kopf-nacht {
+.film {
   --farbe-text: var(--dunkel-text);
   --farbe-text-gedaempft: var(--dunkel-text-gedaempft);
   --farbe-text-leise: var(--dunkel-text-leise);
@@ -410,15 +402,6 @@ main > section:not([class]) {
   font-weight: 500;
   letter-spacing: -0.03em;
   text-underline-offset: 0.12em;
-}
-
-/* Band: breites Standbild aus einem Film (Kontakt, Team); dekorativ */
-.band {
-  width: 100%;
-  height: clamp(14rem, 46vh, 30rem);
-  border-radius: var(--radius-tafel);
-  background: var(--ton-nacht);
-  object-fit: contain;
 }
 
 /* Team-Liste */
@@ -585,6 +568,10 @@ main .buehne-feldlupe > * {
 }
 
 /* Scroll-Film (src/components/Film.astro): Bild steht fest, Kapitel scrollen darüber. */
+main > .film {
+  margin-top: 0;
+}
+
 .film-buehne {
   position: sticky;
   top: 0;
@@ -663,14 +650,14 @@ main .film > .film-kapitel {
   min-height: 100svh;
 }
 
-.kapitel h1 {
+.kapitel h2 {
   max-width: 13ch;
   font-size: var(--groesse-riesig);
   line-height: 0.98;
   letter-spacing: -0.04em;
 }
 
-.kapitel h2 {
+.kapitel h3 {
   max-width: 14ch;
   font-size: var(--groesse-kapitel);
   letter-spacing: -0.03em;
@@ -723,8 +710,8 @@ main .film > .film-kapitel {
     padding-block: 12svh;
   }
 
-  .kapitel h1,
   .kapitel h2,
+  .kapitel h3,
   .kapitel p:not(.kennzeile) {
     max-width: min(30rem, 38vw);
   }
@@ -733,8 +720,8 @@ main .film > .film-kapitel {
 /* Quer gehaltenes Handy: kleinere Titel, damit Titel und Text neben das Bild passen */
 @media (min-width: 40rem) and (max-height: 30rem) and (orientation: landscape) {
   .buehne-text h1,
-  .kapitel h1,
-  .kapitel h2 {
+  .kapitel h2,
+  .kapitel h3 {
     font-size: 2.125rem;
   }
 
@@ -749,7 +736,7 @@ main .film > .film-kapitel {
 
 /* Kleine Handys: Der erste Titel bleibt ganz unter dem Bild. */
 @media (max-width: 39.999rem) and (max-height: 44rem) {
-  .kapitel h1 {
+  .kapitel h2 {
     font-size: 2.375rem;
   }
 
@@ -782,79 +769,6 @@ main > .aussage {
   color: var(--farbe-text);
 }
 
-/* Tore: zwei große Bildkarten zu Technologie und Markt */
-main > .tore {
-  display: grid;
-  gap: var(--abstand-m);
-  margin-top: 0;
-  padding: 0 var(--abstand-m) var(--abstand-xxl);
-}
-
-main .tore > * {
-  margin-top: 0;
-}
-
-.tor {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: var(--linie-fein) solid var(--farbe-linie);
-  border-radius: var(--radius-tafel);
-  color: var(--farbe-text);
-  text-decoration: none;
-}
-
-.tor img {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  transition: transform var(--dauer-lang) ease;
-}
-
-.tor:hover img {
-  transform: scale(1.04);
-}
-
-.tor-text {
-  position: relative;
-  padding: var(--abstand-m) var(--abstand-l) var(--abstand-l);
-  background: var(--ton-nacht);
-}
-
-.tor-titel,
-.tor-zeile {
-  display: block;
-}
-
-.tor-titel {
-  font-family: var(--schrift-titel);
-  font-size: clamp(1.5rem, 1.2rem + 1.4vw, 2.5rem);
-  font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: -0.025em;
-}
-
-.tor-zeile {
-  margin-top: var(--abstand-s);
-  color: var(--farbe-text-gedaempft);
-}
-
-.tor-zeile::after {
-  content: ' →';
-}
-
-@media (min-width: 48rem) {
-  main > .tore {
-    grid-template-columns: 1fr 1fr;
-    padding-inline: max(
-      var(--abstand-m),
-      calc((100% - var(--breite-inhalt)) / 2 + var(--abstand-m))
-    );
-  }
-}
-
 /* Zahl: eine große Zahl aus der EU-Verordnung, daneben die belegte Aussage */
 main > .zahl {
   display: grid;
@@ -881,8 +795,7 @@ main > .zahl {
 
 .zahl-text h2,
 .stand h2,
-.gross h2,
-.aufruf h2 {
+.gross h2 {
   font-size: var(--groesse-kapitel);
   letter-spacing: -0.03em;
 }
@@ -947,7 +860,6 @@ main > .stand {
 main > .gross {
   margin-top: 0;
   padding-block: clamp(4rem, 12vh, 8rem);
-  border-bottom: var(--linie-fein) solid var(--farbe-linie);
 }
 
 .gross p {
@@ -969,34 +881,61 @@ main > .gross {
     max-width: 12ch;
   }
 
-  .gross > p {
+  .gross > p,
+  .gross > ul {
     grid-column: 2;
   }
 }
 
-/* Aufruf am Seitenende */
-main > .aufruf {
+/* Kontakt: dunkler Schluss mit dem neuen Magneten aus dem ersten Film */
+main > .kontakt {
+  display: grid;
+  overflow: clip;
+  gap: var(--abstand-xl);
+  align-items: center;
   margin-top: 0;
-  padding-top: clamp(5rem, 16vh, 10rem);
+  padding: clamp(5rem, 16vh, 10rem)
+    max(var(--abstand-m), calc((100% - var(--breite-inhalt)) / 2 + var(--abstand-m)));
 }
 
-.aufruf h2 {
-  max-width: 16ch;
+.kontakt-text > * + * {
+  margin-top: var(--abstand-m);
+}
+
+.kontakt-text h2 {
   font-size: var(--groesse-riesig);
   line-height: 1;
 }
 
-.aufruf p {
+.kontakt-text h3 {
   margin-top: var(--abstand-l);
 }
 
-.nur-vorlesen {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.kontakt-text p {
+  max-width: 34rem;
+}
+
+:lang(en) main .kontakt-text a[href^='mailto:'] {
+  font-size: clamp(1.375rem, 1rem + 1.7vw, 2.5rem);
   white-space: nowrap;
+}
+
+.kontakt img {
+  width: 100%;
+  height: auto;
+  margin-top: 0;
+}
+
+@media (min-width: 60rem) {
+  main > .kontakt {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Der Ring füllt das Bild nur in der Mitte: etwas größer zeigen. */
+  .kontakt img {
+    transform: scale(1.35);
+    transform-origin: 40% 50%;
+  }
 }
 
 /* Einfahren beim Scrollen: nur Lage und Größe, nie Deckkraft (Text bleibt immer lesbar). */
@@ -1004,8 +943,7 @@ main > .aufruf {
   @media (prefers-reduced-motion: no-preference) {
     .zahl-gross,
     .stand dl > div,
-    .gross > p,
-    .aufruf h2 {
+    .gross > p {
       animation: einfahren linear both;
       animation-timeline: view();
       animation-range: entry 0% cover 35%;
@@ -1018,24 +956,12 @@ main > .aufruf {
     .stand dl > div:nth-child(3) {
       animation-range: entry 0% cover 55%;
     }
-
-    .tor {
-      animation: heranfahren linear both;
-      animation-timeline: view();
-      animation-range: entry 0% cover 40%;
-    }
   }
 }
 
 @keyframes einfahren {
   from {
     transform: translateY(5rem);
-  }
-}
-
-@keyframes heranfahren {
-  from {
-    transform: translateY(4rem) scale(0.92);
   }
 }
 

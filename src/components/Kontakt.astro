@@ -1,22 +1,12 @@
 ---
-import Base from '../layouts/Base.astro';
-import { rechtsseite } from '../../scripts/personendaten.mjs';
-// Als Text eingebunden, damit der Build die Datei unabhängig vom Ausgabeordner findet.
-import freigaben from '../../content/legal.json?raw';
-
-// Die Seite enthält Datenschutzhinweise: fertig erst mit Freigabe der Datenschutzerklärung (content/legal.json).
-const { fertig } = rechtsseite('kontakt', { env: process.env, text: freigaben });
+// Kontakt am Ende der Startseite: Adresse, Hinweis „kein Angebot“ und Umgang mit E-Mails. Ob der Abschnitt
+// freigegeben ist, prüft src/pages/index.astro (Freigabe der Datenschutzerklärung in content/legal.json).
 // Die Kontaktadresse steht wie im Fuß absichtlich entitäts-kodiert im Quelltext (P-CONTENT-CONTACT).
 ---
 
-<Base
-  title="Contact | ReoMag"
-  description="Contact ReoMag: send us an email if you want to know more about our project."
-  fertig={fertig}
->
-  <h1>Ask us anything.</h1>
-
-  <section>
+<section id="contact" class="nacht kontakt">
+  <div class="kontakt-text">
+    <h2>Ask us anything.</h2>
     <p>
       Want to know more about ReoMag or talk to us? Send us an email. We will get back to you as
       soon as we can.
@@ -29,16 +19,12 @@ const { fertig } = rechtsseite('kontakt', { env: process.env, text: freigaben })
     <p>
       This website is not an offer to buy or subscribe to shares or any other financial product.
     </p>
-  </section>
-
-  <section>
-    <h2>What happens to your email</h2>
+    <h3>What happens to your email</h3>
     <p>
       Your email is forwarded to the mailbox of one of the founders. We use your details only to
       answer your request and delete the email no later than twelve months after our last contact.
       Read more in the <a href="/datenschutz/">privacy policy (in German)</a>.
     </p>
-  </section>
-
-  <img class="band" src="/film/pulver/gross/063.webp" alt="" width="1280" height="720" />
-</Base>
+  </div>
+  <img src="/film/pulver/gross/063.webp" alt="" width="1280" height="720" loading="lazy" />
+</section>

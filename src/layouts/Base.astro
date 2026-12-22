@@ -16,18 +16,9 @@ interface Props {
   noindex?: boolean;
   /** Sprache der Seite: Englisch, nur die Rechtsseiten sind deutsch. */
   sprache?: 'en' | 'de';
-  /** Kopf dunkel über dem ersten Abschnitt (Seiten, die mit einem Scroll-Film beginnen). */
-  nacht?: boolean;
 }
 
-const {
-  title,
-  description,
-  fertig = false,
-  noindex = false,
-  sprache = 'en',
-  nacht = false,
-} = Astro.props;
+const { title, description, fertig = false, noindex = false, sprache = 'en' } = Astro.props;
 // Vorschaubild für geteilte Links: absolute Adresse aus `site` in astro.config.mjs (Domain noch offen, OD-34).
 const ogBild = new URL('/og.png', Astro.site).href;
 // Kanonische Adresse immer auf die Produktionsdomain aus `site` (nicht auf die Adresse der Vorschau).
@@ -58,18 +49,13 @@ const kanonisch = new URL(Astro.url.pathname, Astro.site).href;
     <a class="skip-link" href="#inhalt">
       Skip to content
     </a>
-    <header class={nacht ? 'kopf kopf-nacht' : 'kopf'}>
+    <header class="kopf">
       <div class="kopf-innen">
         <a class="wortmarke" href="/">
           {/* Dunkles Farbschema: Logo mit hellem Schriftzug (public/logo-dunkel.svg). */}
           <picture>
             <source srcset="/logo-dunkel.svg" media="(prefers-color-scheme: dark)" />
-            <img
-              src={nacht ? '/logo-dunkel.svg' : '/logo.svg'}
-              alt="ReoMag"
-              width="511"
-              height="100"
-            />
+            <img src="/logo.svg" alt="ReoMag" width="511" height="100" />
           </picture>
         </a>
         <Nav />

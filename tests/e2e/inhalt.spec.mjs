@@ -1,4 +1,4 @@
-// Tests der fertigen Seiten (Start, Technologie, Markt): Jede Seite enthält genau die erwarteten Aussagen aus dem
+// Tests der Inhalte: Die Startseite enthält genau die erwarteten Aussagen aus dem
 // Register, der Text jeder Aussage entspricht text_de, und jede Aussage hat einen Quellenlink mit der source_url aus
 // dem Register (ohne target, mit rel="noopener", zugänglicher Name „Source: <Host>“).
 import { test, expect } from '@playwright/test';
@@ -7,11 +7,9 @@ import { readRegister } from '../../scripts/claims-lint.mjs';
 const REGISTER = await readRegister();
 const AUSSAGEN = Object.fromEntries(REGISTER.claims.map((a) => [a.id, a]));
 
-/** Erwartete Aussagen je fertiger Seite (aus den freigegebenen Entwürfen). */
+/** Erwartete Aussagen je Seite: jede genau einmal. */
 const SEITEN = {
-  '/': ['C-MKT-01', 'C-MKT-02'],
-  '/technologie/': ['C-MKT-03', 'C-MKT-05'],
-  '/markt/': ['C-MKT-01', 'C-MKT-02', 'C-MKT-03', 'C-MKT-04'],
+  '/': ['C-MKT-01', 'C-MKT-02', 'C-MKT-03', 'C-MKT-04', 'C-MKT-05'],
 };
 
 for (const [pfad, erwartet] of Object.entries(SEITEN)) {

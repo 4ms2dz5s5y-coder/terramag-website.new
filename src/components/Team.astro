@@ -1,0 +1,22 @@
+---
+// Team auf der Startseite. Nur Namen: keine Rollen, Fotos oder Lebensläufe (OD-11b). Die Namen kommen aus
+// TM_TEAM_JSON (src/pages/index.astro); ohne sie steht hier nur ein Hinweis.
+interface Props {
+  team: { name: string }[] | null;
+}
+
+const { team } = Astro.props;
+---
+
+<section id="team" class="gross">
+  <h2>The people behind it</h2>
+  {team ? (
+    <ul class="team">
+      {team.map((p) => (
+        <li>{p.name}</li>
+      ))}
+    </ul>
+  ) : (
+    <p>We will introduce the team here soon.</p>
+  )}
+</section>
