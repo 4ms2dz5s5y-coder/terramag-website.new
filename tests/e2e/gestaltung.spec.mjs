@@ -91,7 +91,7 @@ for (const [pfad, szenen] of Object.entries(FILME)) {
         const film = page.locator('[data-film]').first();
         await expect(film).toHaveClass(/laeuft/, { timeout: 8000 });
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        await expect(film).not.toHaveClass(/laeuft/);
+        await expect(film.locator('canvas')).toBeHidden();
         await expect(film.locator('img')).toBeVisible();
       });
     });

@@ -614,6 +614,17 @@ main .buehne-feldlupe > * {
   visibility: hidden;
 }
 
+/* Reduzierte Bewegung gilt sofort, auch wenn der Browser den Wechsel nicht als Ereignis meldet. */
+@media (prefers-reduced-motion: reduce) {
+  .laeuft .film-flaeche {
+    visibility: hidden;
+  }
+
+  .laeuft img.film-bild {
+    visibility: visible;
+  }
+}
+
 main .film > .film-kapitel {
   position: relative;
   margin-top: -100vh;
